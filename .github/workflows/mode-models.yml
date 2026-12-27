@@ -10,7 +10,7 @@ on:
       - core/inference/src/main/cpp/elvyn_prompt_cache.cpp
       - core/inference/src/main/cpp/elvyn_cpu.cpp
       - core/inference/src/main/cpp/fast_cpu.cmake
-      - core/inference/src/main/cpp/exports.map
+      - core/inference/src/main/cpp/*.map
       - core/inference/src/test/cpp/elvyn_model_check.cpp
       - scripts/check_mode_models.sh
       - third_party/llama.cpp.pin

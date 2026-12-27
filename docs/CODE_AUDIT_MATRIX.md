@@ -185,6 +185,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/inference/src/main/cpp/exports.map` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host build |
 | `core/inference/src/test/cpp/elvyn_cpu_test.cpp` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
 | `core/inference/src/test/cpp/elvyn_cpu_test_main.c` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
+| `core/inference/src/main/cpp/fast_exports.map` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host build |
 | `core/memory/build.gradle.kts` | :core:memory | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryContracts.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryEngine.kt` | :core:memory | FIXED | AUD-002, 024, 032 | AUD-002 fixed | Host tests |

@@ -139,6 +139,5 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     target_link_options(elvyn_fast PRIVATE
         "-Wl,-z,max-page-size=16384"
         "-Wl,-z,common-page-size=16384"
-        "-Wl,--exclude-libs,ALL"
     )
 endif()

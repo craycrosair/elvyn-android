@@ -22,7 +22,9 @@ function(elvyn_add_fast_cpu_library name engine)
         ${_definitions} ${_directory_definitions} GGML_BACKEND_DL GGML_BACKEND_BUILD GGML_BACKEND_SHARED)
     target_compile_features(${name} PRIVATE c_std_11 cxx_std_17)
     target_compile_options(${name} PRIVATE ${ARGN})
-    target_link_options(${name} PRIVATE "-Wl,--gc-sections")
+    # Everything but the entry point stays inside, so the two copies can never call into each other.
+    target_link_options(${name} PRIVATE
+        "-Wl,--gc-sections" "-Wl,--version-script=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/fast_exports.map")
     target_link_libraries(${name} PRIVATE ${engine} m)
     set_target_properties(${name} PROPERTIES
         C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
