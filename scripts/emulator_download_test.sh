@@ -170,7 +170,7 @@ for n in $(seq "${KILLS:-3}"); do
     adb shell input keyevent KEYCODE_SLEEP; sleep 5
     before=$(seen)
     kill_app
-    moves "after kill $n" 240 "${before:-1}"
+    moves "after kill $n" 150 "${before:-1}"
 done
 adb shell dumpsys battery reset > /dev/null
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
