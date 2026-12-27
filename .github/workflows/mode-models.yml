@@ -8,6 +8,9 @@ on:
       - core/models/src/main/kotlin/com/elvyn/core/models/WorkModes.kt
       - core/inference/src/main/cpp/elvyn_prompt.cpp
       - core/inference/src/main/cpp/elvyn_prompt_cache.cpp
+      - core/inference/src/main/cpp/elvyn_cpu.cpp
+      - core/inference/src/main/cpp/fast_cpu.cmake
+      - core/inference/src/main/cpp/exports.map
       - core/inference/src/test/cpp/elvyn_model_check.cpp
       - scripts/check_mode_models.sh
       - third_party/llama.cpp.pin
@@ -23,7 +26,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The same processor family as a phone, so this runs the maths that phones use.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

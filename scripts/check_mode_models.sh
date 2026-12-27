@@ -19,8 +19,8 @@ cmake -S core/inference/src/test/cpp -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
     -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF \
-    -DLLAMA_OPENSSL=OFF -DGGML_OPENMP=OFF > /dev/null
-cmake --build "$BUILD" --target elvyn_model_check --parallel "$(nproc)" | tail -n 1
+    -DLLAMA_OPENSSL=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF > /dev/null
+cmake --build "$BUILD" --target elvyn_model_check elvyn_fast --parallel "$(nproc)" | tail -n 1
 
 for id in "${IDS[@]}"; do
     entry="$(sed -n "/id = \"$id\"/,/^        ),/p" "$MODELS/ModelCatalog.kt")"

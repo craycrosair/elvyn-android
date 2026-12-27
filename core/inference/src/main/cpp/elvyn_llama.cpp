@@ -18,12 +18,9 @@
 #define ELVYN_ANDROID_ABI "unknown"
 #endif
 
-#ifndef GGML_CPU_KLEIDIAI
-#define GGML_CPU_KLEIDIAI 0
-#endif
-
 #include "chat.h"
 #include "common.h"
+#include "elvyn_cpu.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "elvyn_reply.h"
@@ -692,6 +689,15 @@ bool read_messages(JNIEnv *env, jobjectArray jroles, jobjectArray jcontents, std
     }
 }
 
+void init_backend_locked(ElvynNativeState &s) {
+    if (s.backend_initialized.load()) return;
+    llama_log_set(elvyn_llama_log_callback, nullptr);
+    const bool fast = elvyn::can_use_fast_cpu() && elvyn::use_fast_cpu("libelvyn_fast.so");
+    llama_backend_init();
+    s.backend_initialized.store(true);
+    LOGI("ELVYN llama backend initialized (ABI=%s, fast CPU library=%d)", ELVYN_ANDROID_ABI, fast ? 1 : 0);
+}
+
 } // namespace
 
 extern "C" {
@@ -700,12 +706,7 @@ JNIEXPORT void JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeInit(JNIEnv *, jobject) {
     auto &s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
-    if (!s.backend_initialized.load()) {
-        llama_log_set(elvyn_llama_log_callback, nullptr);
-        llama_backend_init();
-        s.backend_initialized.store(true);
-        LOGI("ELVYN llama backend initialized (ABI=%s, KleidiAI=%d)", ELVYN_ANDROID_ABI, GGML_CPU_KLEIDIAI);
-    }
+    init_backend_locked(s);
 }
 
 JNIEXPORT jboolean JNICALL
@@ -725,7 +726,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGetTopologyJson(JNIEnv *en
         << "\"maxFreqKhz\":" << t.max_freq_khz << ","
         << "\"minFreqKhz\":" << t.min_freq_khz << ","
         << "\"recommendedThreads\":" << t.recommended_threads << ","
-        << "\"kleidiAiEnabled\":" << (GGML_CPU_KLEIDIAI ? "true" : "false")
+        << "\"kleidiAiEnabled\":" << (elvyn::kleidiai_in_use() ? "true" : "false")
         << "}";
     return utf8_to_jstring_safe(env, oss.str());
 }
@@ -828,12 +829,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
     s.clear_last_error();
 
     try {
-        if (!s.backend_initialized.load()) {
-            llama_log_set(elvyn_llama_log_callback, nullptr);
-            llama_backend_init();
-            s.backend_initialized.store(true);
-            LOGI("ELVYN llama backend initialized (ABI=%s, KleidiAI=%d)", ELVYN_ANDROID_ABI, GGML_CPU_KLEIDIAI);
-        }
+        init_backend_locked(s);
 
         // Always release previous model/context BEFORE allocating the next (prevents double-peak RAM).
         s.release_model_locked();
