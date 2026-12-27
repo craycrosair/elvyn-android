@@ -214,5 +214,5 @@ No Android SDK was available in this environment, so app builds and unit tests r
 |---|---|---:|---|
 | Finding | The emulator self-test | 1 | The second message of a chat read 325 of 399 tokens: the whole last reply. |
 | Change | `readAhead` in the engine, coordinator and `GenerationSessionController` | - | See ADR-025. |
-| Tests | Unit tests outside the Android build; native host tests | 0 | 135 and 4, 0 failed. |
+| Tests | Unit tests outside the Android build; native host tests | 0 | 136 and 4, 0 failed. |
 | Device | `adb` not available | - | No phone run. |

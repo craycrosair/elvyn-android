@@ -73,6 +73,10 @@ class GenerationSessionController(
     @Volatile
     private var readingAhead: List<PromptTurn>? = null
 
+    /** The job that [cancelAndAwait] waits for. It must not begin anything new. */
+    @Volatile
+    private var endingJob: Job? = null
+
     /** The turn that is being prepared or answered. Only one can exist, whoever asks and from whichever thread. */
     private val turnLock = Any()
     private val currentTurn = AtomicReference<TurnSlot?>(null)
@@ -289,7 +293,7 @@ class GenerationSessionController(
                     val next = nextTurns(finalAnswer)
                     val work = synchronized(turnLock) {
                         // A message that is already on its way will read this text itself.
-                        if (currentTurn.get() != null) return@launch
+                        if (currentTurn.get() != null || endingJob === coroutineContext[Job]) return@launch
                         readingAhead = next
                         coordinator.readAhead(next, settings)
                     }
@@ -325,6 +329,7 @@ class GenerationSessionController(
         // A message that is still being prepared loses its claim, so it cannot start a reply after this returns.
         synchronized(turnLock) {
             currentTurn.get()?.let(::releaseTurn)
+            endingJob = activeJob
         }
         coordinator.cancelGeneration()
         val job = activeJob

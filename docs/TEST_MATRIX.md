@@ -52,7 +52,7 @@
 | T-048 | Native | After Stop the next answer is right and only new text is read | Host unit + device | Stopped at 10 moments on a plain and a hybrid model; same answer as reading everything | **HOST-TESTED (device pending)** | `elvyn_prompt_cache_test` |
 | T-049 | Chat | The next message costs only its own words | Host unit + native host + device | Same answer as reading everything; 26 tokens read instead of up to 72; another chat does not wait; a failed reply gets no head start | **HOST-TESTED; real models and emulator in CI (phone pending)** | `elvyn_prompt_cache_test`, `GenerationSessionControllerTest`, `elvyn_model_check` |
 
-**Current result (2026-12-27, after the clean-up): 135 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build; the full gate runs in CI. 4 native tests pass on x86 and on ARM.
+**Current result (2026-12-27, after the clean-up): 136 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build; the full gate runs in CI. 4 native tests pass on x86 and on ARM.
 
 **Earlier (2026-12-27, licences): 130 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
 

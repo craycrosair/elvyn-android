@@ -17,6 +17,8 @@ import com.elvyn.core.inference.LoadedModelRuntimeInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -169,6 +171,25 @@ class GenerationSessionControllerTest {
         assertEquals(1, engine.cancels)
         engine.finishReading.countDown()
         controller.awaitEnd()
+    }
+
+    @Test
+    fun closingTheAppDataGetsNoHeadStart() {
+        val controller = controller(done("hello"))
+        val asked = CountDownLatch(1)
+        val closing = CountDownLatch(1)
+        controller.startGeneration(
+            controller.claimTurn()!!, "conv", null, "user-msg", "m", listOf(PromptTurn("user", "hi")), GenerationSettings(),
+            emptyList(), emptyList(),
+        ) { asked.countDown(); closing.await(); next(it) }
+        assertTrue(asked.await(5, TimeUnit.SECONDS))
+        runBlocking {
+            val end = async(Dispatchers.Default) { controller.cancelAndAwait() }
+            while (engine.cancels == 0) delay(1)
+            closing.countDown()
+            withTimeout(5_000) { end.await() }
+        }
+        assertTrue(engine.readAhead.isEmpty())
     }
 
     @Test
