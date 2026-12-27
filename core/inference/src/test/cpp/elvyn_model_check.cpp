@@ -13,7 +13,7 @@
 #include "elvyn_cpu.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
-#include "sampling.h"
+#include "elvyn_sampler.h"
 
 namespace {
 
@@ -103,15 +103,15 @@ int main(int argc, char **argv) {
     elvyn::PromptCache cache;
     if (read_prompt(ctx, cache, tokens, question_start) != 0) return fail("the prompt does not decode");
 
-    common_params_sampling sampling;
-    sampling.temp = 0.0f;
-    common_sampler *sampler = common_sampler_init(model, sampling);
+    elvyn::SamplerSettings sampling;
+    sampling.temperature = 0.0f;
+    sampling.repeat_penalty = 1.0f;
+    elvyn::Sampler sampler(vocab, sampling);
     std::string answer;
     bool ended = false;
     const auto writing_since = std::chrono::steady_clock::now();
     for (int i = 0; i < 96; ++i) {
-        const llama_token token = common_sampler_sample(sampler, ctx, -1);
-        common_sampler_accept(sampler, token, true);
+        const llama_token token = sampler.next(ctx);
         if (llama_vocab_is_eog(vocab, token)) {
             ended = true;
             break;

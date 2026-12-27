@@ -88,6 +88,7 @@ add_library(elvyn_llama SHARED
     elvyn_llama.cpp
     elvyn_prompt.cpp
     elvyn_prompt_cache.cpp
+    elvyn_sampler.cpp
     elvyn_speed_tuner.cpp
 )
 

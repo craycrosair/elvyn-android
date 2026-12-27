@@ -1,6 +1,6 @@
 # Native Inference
 
-Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_cores.cpp` (runs the model on kept threads, no JNI), `elvyn_speed_tuner.cpp` (decides which cores, no llama.cpp), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
+Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_sampler.cpp` (picks the next token, no JNI), `elvyn_cores.cpp` (runs the model on kept threads, no JNI), `elvyn_speed_tuner.cpp` (decides which cores, no llama.cpp), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
 
 ## Runtime
 
