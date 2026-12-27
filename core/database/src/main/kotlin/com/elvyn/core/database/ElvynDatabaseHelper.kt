@@ -91,12 +91,13 @@ class ElvynDatabaseHelper(
      * Never opens the file again after [close]. The key is wiped by then, so a late read during a factory reset would
      * create a new database with an all-zero key, and the next start could not open it (AUD-015).
      */
-    override fun getWritableDatabase(): SQLiteDatabase = synchronized(this) {
-        check(!closedForGood) { "The database is closed." }
-        super.getWritableDatabase()
-    }
+    override val writableDatabase: SQLiteDatabase
+        get() = synchronized(this) {
+            check(!closedForGood) { "The database is closed." }
+            super.writableDatabase
+        }
 
-    override fun getReadableDatabase(): SQLiteDatabase = writableDatabase
+    override val readableDatabase: SQLiteDatabase get() = writableDatabase
 
     override fun close() = synchronized(this) {
         closedForGood = true
