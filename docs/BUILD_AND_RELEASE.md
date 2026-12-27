@@ -43,6 +43,10 @@ Debug builds use the id `com.elvyn.app.debug`, so they install beside a release 
 
 It is signed with a key that the build machine makes for that run and then loses. A later test version therefore cannot replace it: it has to be uninstalled first, which deletes its chats and models. A real release needs the owner's own key.
 
+## Permissions of a release
+
+`INTERNET`, `ACCESS_NETWORK_STATE`, and AndroidX's own receiver permission. For model transfers in the background (ADR-031): `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `RUN_USER_INITIATED_JOBS`, `POST_NOTIFICATIONS`, `WAKE_LOCK`. Publishing on Google Play would need a declaration for the data sync service.
+
 ## Last verified local build: 2026-12-27
 
 One command, JDK 21, exit 0, 5 min 34 s:

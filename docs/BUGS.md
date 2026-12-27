@@ -52,6 +52,7 @@
 | BUG-048 | Medium | `:core:inference` | After Stop or a timeout the engine forgot the whole chat, so the next message read everything again. The maths ran without the instructions that phones have had since about 2018. | FIXED on host and on ARM in CI (ADR-024); phone pending |
 | BUG-049 | Medium | `:core:common` | Memories and documents were searched for every word of a message, so "about" or "the" put unrelated text into the prompt and long questions lost their last words. The model read more, and read its previous answer again for the next message. | FIXED (`CommonCoreTest`); found by the emulator self-test |
 | BUG-050 | Low | `:app` | An archived chat opened from search was swapped for another chat after the next message, and a message sent right after creating a project could land in the chat that was open before. | FIXED (compile-verified); found while fixing AUD-014 |
+| BUG-054 | **High** | `:app` | A model download failed when the user opened another app, locked the phone or closed ELVYN: it ran in the scope of the screen, and nothing told Android that it was running. A lost connection ended it too, and so did a consent that was older than 30 minutes at the next connection. Reported by the owner from the first run on the phone. | FIXED (ADR-031); `ModelTransfersTest`, `scripts/emulator_download_test.sh` |
 
 Other open findings, medium and low: [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
 

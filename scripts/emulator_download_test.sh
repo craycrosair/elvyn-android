@@ -161,6 +161,11 @@ echo "== Killed"
 before=$(seen)
 adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
 moves "after the process was killed" 240 "${before:-1}"
+before=$(seen)
+adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
+moves "after it was killed again at once" 420 "${before:-1}"
+# Which job went on: 1 is the one the user started, 2 the one that steps in for it on Android 14.
+adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | grep -E "(START|STOP).*$PKG" | tail -8 || true
 
 echo "== The rest of the file"
 slow off
