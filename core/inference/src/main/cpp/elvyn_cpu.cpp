@@ -18,8 +18,9 @@ ggml_backend_reg_t cpu() { return ggml_backend_reg_by_name("CPU"); }
 
 bool can_use_fast_cpu() {
 #if defined(__aarch64__)
-    // The kernel reports only what every core of the phone can do. ELVYN_FAST_CPU's options in CMakeLists.txt need these.
-    constexpr unsigned long needed = HWCAP_ASIMDDP | HWCAP_FPHP | HWCAP_ASIMDHP;
+    // What -march=armv8.2-a+dotprod+fp16 lets the compiler use. The kernel reports only what every core can do.
+    constexpr unsigned long needed =
+            HWCAP_ASIMDDP | HWCAP_FPHP | HWCAP_ASIMDHP | HWCAP_ATOMICS | HWCAP_ASIMDRDM | HWCAP_CRC32;
     return (getauxval(AT_HWCAP) & needed) == needed;
 #else
     return false;
