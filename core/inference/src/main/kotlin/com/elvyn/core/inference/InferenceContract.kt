@@ -127,6 +127,12 @@ interface InferenceEngine {
     ): ElvynResult<LoadedModelRuntimeInfo> = loadModel(modelId, filePath, config.contextLength, config.threads)
     suspend fun unloadModel()
     fun cancelGeneration()
+
+    /** How warm the phone is, as in Android's PowerManager. A running reply slows down or ends when it gets too hot. */
+    fun setHeat(status: Int) = Unit
+
+    /** Measures the loaded model on each choice of cores. Blocks, belongs on the native thread, stopped by [cancelGeneration]. */
+    fun measureSpeed(): List<CoreSpeed> = emptyList()
     fun generate(
         systemPrompt: String,
         userPrompt: String,

@@ -109,6 +109,13 @@ class NativeReplyStreamTest {
     }
 
     @Test
+    fun aReplyThatEndsBecauseThePhoneIsTooHotKeepsItsText() {
+        val done = events(FakeNative(code = NativeStatus.TOO_HOT, pieces = listOf("part"))).last() as GenerationEvent.Completed
+        assertEquals("part", done.fullText)
+        assertEquals(GenerationFinishReason.TOO_HOT, done.finishReason)
+    }
+
+    @Test
     fun aFinishedReplyLeavesNothingStoppedForTheNextOne() = runBlocking {
         val numbers = ReplyNumbers()
         val first = numbers.next()

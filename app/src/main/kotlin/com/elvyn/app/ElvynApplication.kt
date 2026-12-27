@@ -2,7 +2,9 @@ package com.elvyn.app
 
 import android.app.Activity
 import android.app.Application
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,6 +48,11 @@ class ElvynApplication : Application() {
      */
     val processInstanceId: String = UUID.randomUUID().toString()
 
+    /** How warm Android says the phone is: one of PowerManager's THERMAL_STATUS_ values. Always 0 before Android 10. */
+    @Volatile
+    var phoneHeat: Int = 0
+        private set
+
     private val activityLock = Any()
     private val startedActivityTokens = mutableSetOf<Int>()
 
@@ -81,7 +88,17 @@ class ElvynApplication : Application() {
                 }
             }
         })
+        watchPhoneHeat()
         initializeContainerAsync()
+    }
+
+    private fun watchPhoneHeat() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        // Tells the current value at once, and then every change.
+        getSystemService(PowerManager::class.java)?.addThermalStatusListener(mainExecutor) { status ->
+            phoneHeat = status
+            container?.inferenceCoordinator?.setHeat(status)
+        }
     }
 
     fun initializeContainerAsync() {
@@ -92,6 +109,7 @@ class ElvynApplication : Application() {
                 val inForeground = synchronized(activityLock) { startedActivityTokens.isNotEmpty() }
                 fresh.inferenceCoordinator.onAppForegroundChanged(inForeground)
                 container = fresh
+                fresh.inferenceCoordinator.setHeat(phoneHeat)
                 _containerState.value = ContainerInitState.Ready(fresh)
             } catch (t: Throwable) {
                 _containerState.value = ContainerInitState.Failed(

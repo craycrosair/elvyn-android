@@ -469,7 +469,7 @@ private fun ModelConfigSheet(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text("Context") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Threads") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Threads (most)") }, modifier = Modifier.weight(1f), singleLine = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text("Max tokens") }, modifier = Modifier.weight(1f), singleLine = true)

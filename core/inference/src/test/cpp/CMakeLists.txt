@@ -52,6 +52,17 @@ add_executable(elvyn_cpu_test elvyn_cpu_test_main.c)
 target_link_libraries(elvyn_cpu_test PRIVATE elvyn_cpu_engine)
 add_test(NAME elvyn_cpu_test COMMAND elvyn_cpu_test $<TARGET_FILE:elvyn_fast>)
 
+add_executable(elvyn_speed_tuner_test elvyn_speed_tuner_test.cpp "${ELVYN_CPP}/elvyn_speed_tuner.cpp")
+target_include_directories(elvyn_speed_tuner_test PRIVATE "${ELVYN_CPP}")
+target_compile_options(elvyn_speed_tuner_test PRIVATE -Wall -Wextra)
+add_test(NAME elvyn_speed_tuner_test COMMAND elvyn_speed_tuner_test)
+
+add_executable(elvyn_cores_test elvyn_cores_test.cpp "${ELVYN_CPP}/elvyn_cores.cpp" "${ELVYN_CPP}/elvyn_speed_tuner.cpp")
+target_include_directories(elvyn_cores_test PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
+target_link_libraries(elvyn_cores_test PRIVATE llama llama-common)
+target_compile_options(elvyn_cores_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME elvyn_cores_test COMMAND elvyn_cores_test)
+
 add_executable(elvyn_reply_test elvyn_reply_test.cpp)
 target_include_directories(elvyn_reply_test PRIVATE "${ELVYN_CPP}")
 target_compile_options(elvyn_reply_test PRIVATE -Wall -Wextra)

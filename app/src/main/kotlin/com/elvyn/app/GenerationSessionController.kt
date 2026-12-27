@@ -218,12 +218,14 @@ class GenerationSessionController(
                             finalDiagnostics = ev.diagnostics
                             if (ev.finishReason == GenerationFinishReason.MAX_OUTPUT_TOKENS ||
                                 ev.finishReason == GenerationFinishReason.CONTEXT_LIMIT ||
-                                ev.finishReason == GenerationFinishReason.TIMEOUT
+                                ev.finishReason == GenerationFinishReason.TIMEOUT ||
+                                ev.finishReason == GenerationFinishReason.TOO_HOT
                             ) {
                                 finalStatus = MessageStatus.INCOMPLETE
                                 errorMsg = when (ev.finishReason) {
                                     GenerationFinishReason.CONTEXT_LIMIT -> "Response incomplete: context limit reached."
                                     GenerationFinishReason.TIMEOUT -> "Response incomplete: generation timed out."
+                                    GenerationFinishReason.TOO_HOT -> "The reply stopped because the phone is too hot. Let it cool down, then ask for the rest."
                                     else -> "Response incomplete: output token limit reached. Continue by asking for the next part."
                                 }
                             }

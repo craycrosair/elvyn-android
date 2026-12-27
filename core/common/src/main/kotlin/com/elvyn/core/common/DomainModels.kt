@@ -25,7 +25,7 @@ enum class MessageStatus { COMPLETE, INCOMPLETE, STREAMING, CANCELLED, ERROR }
 
 @Serializable
 enum class GenerationFinishReason {
-    MODEL_END_TOKEN, MAX_OUTPUT_TOKENS, CONTEXT_LIMIT, STOP_SEQUENCE, CANCELLED, TIMEOUT, NATIVE_ERROR
+    MODEL_END_TOKEN, MAX_OUTPUT_TOKENS, CONTEXT_LIMIT, STOP_SEQUENCE, CANCELLED, TIMEOUT, TOO_HOT, NATIVE_ERROR
 }
 
 @Serializable
@@ -66,8 +66,8 @@ enum class PerformanceProfile(
 ) {
     PERFORMANCE(
         label = "Performance",
-        summary = "Prioritizes speed across performance cores; higher RAM & heat.",
-        defaultThreadsCap = 6,
+        summary = "Allows every core and more RAM for speed; more heat.",
+        defaultThreadsCap = 8,
         batchSize = 512,
         ubatchSize = 256,
         quantizeKvCache = false,
@@ -76,7 +76,7 @@ enum class PerformanceProfile(
     BALANCED(
         label = "Balanced",
         summary = "Balances speed, Q8 KV-cache RAM savings, and thermals.",
-        defaultThreadsCap = 4,
+        defaultThreadsCap = 6,
         batchSize = 256,
         ubatchSize = 128,
         quantizeKvCache = true,
@@ -161,7 +161,8 @@ data class GenerationSettings(
     val repeatPenalty: Float = 1.1f,
     val maxNewTokens: Int = 1024,
     val contextLength: Int = 4096,
-    val threads: Int = 4,
+    /** The most threads that may work at once. The engine measures how many of them are worth it. */
+    val threads: Int = PerformanceProfile.BALANCED.defaultThreadsCap,
     val seed: Int = -1,
     val enableThinking: Boolean = false,
     val systemPromptOverride: String? = null,

@@ -46,6 +46,7 @@ import com.elvyn.core.common.WorkMode
 import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceState
+import com.elvyn.core.inference.SpeedReport
 import com.elvyn.core.inference.LifecycleTransitionEvent
 import com.elvyn.core.inference.LoadedModelRuntimeInfo
 import com.elvyn.core.memory.ForgetMatch
@@ -125,6 +126,9 @@ data class ElvynUiState(
     val peakRssMb: Long = 0L,
     val nativeAvailable: Boolean = false,
     val nativeSystemInfo: String = "",
+    val isCheckingSpeed: Boolean = false,
+    /** The last speed check, as text to copy. */
+    val speedReport: String? = null,
     val dbIntegrity: String = "pending",
     val lastResetReport: FactoryResetReport? = null,
     val isResetting: Boolean = false,
@@ -429,6 +433,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     storageUsageByDir = usage,
                     availableStorageBytes = c.modelStorage.availableStorageBytes(),
                 )
+            }
+        }
+    }
+
+    /** Measures the loaded model on each choice of processor cores, for the user to read or send on. */
+    fun checkSpeed() {
+        val c = containerRef ?: return
+        val model = _state.value.loadedModel ?: return
+        if (_state.value.isCheckingSpeed || _state.value.isGenerating) return
+        _state.update { it.copy(isCheckingSpeed = true, speedReport = null) }
+        launchIo {
+            try {
+                val heatBefore = app.phoneHeat
+                val speeds = c.inferenceCoordinator.measureSpeed()
+                val topology = c.inferenceCoordinator.hardwareTopology()
+                val report = SpeedReport.text(
+                    modelName = _state.value.installedModels.find { it.id == model.modelId }?.displayName ?: model.modelId,
+                    engine = "${model.backendDescription}, context ${model.contextLength}, KV ${model.kvCacheType}, ${model.performanceProfile.label}",
+                    cores = topology?.let { "${it.totalCores}, ${it.perfCores} of them fast, ${it.maxFreqKhz / 1000} MHz" } ?: "unknown",
+                    speeds = speeds,
+                    heatBefore = heatBefore,
+                    heatAfter = app.phoneHeat,
+                    version = BuildConfig.VERSION_NAME,
+                )
+                _state.update { it.copy(speedReport = report.takeIf { speeds.isNotEmpty() }) }
+            } finally {
+                _state.update { it.copy(isCheckingSpeed = false) }
             }
         }
     }

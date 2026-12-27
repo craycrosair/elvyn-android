@@ -22,7 +22,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.Executors
 
 internal interface NativeTokenCallback {
@@ -74,6 +76,8 @@ internal object LlamaNativeBridge {
         /** Null only reads what comes before the newest message. */
         callback: NativeTokenCallback?,
     ): Int
+    external fun nativeSetHeat(heat: Int)
+    external fun nativeMeasureSpeedJson(replyNumber: Long, readTokens: Int, writeTokens: Int): String
     external fun nativeGetLastMetricsJson(): String
     external fun nativeUnload()
     external fun nativeShutdown()
@@ -87,6 +91,7 @@ internal object LlamaNativeBridge {
 class LlamaCppEngine : InferenceEngine {
     @Volatile
     private var backendInited = false
+    private var heat = 0 // guarded by this
     private val replyNumbers = ReplyNumbers()
 
     private fun ensureNativeInit(): Boolean {
@@ -95,6 +100,7 @@ class LlamaCppEngine : InferenceEngine {
             synchronized(this) {
                 if (!backendInited) {
                     LlamaNativeBridge.nativeInit()
+                    LlamaNativeBridge.nativeSetHeat(heat)
                     backendInited = true
                 }
             }
@@ -235,6 +241,20 @@ class LlamaCppEngine : InferenceEngine {
         if (backendInited && LlamaNativeBridge.loaded) LlamaNativeBridge.nativeStopThrough(newest)
     }
 
+    /** Does not load the native library for this: it learns the heat when it starts. */
+    override fun setHeat(status: Int) = synchronized(this) {
+        heat = status
+        if (backendInited) LlamaNativeBridge.nativeSetHeat(status)
+    }
+
+    override fun measureSpeed(): List<CoreSpeed> {
+        if (!isModelLoaded()) return emptyList()
+        val rows = JSONArray(LlamaNativeBridge.nativeMeasureSpeedJson(replyNumbers.next(), SPEED_CHECK_READ, SPEED_CHECK_WRITE))
+        return List(rows.length()) { i ->
+            rows.getJSONObject(i).let { CoreSpeed(it.getString("name"), it.getDouble("read"), it.getDouble("write")) }
+        }
+    }
+
     override fun generate(
         systemPrompt: String,
         userPrompt: String,
@@ -360,6 +380,12 @@ class LlamaCppEngine : InferenceEngine {
             else -> ElvynError.NativeError(rc, "Native runtime error code $rc.$suffix")
         }
     }
+
+    private companion object {
+        /** Enough for a steady number, and about a minute for a 4B model on a phone. */
+        const val SPEED_CHECK_READ = 128
+        const val SPEED_CHECK_WRITE = 16
+    }
 }
 
 /**
@@ -377,6 +403,7 @@ class InferenceCoordinator(
     private val engine: InferenceEngine,
     private val clock: Clock = SystemClock,
     private val processInstanceId: String = java.util.UUID.randomUUID().toString(),
+    private val phoneMemory: () -> PhoneMemory? = { null },
     private val onResidencyChanged: ((ModelResidencyRecord) -> Unit)? = null,
 ) {
     private val nativeExecutor = Executors.newSingleThreadExecutor { r ->
@@ -492,6 +519,22 @@ class InferenceCoordinator(
                 )
                 _lastError.value = null
                 _evictedRecord.value = null
+
+                // Before the current model has to go, so a model that is too big changes nothing.
+                val tooBig = phoneMemory()?.let {
+                    ModelFit.problem(File(filePath).length(), cfg.contextLength, it, freed = _loadedModel.value?.let { m -> File(m.modelPath).length() } ?: 0L)
+                }
+                if (tooBig != null) {
+                    val err = ElvynError.OutOfMemory(tooBig)
+                    _lastError.value = err
+                    if (_loadedModel.value != null) {
+                        transitionTo(settledResidentState(), _loadedModel.value?.modelId, "The other model is too big for the free memory; kept this one.")
+                    } else {
+                        transitionTo(InferenceState.ERROR, modelId, "Not loaded: ${err.message}")
+                        recordNothingResident("Too big for the free memory.")
+                    }
+                    return@withContext ElvynResult.Err(err)
+                }
 
                 // Unload existing model strictly BEFORE loading next model to avoid double-peak RAM.
                 if (_loadedModel.value != null) {
@@ -624,6 +667,13 @@ class InferenceCoordinator(
             )
             _lifecycleHistory.update { existing -> (existing + ev).takeLast(30) }
         }
+    }
+
+    fun setHeat(status: Int) = engine.setHeat(status)
+
+    /** Measures the loaded model. Replies wait until it is done; [cancelGeneration] ends it early. */
+    suspend fun measureSpeed(): List<CoreSpeed> = mutex.withLock {
+        if (_loadedModel.value == null) emptyList() else withContext(dispatcher) { engine.measureSpeed() }
     }
 
     fun generateStream(

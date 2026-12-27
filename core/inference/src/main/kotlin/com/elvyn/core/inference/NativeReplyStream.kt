@@ -60,6 +60,7 @@ internal object NativeStatus {
     const val MAX_TOKENS = 8
     const val CONTEXT_LIMIT = 9
     const val TIMEOUT = 11
+    const val TOO_HOT = 12
 }
 
 internal fun nativeReplyStream(
@@ -126,6 +127,7 @@ internal fun nativeReplyStream(
         NativeStatus.MAX_TOKENS -> GenerationFinishReason.MAX_OUTPUT_TOKENS
         NativeStatus.CONTEXT_LIMIT -> GenerationFinishReason.CONTEXT_LIMIT
         NativeStatus.TIMEOUT -> GenerationFinishReason.TIMEOUT
+        NativeStatus.TOO_HOT -> GenerationFinishReason.TOO_HOT
         else -> GenerationFinishReason.NATIVE_ERROR
     }
     val (answer, thinking) = ThinkingTagParser.split(rawBuffer.toString())

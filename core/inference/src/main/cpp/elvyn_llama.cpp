@@ -20,6 +20,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "elvyn_cores.h"
 #include "elvyn_cpu.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
@@ -48,6 +49,7 @@ constexpr jint STATUS_MAX_TOKENS       = 8;
 constexpr jint STATUS_CONTEXT_LIMIT    = 9;
 // 10 was used for malformed output, which no longer fails a reply.
 constexpr jint STATUS_TIMEOUT          = 11;
+constexpr jint STATUS_TOO_HOT          = 12;
 
 constexpr int kOverflowHeadroom = 8;
 constexpr int32_t kDecodeAborted = 2; // llama_process: the abort callback stopped it
@@ -56,6 +58,7 @@ struct CpuTopology {
     int32_t total_cores = 1;
     int32_t perf_cores = 0;
     int32_t eff_cores = 0;
+    std::vector<int32_t> perf_core_numbers;
     int64_t max_freq_khz = 0;
     int64_t min_freq_khz = 0;
     int32_t recommended_threads = 2;
@@ -67,6 +70,7 @@ CpuTopology detect_cpu_topology() {
     topo.total_cores = (online > 0) ? static_cast<int32_t>(online) : 1;
 
     std::vector<int64_t> max_freqs;
+    std::vector<int32_t> cores; // whose frequency is max_freqs[i]
     for (int cpu = 0; cpu < std::min(topo.total_cores, 32); ++cpu) {
         char path[128];
         std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
@@ -75,6 +79,7 @@ CpuTopology detect_cpu_topology() {
         long long freq = 0;
         if (std::fscanf(fp, "%lld", &freq) == 1 && freq > 0) {
             max_freqs.push_back(static_cast<int64_t>(freq));
+            cores.push_back(cpu);
         }
         std::fclose(fp);
     }
@@ -85,10 +90,11 @@ CpuTopology detect_cpu_topology() {
         topo.max_freq_khz = *mx;
         if (*mx > *mn) {
             const int64_t threshold = (*mx * 85) / 100;
-            for (int64_t f : max_freqs) {
-                if (f >= threshold) topo.perf_cores++;
+            for (size_t i = 0; i < max_freqs.size(); ++i) {
+                if (max_freqs[i] >= threshold) topo.perf_core_numbers.push_back(cores[i]);
                 else topo.eff_cores++;
             }
+            topo.perf_cores = static_cast<int32_t>(topo.perf_core_numbers.size());
         }
     }
 
@@ -111,6 +117,7 @@ struct ElvynNativeState {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     common_chat_templates_ptr chat_templates;
+    elvyn::CoreRunner cores;
     int32_t n_ctx = 0;
     int32_t n_threads = 4;
     int32_t active_batch = 256;
@@ -162,6 +169,7 @@ struct ElvynNativeState {
 
     void release_context_locked() {
         prompt_cache.clear(nullptr);
+        cores.detach();
         if (ctx != nullptr) {
             llama_free(ctx);
             ctx = nullptr;
@@ -449,6 +457,9 @@ jint generate_internal(
         return STATUS_NOT_LOADED;
     }
     s.stop_signal.begin(reply_number);
+    const elvyn::CoreRunner::Session cores_session(s.cores);
+    // Reading ahead is a favour, so it is the first thing to go when the phone gets warm.
+    const auto too_hot = [&] { return s.cores.heat() >= (read_ahead ? elvyn::kHeatModerate : elvyn::kHeatCritical); };
 
     JniLocalRefGuard cb_cls_guard;
     jmethodID on_token = nullptr;
@@ -512,6 +523,10 @@ jint generate_internal(
                 s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
                 return STATUS_CANCELLED;
             }
+            if (too_hot()) {
+                s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
+                return STATUS_TOO_HOT;
+            }
             batch.clear();
             while (next_save != save_points.end() && *next_save <= i) ++next_save;
             const size_t stop = next_save != save_points.end() ? *next_save : prompt_tokens.size();
@@ -520,7 +535,7 @@ jint generate_internal(
                 const bool want_logit = (i + j == prompt_tokens.size() - 1);
                 batch.add(prompt_tokens[i + j], static_cast<llama_pos>(i + j), 0, want_logit);
             }
-            const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            const int32_t rc = s.cores.process(batch);
             if (rc != 0) {
                 // After a Stop, the next message starts from what was read so far instead of from nothing.
                 if (rc == kDecodeAborted) {
@@ -596,6 +611,10 @@ jint generate_internal(
                 exit_code = STATUS_CANCELLED;
                 break;
             }
+            if (too_hot()) {
+                exit_code = STATUS_TOO_HOT;
+                break;
+            }
 
             const llama_token tok = common_sampler_sample(sampler.ptr, s.ctx, -1);
             common_sampler_accept(sampler.ptr, tok, true);
@@ -627,7 +646,7 @@ jint generate_internal(
             batch.clear();
             batch.add(tok, cur_pos, 0, true);
             cur_pos++;
-            const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            const int32_t rc = s.cores.process(batch);
             if (rc != 0) {
                 context_broken = rc != kDecodeAborted;
                 if (!s.stop_signal.stopped()) {
@@ -661,10 +680,10 @@ jint generate_internal(
             s.prompt_cache.set_tokens(std::move(decoded_history));
         }
 
-        LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d snapshots=%zuB prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s",
+        LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d snapshots=%zuB prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s heat=%d cores=[%s]",
              ELVYN_ANDROID_ABI, exit_code, s.last_prompt_tokens, s.last_prefix_reused_tokens, s.prompt_cache.snapshot_bytes(),
              static_cast<long long>(s.last_prompt_eval_ms), s.last_decode_tokens,
-             static_cast<long long>(s.last_decode_ms), s.active_kv_type.c_str());
+             static_cast<long long>(s.last_decode_ms), s.active_kv_type.c_str(), s.cores.heat(), s.cores.describe().c_str());
         if (exit_code != STATUS_OK) return exit_code;
         if (model_end) return STATUS_OK;
         if (context_end || available_budget < requested_budget) return STATUS_CONTEXT_LIMIT;
@@ -924,6 +943,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
 
         s.ctx = ctx;
         llama_set_abort_callback(ctx, abort_callback, &s.stop_signal);
+        s.cores.attach(ctx, {topo.total_cores, topo.perf_core_numbers}, threads);
         try {
             s.chat_templates = common_chat_templates_init(model, "");
         } catch (const std::exception &e) {
@@ -966,6 +986,42 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
 JNIEXPORT void JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeStopThrough(JNIEnv *, jobject, jlong reply_number) {
     state().stop_signal.stop_through(reply_number);
+}
+
+/** Any thread, any time: a reply that is running notices it before its next token. */
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeSetHeat(JNIEnv *, jobject, jint heat) {
+    state().cores.set_heat(heat);
+}
+
+/** Measures how fast the loaded model is on each choice of cores. The next reply reads its chat from the start. */
+JNIEXPORT jstring JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeasureSpeedJson(
+        JNIEnv *env, jobject, jlong reply_number, jint read_tokens, jint write_tokens) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.model || !s.ctx) return utf8_to_jstring_safe(env, "[]");
+    s.stop_signal.begin(reply_number);
+    std::ostringstream oss;
+    oss << "[";
+    try {
+        s.clear_kv_cache_locked();
+        const elvyn::CoreRunner::Session session(s.cores);
+        const int32_t read = std::max(64, std::min(read_tokens, std::min(s.active_batch, s.n_ctx / 2)));
+        const int32_t write = std::max(4, std::min(write_tokens, s.n_ctx / 4));
+        bool first = true;
+        for (const auto &m : s.cores.measure(read, write)) {
+            oss << (first ? "" : ",") << "{\"name\":\"" << json_escape(m.name) << "\",\"read\":" << m.read_per_second
+                << ",\"write\":" << m.write_per_second << "}";
+            first = false;
+        }
+    } catch (const std::exception &e) {
+        LOGE("nativeMeasureSpeedJson threw std::exception: %s", e.what());
+        s.set_last_error(std::string("Speed check failed: ") + e.what());
+    }
+    s.clear_kv_cache_locked();
+    oss << "]";
+    return utf8_to_jstring_safe(env, oss.str());
 }
 
 JNIEXPORT jint JNICALL
@@ -1018,6 +1074,8 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGetLastMetricsJson(JNIEnv 
         << "\"currentRssMb\":" << read_rss_mb_from_proc("VmRSS:") << ","
         << "\"contextLength\":" << s.n_ctx << ","
         << "\"threads\":" << s.n_threads << ","
+        << "\"writingCores\":\"" << json_escape(elvyn::setup_name(s.cores.writing_setup())) << "\","
+        << "\"coreSpeeds\":\"" << json_escape(s.cores.describe()) << "\","
         << "\"batchSize\":" << s.active_batch << ","
         << "\"ubatchSize\":" << s.active_ubatch << ","
         << "\"kvCacheType\":\"" << json_escape(s.active_kv_type) << "\","
