@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Downloads the default model of each work mode, or only the catalog ids given, checks size and SHA-256 against
+# ModelCatalog.kt, then loads it with the pinned llama.cpp and asks it one question.
+# Needs about 3 GB of free disk per model, cmake, a C++20 compiler and the checkout from scripts/bootstrap_native.sh.
+# Files go under build/, which Git ignores, and each model is removed after its check.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+MODELS=core/models/src/main/kotlin/com/elvyn/core/models
+if [[ $# -gt 0 ]]; then
+    IDS=("$@")
+else
+    mapfile -t IDS < <(sed -n 's/^ *WorkMode\.[A-Z]* -> "\([a-z0-9-]*\)"$/\1/p' "$MODELS/WorkModes.kt")
+fi
+[[ ${#IDS[@]} -gt 0 ]] || { echo "No mode models found in WorkModes.kt" >&2; exit 1; }
+
+BUILD="build/model-check"
+cmake -S core/inference/src/test/cpp -B "$BUILD" \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+    -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF \
+    -DLLAMA_OPENSSL=OFF -DGGML_OPENMP=OFF > /dev/null
+cmake --build "$BUILD" --target elvyn_model_check --parallel "$(nproc)" | tail -n 1
+
+for id in "${IDS[@]}"; do
+    entry="$(sed -n "/id = \"$id\"/,/^        ),/p" "$MODELS/ModelCatalog.kt")"
+    field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
+    url="$(field downloadUrl)"
+    size="$(field expectedSizeBytes | tr -d '_L')"
+    sha="$(field expectedSha256)"
+    [[ -n "$url" && -n "$size" && -n "$sha" ]] || { echo "Catalog entry $id is incomplete" >&2; exit 1; }
+
+    echo "== $id"
+    file="$BUILD/$id.gguf"
+    curl -fsSL --retry 3 -o "$file" "$url"
+    actual="$(stat -c %s "$file")"
+    [[ "$actual" == "$size" ]] || { echo "FAIL: size is $actual, catalog says $size" >&2; exit 1; }
+    sha256sum -c - <<< "$sha  $file"
+    "$BUILD/elvyn_model_check" "$file" 2> "$BUILD/$id.log" || { tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+    rm -f "$file"
+done
