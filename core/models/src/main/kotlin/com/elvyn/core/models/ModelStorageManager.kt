@@ -20,8 +20,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
@@ -50,6 +48,12 @@ class ModelStorageManager(
     private val maxDownloadBytes: Long = 10L * 1024L * 1024L * 1024L // 10 GiB hard ceiling
 
     fun migrateLegacyStorage(): Map<String, String> = storageLayout.migrateLegacyDirectories()
+
+    /**
+     * Deletes files that nothing can use any more: imports the app did not finish, rejected downloads, and parts of
+     * link downloads that cannot be continued. Call it at startup, before any transfer runs.
+     */
+    fun removeLeftovers(): Int = storageLayout.removeUnusableTransfers()
 
     fun storageUsageByDirectory(): Map<String, Long> = storageLayout.usageByCategory()
 
@@ -121,6 +125,12 @@ class ModelStorageManager(
                 }
             }
             onProgress(TransferProgress(totalRead, reportedSize.coerceAtLeast(totalRead), "COPYING"))
+            if (reportedSize > 0L && totalRead != reportedSize) {
+                tempFile.delete()
+                return@withContext ElvynResult.Err(
+                    ElvynError.CorruptModel("Only ${totalRead / MIB} of ${reportedSize / MIB} MiB could be read. Check that the file is fully on this phone."),
+                )
+            }
 
             val shaHex = digest.digest().toHex()
             onProgress(TransferProgress(totalRead, totalRead, "PARSING_HEADER"))
@@ -224,7 +234,7 @@ class ModelStorageManager(
             catalogId = null,
             displayName = cleanName,
             publisher = "Custom HTTPS (${parsed.host})",
-            sourceLabel = normalizedUrl,
+            sourceLabel = withoutSecrets(normalizedUrl),
             license = "Check original model card",
             downloadUrl = normalizedUrl,
             filename = safeFilename,
@@ -232,7 +242,16 @@ class ModelStorageManager(
             expectedSha256 = expectedSha256?.trim()?.lowercase()?.takeIf { it.isNotBlank() },
             consentToken = consentToken,
             onProgress = onProgress,
+            partName = ElvynStorageLayout.linkPartName(normalizedUrl, expectedSha256.orEmpty().trim().lowercase()),
         )
+    }
+
+    /** The address without sign-in data, query or fragment. Those can hold access tokens, and this is shown and stored. */
+    fun withoutSecrets(url: String): String = try {
+        val u = URL(url)
+        URL(u.protocol, u.host, u.port, u.path).toString()
+    } catch (_: Exception) {
+        url.substringBefore('?').substringBefore('#')
     }
 
     fun normalizeModelDownloadUrl(rawUrl: String): String {
@@ -262,105 +281,30 @@ class ModelStorageManager(
         expectedSha256: String?,
         consentToken: DownloadConsentToken,
         onProgress: (TransferProgress) -> Unit,
+        partName: String = "$modelId-${sanitizeFileName(filename)}.part",
     ): ElvynResult<InstalledModel> = withContext(Dispatchers.IO) {
-        val avail = availableStorageBytes()
-        if (expectedSizeBytes > 0L && avail < expectedSizeBytes + safetyHeadroomBytes) {
-            return@withContext ElvynResult.Err(
-                ElvynError.StorageFull(expectedSizeBytes + safetyHeadroomBytes, avail),
-            )
-        }
-
         val safeName = sanitizeFileName(filename)
-        val partFile = File(downloadsDir, "$modelId-$safeName.part")
+        val partFile = File(downloadsDir, partName)
         val finalFile = File(modelsDir, "$modelId-$safeName")
-        var existingBytes = if (partFile.exists()) partFile.length() else 0L
-
-        // Handle interrupted post-download verification cleanly without triggering HTTP 416.
-        if (expectedSizeBytes > 0L && existingBytes > expectedSizeBytes) {
-            partFile.delete()
-            existingBytes = 0L
-        }
-        val skipNetworkFetch = expectedSizeBytes > 0L && existingBytes == expectedSizeBytes
-
-        var conn: HttpURLConnection? = null
+        val origHost = URL(downloadUrl).host
+        val download = ResumableDownload(
+            part = partFile,
+            open = { url, redirected, from ->
+                if (redirected) {
+                    networkGate.openRedirectHttpsGet(origHost, url, consentToken, rangeStartBytes = from)
+                } else {
+                    networkGate.openHttpsGet(url, consentToken, rangeStartBytes = from)
+                }
+            },
+            freeBytes = ::availableStorageBytes,
+            headroomBytes = safetyHeadroomBytes,
+            maxBytes = maxDownloadBytes,
+        )
         try {
-            if (!skipNetworkFetch) {
-                var currentUrl = downloadUrl
-                val origHost = URL(downloadUrl).host
-                var hops = 0
-                var restartedOn416 = false
-                while (hops < 5) {
-                    coroutineContext.ensureActive()
-                    val res = if (hops == 0) {
-                        networkGate.openHttpsGet(currentUrl, consentToken, rangeStartBytes = existingBytes)
-                    } else {
-                        networkGate.openRedirectHttpsGet(origHost, currentUrl, consentToken, rangeStartBytes = existingBytes)
-                    }
-                    if (res is ElvynResult.Err) return@withContext res
-                    conn = (res as ElvynResult.Ok).value
-                    val code = conn.responseCode
-                    if (code in listOf(301, 302, 303, 307, 308)) {
-                        val loc = conn.getHeaderField("Location")
-                            ?: return@withContext ElvynResult.Err(ElvynError.NetworkError("Redirect missing Location header", code))
-                        conn.disconnect()
-                        currentUrl = URL(URL(currentUrl), loc).toString()
-                        hops++
-                        continue
-                    }
-                    if (code == 416 && existingBytes > 0L && !restartedOn416) {
-                        conn.disconnect()
-                        partFile.delete()
-                        existingBytes = 0L
-                        restartedOn416 = true
-                        currentUrl = downloadUrl
-                        hops = 0
-                        continue
-                    }
-                    if (code != 200 && code != 206) {
-                        return@withContext ElvynResult.Err(ElvynError.NetworkError("Server returned HTTP $code", code))
-                    }
-                    val append = (code == 206 && existingBytes > 0L)
-                    var written = if (append) existingBytes else 0L
-                    val contentRangeTotal = if (code == 206) ElvynStorageLayout.parseContentRangeTotal(conn.getHeaderField("Content-Range")) else null
-                    val total = when {
-                        expectedSizeBytes > 0L -> expectedSizeBytes
-                        contentRangeTotal != null -> contentRangeTotal
-                        conn.contentLengthLong > 0L -> (conn.contentLengthLong + written).coerceAtLeast(written)
-                        else -> written
-                    }
-
-                    RandomAccessFile(partFile, "rw").use { raf ->
-                        if (append) raf.seek(existingBytes) else raf.setLength(0L)
-                        conn.inputStream.use { src ->
-                            val buf = ByteArray(1024 * 256)
-                            var lastProgressMs = 0L
-                            var lastReportedBytes = written
-                            onProgress(TransferProgress(written, total, "DOWNLOADING"))
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val n = src.read(buf)
-                                if (n < 0) break
-                                raf.write(buf, 0, n)
-                                written += n
-                                if (written > maxDownloadBytes) {
-                                    return@withContext ElvynResult.Err(ElvynError.Validation("Download exceeded maximum allowed size limit (10 GiB)."))
-                                }
-                                val nowMs = System.currentTimeMillis()
-                                if (nowMs - lastProgressMs >= 120L || written - lastReportedBytes >= 1024L * 1024L) {
-                                    lastProgressMs = nowMs
-                                    lastReportedBytes = written
-                                    onProgress(TransferProgress(written, total, "DOWNLOADING"))
-                                }
-                            }
-                            onProgress(TransferProgress(written, total, "DOWNLOADING"))
-                        }
-                    }
-                    break
-                }
-                if (hops >= 5) {
-                    return@withContext ElvynResult.Err(ElvynError.NetworkError("Too many HTTP redirects."))
-                }
+            val fetched = download.fetch(downloadUrl, expectedSizeBytes, !expectedSha256.isNullOrBlank()) { written, total ->
+                onProgress(TransferProgress(written, total, "DOWNLOADING"))
             }
+            if (fetched is ElvynResult.Err) return@withContext fetched
 
             val totalBytes = partFile.length()
             onProgress(TransferProgress(0L, totalBytes, "VERIFYING_HASH"))
@@ -368,7 +312,7 @@ class ModelStorageManager(
                 onProgress(TransferProgress(hashed, totalBytes, "VERIFYING_HASH"))
             }
             if (!expectedSha256.isNullOrBlank() && !actualSha.equals(expectedSha256, ignoreCase = true)) {
-                partFile.delete()
+                download.discard()
                 return@withContext ElvynResult.Err(
                     ElvynError.CorruptModel("Downloaded file failed SHA-256 verification (expected ${expectedSha256.take(12)}..., got ${actualSha.take(12)}...)."),
                 )
@@ -378,18 +322,19 @@ class ModelStorageManager(
             val metaRes = GgufMetadataParser.parse(partFile)
             if (metaRes is ElvynResult.Err) {
                 moveToQuarantine(partFile, "bad-header-$safeName")
+                download.discard()
                 return@withContext metaRes
             }
             val meta = (metaRes as ElvynResult.Ok).value
             if (!GgufMetadataParser.isArchitectureSupported(meta.architecture)) {
-                partFile.delete()
+                download.discard()
                 return@withContext ElvynResult.Err(ElvynError.UnsupportedArchitecture(meta.architecture))
             }
 
             if (!partFile.renameTo(finalFile)) {
                 partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
             }
+            download.discard()
 
             val resolvedName = if (catalogId != null) {
                 displayName
@@ -425,8 +370,6 @@ class ModelStorageManager(
             throw e
         } catch (e: Exception) {
             ElvynResult.Err(ElvynError.NetworkError("Download failed: ${e.message}", cause = e))
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -471,6 +414,10 @@ class ModelStorageManager(
         } catch (_: Exception) {
             file.delete()
         }
+    }
+
+    private companion object {
+        const val MIB = 1024L * 1024L
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

@@ -81,6 +81,18 @@ class ElvynStorageLayout(
         return moved
     }
 
+    /** See [ModelStorageManager.removeLeftovers]. Parts of catalog downloads stay: their digest makes them safe to continue. */
+    fun removeUnusableTransfers(): Int {
+        val unfinished = quarantineDir.listFiles().orEmpty().filter { it.isFile }
+        val downloads = downloadsDir.listFiles().orEmpty().filter { it.isFile }
+        val dead = downloads.filter {
+            // Link downloads used to get a new random name every time, so nothing can continue these.
+            (it.name.startsWith("mdl_") && it.name.endsWith(".part")) ||
+                (it.name.startsWith(LINK_PART_PREFIX) && it.name.endsWith(".part") && !ResumableDownload.markerOf(it).exists())
+        }
+        return (unfinished + dead).count { it.delete() }
+    }
+
     private fun moveFilesBetween(srcDir: File, dstDir: File, moved: MutableMap<String, String>) {
         if (!srcDir.exists() || !srcDir.isDirectory) return
         val children = srcDir.listFiles() ?: return
@@ -178,6 +190,14 @@ class ElvynStorageLayout(
     }
 
     companion object {
+        private const val LINK_PART_PREFIX = "link-"
+
+        /** The same link gets the same name, so its download can continue. A link with another digest is another download. */
+        fun linkPartName(url: String, digest: String): String {
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest("$url $digest".toByteArray())
+            return LINK_PART_PREFIX + hash.take(12).joinToString("") { "%02x".format(it) } + ".part"
+        }
+
         /**
          * Parses an HTTP Content-Range header (e.g. "bytes 1024-2047/4096") to recover exact total size.
          */

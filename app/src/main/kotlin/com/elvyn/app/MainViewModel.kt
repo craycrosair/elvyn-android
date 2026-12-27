@@ -43,6 +43,7 @@ import com.elvyn.core.common.SkillManifest
 import com.elvyn.core.common.ToolCallRequest
 import com.elvyn.core.common.ToolDefinition
 import com.elvyn.core.common.WorkMode
+import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceState
 import com.elvyn.core.inference.LifecycleTransitionEvent
@@ -73,6 +74,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.net.URL
 
 data class ElvynUiState(
@@ -151,6 +153,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var containerRef: ElvynContainer? = null
     private var containerObserverJobs = mutableListOf<Job>()
     private var transferJob: Job? = null
+    private var transferKind = TransferKind.IMPORT
+
+    /** What is left after Cancel differs, so the message does too. */
+    private enum class TransferKind(val cancelMessage: String) {
+        IMPORT("Import cancelled. Nothing was kept."),
+        CATALOG("Download cancelled. Start it again to continue where it stopped."),
+        LINK("Download cancelled. Start it again with the same link; it continues if the server can prove the file is unchanged."),
+    }
 
     /** Newest draft waiting to be stored. Conflated, so an older one can never be written after it (AUD-027). */
     private val draftWrites = Channel<String>(Channel.CONFLATED)
@@ -990,20 +1000,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportEncryptedMemories(uri: Uri, passphrase: String) {
         val c = containerRef ?: return
         launchIo {
+            _state.update { it.copy(statusBanner = "Encrypting the backup…", errorBanner = null) }
             c.repository.checkpointWal()
             val jsonPayload = c.memoryEngine.exportJson().toByteArray(Charsets.UTF_8)
             val pass = passphrase.toCharArray()
             val enc = ExportCrypto.encrypt(jsonPayload, pass)
             pass.fill('\u0000')
             when (enc) {
-                is ElvynResult.Err -> _state.update { it.copy(errorBanner = enc.error.message) }
+                is ElvynResult.Err -> _state.update { it.copy(statusBanner = null, errorBanner = enc.error.message) }
                 is ElvynResult.Ok -> {
                     try {
-                        getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(enc.value) }
+                        if (enc.value.size > SafeFiles.MAX_BACKUP_BYTES) throw IOException("the backup is too large to import again")
+                        val cr = getApplication<Application>().contentResolver
+                        SafeFiles.writeAndCheck(
+                            enc.value,
+                            openOutput = {
+                                // Without "t", a longer file that is replaced keeps its old end. Not every app knows "wt".
+                                try { cr.openOutputStream(uri, "wt") } catch (_: Exception) { cr.openOutputStream(uri) }
+                            },
+                            openInput = { cr.openInputStream(uri) },
+                        )
                         c.recordAudit("SECURITY", "ENCRYPTED_EXPORT", "INFO", "Exported ${enc.value.size} encrypted bytes.")
                         _state.update { it.copy(statusBanner = "Encrypted memory backup exported (${enc.value.size} bytes).") }
                     } catch (e: Exception) {
-                        _state.update { it.copy(errorBanner = "Export failed: ${e.message}") }
+                        _state.update { it.copy(statusBanner = null, errorBanner = "Export failed: ${e.message}") }
                     }
                     refreshAll()
                 }
@@ -1015,11 +1035,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             try {
-                val bytes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: run {
-                        _state.update { it.copy(errorBanner = "Could not open backup file.") }
-                        return@launchIo
-                    }
+                val input = getApplication<Application>().contentResolver.openInputStream(uri)
+                    ?: throw IOException("the backup file could not be opened")
+                val bytes = input.use { SafeFiles.readAtMost(it, SafeFiles.MAX_BACKUP_BYTES) }
+                    ?: throw IOException("the file is too large to be an ELVYN backup")
                 val pass = passphrase.toCharArray()
                 val dec = ExportCrypto.decrypt(bytes, pass)
                 pass.fill('\u0000')
@@ -1036,6 +1055,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(errorBanner = "Import failed: ${e.message}") }
+            } catch (_: OutOfMemoryError) {
+                _state.update { it.copy(errorBanner = "Import failed: the backup needs more memory than this phone allows.") }
             }
             refreshAll()
         }
@@ -1054,6 +1075,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun importGgufFromUri(uri: Uri) {
         val c = containerRef ?: return
         if (!transferSlotIsFree()) return
+        transferKind = TransferKind.IMPORT
         transferJob = launchIo {
             val name = queryDisplayName(uri) ?: "imported.gguf"
             _state.update { it.copy(transferLabel = "Importing $name", errorBanner = null) }
@@ -1089,6 +1111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val token = (tokenRes as ElvynResult.Ok).value
+        transferKind = TransferKind.CATALOG
         transferJob = launchIo {
             c.recordAudit("NETWORK", "USER_DOWNLOAD_START", "SECURITY", "Started consented download of ${entry.filename} from $host")
             _state.update { it.copy(transferLabel = "Downloading ${entry.displayName}", errorBanner = null) }
@@ -1134,6 +1157,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val token = (tokenRes as ElvynResult.Ok).value
+        transferKind = TransferKind.LINK
         transferJob = launchIo {
             c.recordAudit("NETWORK", "CUSTOM_DOWNLOAD_START", "SECURITY", "Started consented custom download from ${parsed.host}")
             _state.update { it.copy(transferLabel = "Downloading custom GGUF", errorBanner = null) }
@@ -1162,7 +1186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelTransfer() {
         transferJob?.cancel()
-        _state.update { it.copy(transferProgress = null, transferLabel = null, statusBanner = "Transfer cancelled (partial downloads kept for resume).") }
+        _state.update { it.copy(transferProgress = null, transferLabel = null, statusBanner = transferKind.cancelMessage) }
     }
 
     fun loadModel(
@@ -1345,15 +1369,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cr = getApplication<Application>().contentResolver
             val name = queryDisplayName(uri) ?: "document.txt"
             val mime = cr.getType(uri) ?: "application/octet-stream"
-            val bytes = try {
-                cr.openInputStream(uri)?.use { it.readBytes() }
+            val projectId = _state.value.activeProjectId
+            val parsed = try {
+                val input = cr.openInputStream(uri) ?: throw IOException("the app that holds it did not open it")
+                when (val bytes = input.use { SafeFiles.readAtMost(it, LocalDocumentParser.MAX_FILE_BYTES) }) {
+                    null -> c.documentParser.tooLarge(name, mime, projectId)
+                    else -> c.documentParser.parseBytes(bytes, name, mime, projectId)
+                }
             } catch (e: Exception) {
                 _state.update { it.copy(errorBanner = "Unable to read file: ${e.message}") }
                 return@launchIo
-            } ?: return@launchIo
-
-            val parsed = c.documentParser.parseBytes(bytes, name, mime, _state.value.activeProjectId)
-            c.repository.insertDocumentWithChunks(parsed.record, parsed.chunks)
+            }
+            if (!done(c.repository.insertDocumentWithChunks(parsed.record, parsed.chunks))) return@launchIo
             val msg = if (parsed.record.parseStatus.name in setOf("OK", "PARTIAL")) {
                 "Indexed '$name': ${parsed.record.parseMessage}"
             } else {

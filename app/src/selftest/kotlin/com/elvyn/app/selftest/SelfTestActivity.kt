@@ -70,7 +70,7 @@ class SelfTestActivity : ComponentActivity() {
             Triple("plain.pdf", DocumentParseStatus.OK, listOf("blue heron", "copper kettles")),
             Triple("cjk.pdf", DocumentParseStatus.OK, listOf("北京的秋天很美", "臺灣的夜市很熱鬧", "東京の春は美しい", "서울의 가을 하늘")),
             Triple("embedded-font.pdf", DocumentParseStatus.OK, listOf("Привет", "Ωmega", "naïve café")),
-            Triple("owner-locked.pdf", DocumentParseStatus.ENCRYPTED, emptyList()),
+            Triple("owner-locked.pdf", DocumentParseStatus.OK, listOf("blue heron")),
             Triple("password.pdf", DocumentParseStatus.ENCRYPTED, emptyList()),
             Triple("scanned.pdf", DocumentParseStatus.SCANNED_NO_TEXT, emptyList()),
             Triple("note.docx", DocumentParseStatus.OK, listOf("green lantern")),
@@ -86,7 +86,7 @@ class SelfTestActivity : ComponentActivity() {
             record.parseMessage
         }
         step("document text can be searched") {
-            check(container.repository.searchDocumentChunksScoped("heron", null).single().documentName == "plain.pdf")
+            check(container.repository.searchDocumentChunksScoped("heron", null).map { it.documentName }.toSet() == setOf("plain.pdf", "owner-locked.pdf"))
         }
     }
 

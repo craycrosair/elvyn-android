@@ -164,6 +164,16 @@ class ElvynContainer(
             recordAudit("STORAGE", "MIGRATE_LAYOUT", "INFO", "Migrated ${movedPaths.size} model file(s) into elvyn/models/installed.")
         }
 
+        val leftovers = modelStorage.removeLeftovers()
+        if (leftovers > 0) recordAudit("STORAGE", "REMOVE_LEFTOVERS", "INFO", "Deleted $leftovers unfinished transfer file(s) that nothing could use.")
+        // Links saved before AUD-023 was fixed may still carry an access token.
+        for (mdl in repository.listInstalledModels()) {
+            val clean = modelStorage.withoutSecrets(mdl.sourceLabel)
+            if (mdl.sourceLabel.startsWith("https://", ignoreCase = true) && clean != mdl.sourceLabel) {
+                repository.upsertInstalledModel(mdl.copy(sourceLabel = clean))
+            }
+        }
+
         // Recover any STREAMING placeholder left behind by a crash or OS process kill.
         val recoveredCount = repository.recoverInterruptedStreamingMessages().getOrNull() ?: 0
         if (recoveredCount > 0) {

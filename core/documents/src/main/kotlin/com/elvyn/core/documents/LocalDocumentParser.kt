@@ -123,7 +123,6 @@ class LocalDocumentParser(
     private val clock: Clock = SystemClock,
     private val idGenerator: IdGenerator = UuidIdGenerator,
 ) {
-    private val maxFileBytes = 32L * 1024L * 1024L // 32 MiB cap
     private val maxDocxXmlBytes = 16 * 1024 * 1024 // zip-bomb guard
     private val maxExtractedChars = 4_000_000 // heap OOM guard
 
@@ -132,7 +131,42 @@ class LocalDocumentParser(
         "rs", "go", "sh", "xml", "yaml", "yml", "toml", "sql", "gradle", "ini", "cfg", "log",
     )
 
+    /** The record for a file that was not read because it is over [MAX_FILE_BYTES]. */
+    fun tooLarge(displayName: String, mimeType: String, projectId: String?): DocumentParseResult = failed(
+        idGenerator.newId("doc"), projectId, displayName, mimeType, displayName.substringAfterLast('.', "").lowercase(),
+        0L, "", clock.nowMs(), "size-guard", DocumentParseStatus.TOO_LARGE, "File exceeds 32 MiB local indexing limit.",
+    )
+
+    /**
+     * Never throws for a bad file. A small file can still be built to nest thousands of objects or to unpack into more
+     * than the phone has memory for, and those two errors used to close the app (AUD-012).
+     */
     fun parseBytes(
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String,
+        projectId: String?,
+    ): DocumentParseResult = try {
+        parse(bytes, displayName, mimeType, projectId)
+    } catch (_: StackOverflowError) {
+        unreadable(bytes, displayName, mimeType, projectId, DocumentParseStatus.MALFORMED, "The file is nested too deeply to read safely.")
+    } catch (_: OutOfMemoryError) {
+        unreadable(bytes, displayName, mimeType, projectId, DocumentParseStatus.TOO_LARGE, "Reading this file needs more memory than this phone allows.")
+    }
+
+    private fun unreadable(
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String,
+        projectId: String?,
+        status: DocumentParseStatus,
+        message: String,
+    ) = failed(
+        idGenerator.newId("doc"), projectId, displayName, mimeType, displayName.substringAfterLast('.', "").lowercase(),
+        bytes.size.toLong(), sha256Hex(bytes), clock.nowMs(), "memory-guard", status, message,
+    )
+
+    private fun parse(
         bytes: ByteArray,
         displayName: String,
         mimeType: String,
@@ -143,7 +177,7 @@ class LocalDocumentParser(
         val sha = sha256Hex(bytes)
         val now = clock.nowMs()
 
-        if (bytes.size.toLong() > maxFileBytes) {
+        if (bytes.size > MAX_FILE_BYTES) {
             return failed(docId, projectId, displayName, mimeType, ext, bytes.size.toLong(), sha, now, "size-guard", DocumentParseStatus.TOO_LARGE, "File exceeds 32 MiB local indexing limit.")
         }
         if (bytes.isEmpty()) {
@@ -277,18 +311,27 @@ class LocalDocumentParser(
         }
         return try {
             PDDocument.load(ByteArrayInputStream(bytes)).use { pdf ->
-                if (pdf.isEncrypted) {
-                    return failed(docId, projectId, displayName, mimeType, ext, bytes.size.toLong(), sha, now, "pdfbox-android", DocumentParseStatus.ENCRYPTED, "PDF is password-protected/encrypted and cannot be indexed.")
+                // Encrypted but opened without a password: only editing or printing is locked. Its author may still have
+                // locked the text, and that is respected.
+                if (pdf.isEncrypted && !pdf.currentAccessPermission.canExtractContent()) {
+                    return failed(docId, projectId, displayName, mimeType, ext, bytes.size.toLong(), sha, now, "pdfbox-android", DocumentParseStatus.ENCRYPTED, "The author of this PDF does not allow its text to be copied, so it cannot be indexed.")
                 }
                 val pageCount = pdf.numberOfPages
                 val stripper = PDFTextStripper()
                 val sections = mutableListOf<ParsedSection>()
+                var extractedChars = 0
+                var lastPage = pageCount
                 for (page in 1..pageCount) {
                     stripper.startPage = page
                     stripper.endPage = page
                     val text = stripper.getText(pdf).trim()
                     if (text.isNotEmpty()) {
                         sections += ParsedSection(pageNumber = page, sectionTitle = "Page $page", text = text)
+                    }
+                    extractedChars += text.length
+                    if (extractedChars > maxExtractedChars) {
+                        lastPage = page
+                        break
                     }
                 }
                 if (sections.isEmpty()) {
@@ -310,7 +353,8 @@ class LocalDocumentParser(
                     sha256 = sha,
                     parserName = "pdfbox-android",
                     parseStatus = status,
-                    parseMessage = "Indexed ${chunks.size} chunks from ${sections.size}/$pageCount page(s).",
+                    parseMessage = "Indexed ${chunks.size} chunks from ${sections.size}/$pageCount page(s)." +
+                        if (lastPage < pageCount) " The text is very long, so indexing stopped after page $lastPage." else "",
                     pageCount = pageCount,
                     chunkCount = chunks.size,
                     importedAtMs = now,
@@ -322,6 +366,10 @@ class LocalDocumentParser(
         } catch (e: Exception) {
             failed(docId, projectId, displayName, mimeType, ext, bytes.size.toLong(), sha, now, "pdfbox-android", DocumentParseStatus.MALFORMED, "PDF parsing failed: ${e.message}")
         }
+    }
+
+    companion object {
+        const val MAX_FILE_BYTES = 32 * 1024 * 1024
     }
 
     private fun readBounded(stream: InputStream, maxBytes: Int): ByteArray {
