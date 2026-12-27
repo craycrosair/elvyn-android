@@ -63,6 +63,13 @@ class NativeReplyStreamTest {
     }
 
     @Test
+    fun aMissingNativeLibraryIsAnErrorAndNotAHang() {
+        val stream = LlamaCppEngine().generateMessages(emptyList(), GenerationSettings())
+        val events = runBlocking { withTimeout(10_000) { stream.flowOn(Dispatchers.IO).toList() } }
+        assertTrue((events.single() as GenerationEvent.Failed).error is ElvynError.NativeError)
+    }
+
+    @Test
     fun aStopNeverReachesTheNextReply() {
         val numbers = ReplyNumbers()
         numbers.next()
