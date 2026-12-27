@@ -215,4 +215,6 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Finding | The emulator self-test | 1 | The second message of a chat read 325 of 399 tokens: the whole last reply. |
 | Change | `readAhead` in the engine, coordinator and `GenerationSessionController` | - | See ADR-025. |
 | Tests | Unit tests outside the Android build; native host tests | 0 | 136 and 4, 0 failed. |
+| Size | CI build with the fast maths (ADR-024) | 0 | Phone APK 15,452,510 bytes, 53% smaller than the 32,879,998 it started from. |
+| Emulator | Android 14 self-test in CI | 0 | All passed. The second message reused 368 of 388 tokens, and its first word came after 0.9 s. Before, it reused 74 of 399. |
 | Device | `adb` not available | - | No phone run. |
