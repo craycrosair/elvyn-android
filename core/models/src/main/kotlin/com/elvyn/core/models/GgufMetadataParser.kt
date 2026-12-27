@@ -28,7 +28,7 @@ object GgufMetadataParser {
     val SUPPORTED_ARCHITECTURES = setOf(
         "qwen2", "qwen2moe", "qwen3", "qwen3moe", "qwen35", "qwen35moe",
         "llama", "gemma", "gemma2", "gemma3", "phi2", "phi3", "mistral",
-        "deepseek2", "internlm2", "smollm3", "starcoder2", "command-r", "granite",
+        "deepseek2", "internlm2", "smollm3", "starcoder2", "command-r", "granite", "bailingmoe3",
     )
 
     private val FILE_TYPE_LABELS = mapOf(

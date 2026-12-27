@@ -21,7 +21,7 @@ No fonts, audio, photos or third-party icon sets are included. The app uses syst
 | Item | Licence |
 |---|---|
 | llama.cpp checkout | MIT, fetched by script |
-| Model weights | Per model: Apache-2.0, Llama 3.2 Community Licence, or Gemma Terms. The user downloads them; the app shows a licence note |
+| Model weights | Per model: Apache-2.0, MIT, Llama 3.2 Community Licence, or Gemma Terms. The user downloads them; the app shows a licence note |
 | Two owner PDFs and `AGY_START_HERE.md` | Mentioned in older instructions, never present in this workspace |
 
 Library licences: [DEPENDENCY_INVENTORY](DEPENDENCY_INVENTORY.md).

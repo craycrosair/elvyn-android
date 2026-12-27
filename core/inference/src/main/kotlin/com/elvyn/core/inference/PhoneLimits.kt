@@ -29,8 +29,9 @@ internal sealed interface ModelFit {
             if (fileBytes <= 0 || memory.total <= 0) return Copy
             val needed = fileBytes + BASE + contextLength / 1024 * PER_1024_TOKENS
             val available = (memory.available + freed).coerceAtMost(memory.total)
-            // Android closes other apps to make room, so a quarter of what they use counts as free too.
-            if (needed <= available + (memory.total - available) / 4) return Copy
+            // Android closes other apps to make room, but only an eighth of what they use is counted on: a phone that
+            // has to clear more than that for one app gets slow and closes it as soon as it is left.
+            if (needed <= available + (memory.total - available) / 8) return Copy
             val most = (memory.total * MOST_OF_PHONE).toLong()
             if (needed <= most) return FileOnly
             return TooBig(

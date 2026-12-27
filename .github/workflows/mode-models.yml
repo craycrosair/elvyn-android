@@ -31,6 +31,11 @@ jobs:
     # The same processor family as a phone, so this runs the maths that phones use.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Empty means the default model of each mode. The others are in the catalog for a mode to use instead.
+        models: ['', 'ling3-tiny-q4km ling3-tiny-uncensored-q4km']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,5 +44,5 @@ jobs:
       - name: Fetch pinned llama.cpp
         run: ./scripts/bootstrap_native.sh
 
-      - name: Check, load and question each mode's model
-        run: ./scripts/check_mode_models.sh
+      - name: Check, load and question each model
+        run: ./scripts/check_mode_models.sh ${{ matrix.models }}
