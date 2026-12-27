@@ -105,7 +105,7 @@
 - **Date:** 2026-12-27 | **Status:** Accepted (measured in CI; device verification pending). Extends ADR-002.
 - **Decision:** The default build makes `app-arm64-v8a-…` for phones and `app-x86_64-…` for emulators instead of one APK with both. `libelvyn_llama.so` exports only what others call, uses link-time optimisation and holds its own C++ runtime. R8 may drop PDFBox code that nothing reaches.
 - **Why:** 13.6 MB of the 32.9 MB APK was native code that no phone runs, and the engine exported 10,139 functions, which kept unused code in it.
-- **Consequences:** Paths of built APKs change. `-Pelvyn.abis=<one>` still makes a single `app-debug.apk` or `app-release-unsigned.apk`. R8 cannot see classes that PDFBox creates by name, so its rules are checked by reading real PDFs in the emulator self-test.
+- **Consequences:** Paths of built APKs change. `-Pelvyn.abis=<one>` still makes a single `app-debug.apk` or `app-release-unsigned.apk`. The smaller engine is as fast as before: with Qwen3 1.7B and Qwen3.5 2B on an ARM and an x86 server, three runs of each build differ less from each other than from run to run. R8 cannot see classes that PDFBox creates by name, so its rules are checked by reading real PDFs in the emulator self-test.
 - **Rejected:** Compressing native libraries inside the APK (smaller download, but Android then stores them twice), fewer languages (loses system translations), leaving out model types or PDF character maps (loses features).
 
 ### ADR-024 — A Second Copy Of The Maths For Newer Phones
