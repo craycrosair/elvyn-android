@@ -42,6 +42,7 @@
 | T-038 | Replies | A prompt that does not fit, an empty reply and a failed save are errors with a reason | Host unit + device | Never stored as a complete message; partial text is kept | **HOST-TESTED (device pending)** | `GenerationSessionControllerTest`, `TokenEstimateTest` |
 | T-039 | Chat | Regenerate answers the stored question again without the old turn in the prompt | Host unit + device | Same question message; history ends before it; stopped replies count as far as they got | **HOST-TESTED (device pending)** | `ChatTurnPlannerTest` |
 | T-040 | Chat | Only one message can be prepared or answered at a time | Host unit + device | 8 simultaneous claims give 1; nothing is written after shutdown waited | **HOST-TESTED (device pending)** | `GenerationSessionControllerTest` |
+| T-046 | End to end | The optimised app on an emulator, with a real small model: first start, model load, real PDFs, encrypted backup, long reply, second message, Stop, regenerate, limits, restart and factory reset; and the SQLCipher tests | Emulator in CI | Every check passes, and the app is still running at the end | **IN CI** | `scripts/emulator_self_test.sh`, `app/src/selftest` |
 
 **Current result (2026-12-27, chat turns): 97 unit tests, 0 failed, on a development machine.** They ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
 
