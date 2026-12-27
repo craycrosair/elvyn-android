@@ -231,14 +231,12 @@ class SqlCipherInstrumentedTest {
             assertTrue(repo.searchMessages("alpha", "p1").any { it.id == "m2" })
             assertEquals(0, migratedHelper.writableDatabase.rawQuery("PRAGMA foreign_key_check", emptyArray()).use { it.count })
 
-            // Verify failed/interrupted migration rolls back cleanly without corrupting version.
-            val rollbackFailed = try {
-                migratedHelper.onUpgrade(migratedHelper.writableDatabase, 1, 99)
-                false
-            } catch (_: IllegalStateException) {
-                true
-            }
-            assertTrue("Unsupported upgrade version must throw and roll back cleanly", rollbackFailed)
+            // A migration that fails half way: the messages table is rebuilt first, then version 3 finds its column taken.
+            assertTrue(runCatching { migratedHelper.onUpgrade(migratedHelper.writableDatabase, 1, 99) }.isFailure)
+            assertEquals("Nothing of the failed migration may stay", listOf("m2", "m3", "m4"), repo.listMessages("c1").map { it.id })
+            assertTrue(repo.searchMessages("alpha", "p1").any { it.id == "m2" })
+            assertTrue(runCatching { migratedHelper.onUpgrade(migratedHelper.writableDatabase, ElvynSchema.SCHEMA_VERSION, 99) }.isFailure)
+            assertEquals(ElvynSchema.SCHEMA_VERSION, migratedHelper.writableDatabase.version)
             assertEquals("ok", repo.integrityCheck().getOrNull())
         } finally {
             helper?.close()
