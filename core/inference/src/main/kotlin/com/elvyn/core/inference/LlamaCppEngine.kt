@@ -196,7 +196,7 @@ class LlamaCppEngine : InferenceEngine {
         val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: System.getProperty("os.arch") ?: "unknown"
         val sysInfo = LlamaNativeBridge.nativeSystemInfo()
         val backendDesc = when {
-            sysInfo.contains("KLEIDIAI", ignoreCase = true) || abi == "arm64-v8a" ->
+            sysInfo.contains("KLEIDIAI", ignoreCase = true) ->
                 "llama.cpp ($abi / CPU + KleidiAI)"
             abi == "x86_64" -> "llama.cpp (x86_64 CPU SSE4.2)"
             else -> "llama.cpp ($abi CPU)"

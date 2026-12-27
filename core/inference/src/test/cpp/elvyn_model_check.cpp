@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common.h"
+#include "elvyn_cpu.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "sampling.h"
@@ -55,6 +56,9 @@ int read_prompt(llama_context *ctx, elvyn::PromptCache &cache, const std::vector
 
 int main(int argc, char **argv) {
     if (argc != 2) return fail("usage: elvyn_model_check MODEL.gguf");
+    const bool fast = elvyn::can_use_fast_cpu() && elvyn::use_fast_cpu(ELVYN_FAST_LIBRARY);
+    if (elvyn::can_use_fast_cpu() && !fast) return fail("the fast maths library does not load");
+    std::printf("fast maths library: %s, KleidiAI: %s\n", fast ? "yes" : "no", elvyn::kleidiai_in_use() ? "yes" : "no");
     llama_backend_init();
     llama_model *model = llama_model_load_from_file(argv[1], llama_model_default_params());
     if (model == nullptr) return fail("the model does not load");
@@ -98,6 +102,7 @@ int main(int argc, char **argv) {
     common_sampler *sampler = common_sampler_init(model, sampling);
     std::string answer;
     bool ended = false;
+    const auto writing_since = std::chrono::steady_clock::now();
     for (int i = 0; i < 96; ++i) {
         const llama_token token = common_sampler_sample(sampler, ctx, -1);
         common_sampler_accept(sampler, token, true);
@@ -109,6 +114,8 @@ int main(int argc, char **argv) {
         tokens.push_back(token);
         if (!decode(ctx, tokens, tokens.size() - 1, tokens.size())) return fail("a reply token does not decode");
     }
+    const std::chrono::duration<double> writing = std::chrono::steady_clock::now() - writing_since;
+    std::printf("wrote %.1f tokens a second\n", static_cast<double>(tokens.size() - first_size) / writing.count());
     std::printf("answer: %s\n", answer.c_str());
     if (answer.find("<think>") != std::string::npos) return fail("the model thinks although thinking is off");
     if (answer.find("list") == std::string::npos && answer.find("List") == std::string::npos) return fail("the answer makes no sense");

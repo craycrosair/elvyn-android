@@ -179,6 +179,13 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/inference/src/test/cpp/elvyn_reply_test.cpp` | :core:inference | REVIEWED_NO_ISSUES | AUD-007, 008 | Added | Native host test |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/NativeReplyStream.kt` | :core:inference | REVIEWED_NO_ISSUES | AUD-007, 008, 009 | Added | Host tests |
 | `core/inference/src/test/kotlin/com/elvyn/core/inference/NativeReplyStreamTest.kt` | :core:inference | REVIEWED_NO_ISSUES | AUD-008, 009 | Added | Host tests |
+| `core/inference/src/main/cpp/elvyn_cpu.cpp` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test on x86 and ARM |
+| `core/inference/src/main/cpp/elvyn_cpu.h` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
+| `core/inference/src/main/cpp/fast_cpu.cmake` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host build |
+| `core/inference/src/main/cpp/exports.map` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host build |
+| `core/inference/src/test/cpp/elvyn_cpu_test.cpp` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
+| `core/inference/src/test/cpp/elvyn_cpu_test_main.c` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
+| `core/inference/src/main/cpp/fast_exports.map` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host build |
 | `core/memory/build.gradle.kts` | :core:memory | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryContracts.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryEngine.kt` | :core:memory | FIXED | AUD-002, 024, 032 | AUD-002 fixed | Host tests |
@@ -321,5 +328,6 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `scripts/static_checks.sh` | Repo | REVIEWED_NO_ISSUES | - | Added | Run locally |
 | `settings.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `third_party/llama.cpp.pin` | Repo | REVIEWED_NO_ISSUES | - | None | Read |
+| `scripts/apk_size_report.py` | Repo | REVIEWED_NO_ISSUES | - | Added | Runs in CI |
 
 **215 files:** 141 REVIEWED_NO_ISSUES, 44 GENERATED_OR_NON_SOURCE, 21 REVIEWED_WITH_FINDINGS, 6 NEEDS_TESTING, 3 FIXED. No file is `NOT_REVIEWED`.

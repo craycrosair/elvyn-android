@@ -100,3 +100,17 @@
 - **Decision:** Search rows are found by rowid, child tables have the indexes that deletes need, and an approval stores its project. New installs run the version 2 statements and then the same migration as an upgrade, so there is only one way to reach version 3.
 - **Why:** SQLite cannot look up an unindexed column of a search table, so each autosave of a reply read the whole index. On the host with 20,000 messages an autosave took 9.8 ms and now takes 0.15 ms; deleting a chat of 100 messages took 1.7 s and now takes 2 ms.
 - **Consequences:** Rowids tie a row to its search entry even more firmly than before: never run `VACUUM`, and keep rowids in every migration. Approvals that were open before the upgrade expire, because nothing records which project they were for.
+
+### ADR-023 — One APK For Each Processor Type
+- **Date:** 2026-12-27 | **Status:** Accepted (measured in CI; device verification pending). Extends ADR-002.
+- **Decision:** The default build makes `app-arm64-v8a-…` for phones and `app-x86_64-…` for emulators instead of one APK with both. `libelvyn_llama.so` exports only what others call, uses link-time optimisation and holds its own C++ runtime. R8 may drop PDFBox code that nothing reaches.
+- **Why:** 13.6 MB of the 32.9 MB APK was native code that no phone runs, and the engine exported 10,139 functions, which kept unused code in it.
+- **Consequences:** Paths of built APKs change. `-Pelvyn.abis=<one>` still makes a single `app-debug.apk` or `app-release-unsigned.apk`. R8 cannot see classes that PDFBox creates by name, so its rules are checked by reading real PDFs in the emulator self-test.
+- **Rejected:** Compressing native libraries inside the APK (smaller download, but Android then stores them twice), fewer languages (loses system translations), leaving out model types or PDF character maps (loses features).
+
+### ADR-024 — A Second Copy Of The Maths For Newer Phones
+- **Date:** 2026-12-27 | **Status:** Accepted (tested on ARM in CI; device verification pending). Extends ADR-003.
+- **Decision:** Ship ggml's processor code twice for phones and choose at start by what Android reports. The slow copy stays the fallback. KleidiAI is only in the fast copy, because its routines need the same instructions.
+- **Why:** The engine was compiled for the oldest 64-bit ARM processors. On an ARM server (Neoverse N2, 4 threads) Qwen3 1.7B Q4_K_M read 40 tokens a second and wrote 26; with the fast copy it reads 134 to 141 and writes 43 to 47. Qwen3.5 2B went from 35 and 23 to 123 and 34 to 36. These are not phone numbers.
+- **Rejected:** Dropping old phones (loses users for no gain), and a third copy with matrix instructions (same speed for the catalog's models in the same test, more than 1 MB larger). KleidiAI was tested without: writing fell to 32 tokens a second, so it stays.
+

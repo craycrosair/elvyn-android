@@ -8,8 +8,8 @@ Versions come from `gradle/libs.versions.toml`, the wrapper and `third_party/lla
 |---|---|---|---|
 | llama.cpp / ggml | v1.2.0 (`7b923e60`) | Inference | MIT † |
 | nlohmann/json, others vendored by llama.cpp | with llama.cpp | JSON, templates | MIT; see `third_party/llama.cpp/licenses` |
-| KleidiAI | v1.32.0 (arm64 only) | CPU kernels | Apache-2.0 and BSD-3-Clause † |
-| LLVM libc++ (`c++_shared`) | NDK 28.2 | C++ runtime | Apache-2.0 with LLVM exception |
+| KleidiAI | v1.32.0 (arm64 only, in `libelvyn_fast.so`) | CPU kernels | Apache-2.0 and BSD-3-Clause † |
+| LLVM libc++ (`c++_static`, inside the native libraries) | NDK 28.2 | C++ runtime | Apache-2.0 with LLVM exception |
 | sqlcipher-android | 4.22.0 | Encrypted database | Zetetic BSD-style licence, **attribution required** † |
 | androidx.sqlite | 2.7.0 | Database API | Apache-2.0 † |
 | pdfbox-android | 2.0.27.0 | PDF text | Apache-2.0 † |

@@ -1,12 +1,14 @@
 # Native Inference
 
-Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
+Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
 
 ## Runtime
 
 - llama.cpp `v1.2.0`, commit `7b923e60af99239b876f33c192b736623ab573cf`. The pin is `third_party/llama.cpp.pin`; run `scripts/bootstrap_native.sh` to fetch and verify it. CMake stops with an error if the checkout is missing.
-- CPU only. `arm64-v8a` uses NEON and KleidiAI. `x86_64` is limited to SSE4.2 so it runs on emulators without AVX. Vulkan and OpenMP are off.
+- CPU only. `arm64-v8a` has two copies of ggml's processor code: one for every 64-bit phone inside `libelvyn_llama.so`, and one for ARMv8.2 with dot product and half precision, with KleidiAI, in `libelvyn_fast.so` (ADR-024). `use_fast_cpu` swaps the second in before the first model loads, if the processor has the instructions. `x86_64` is limited to SSE4.2 so it runs on emulators without AVX. Vulkan and OpenMP are off.
 - KleidiAI source is downloaded by CMake on the first arm64 build, unless `third_party/kleidiai` exists.
+- `libelvyn_llama.so` exports only what `exports.map` lists: the JNI functions and what the fast library needs. After a llama.cpp update the linker names any symbol that is missing there.
+- Link-time optimisation is on, except for ggml. llama.cpp's `common` part is built for size (ADR-023).
 - Libraries use 16 KB page alignment.
 
 ## Boundary
@@ -48,7 +50,7 @@ Prompts use the model's own chat template through Jinja, then llama.cpp's built-
 
 This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `HistoryWindow` moves the start of the history four messages at a time. Do not put anything that changes per message into the system prompt.
 
-The cache is still cleared after a stop, timeout or error, so the message after one of those reads the whole prompt.
+A Stop or a timeout keeps what was read (`set_interrupted`). The token that was being worked on may be half written, so the next prompt always drops it or goes back to a snapshot. Only an error clears everything.
 
 `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
 
@@ -58,9 +60,9 @@ AUD-007, 008, 009 and 021 are fixed and need a device run. See [CODE_AUDIT_MATRI
 
 ## Host test
 
-`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp` and `elvyn_prompt_cache.cpp` for the computer. The first is checked with real vocabularies and templates from the llama.cpp checkout, the second with tiny random models of a plain and a Qwen3.5 type. It needs no Android SDK or model weights, and CI runs it.
+`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp`, `elvyn_prompt_cache.cpp`, `elvyn_cpu.cpp` and the fast maths library for the computer. CI runs it on x86 and on ARM. The first is checked with real vocabularies and templates from the llama.cpp checkout, the second with tiny random models of a plain and a Qwen3.5 type. It needs no Android SDK or model weights.
 
-`scripts/check_mode_models.sh` does the same with the real mode models, including a second question. It downloads about 7.6 GB.
+`scripts/check_mode_models.sh` does the same with the real mode models, including a second question. It downloads about 7.6 GB. CI runs it on an ARM computer, so it uses the same maths as a phone.
 
 ## Upgrading llama.cpp
 
