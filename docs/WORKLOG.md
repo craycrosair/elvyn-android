@@ -226,3 +226,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Decision | Owner | - | Search every project and name it; ask about the chats each time (ADR-026). |
 | Tests | Unit tests outside the Android build | 0 | 138, 0 failed (136 before). |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-27 — A Test Version For The Phone
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Decision | Owner | - | Asked for an installable test version, knowing that the repository is public and that a later one needs an uninstall. |
+| Change | `-Pelvyn.testVersion`, `test-version.yml` and two scripts | - | "ELVYN Test" (`com.elvyn.app.test`): the code of the release, signed with a key that exists for one run only. |
+| Result | `test-version.yml` on commit `5a06c36` | 0 | 15,477,106 bytes, SHA-256 `7a649cf94341ab073eb12b716f4b07fb5cbf3f717aa4b5406e329338ba8e8ab4`, arm64 only, signature v2. The same file installed and opened on an Android 14 emulator with ARM translation, and opened again after a restart. No model was loaded there. |
+| Device | `adb` not available | - | No phone run yet. |
