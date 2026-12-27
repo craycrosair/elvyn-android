@@ -88,8 +88,10 @@ void CoreRunner::attach(llama_context *ctx, const CoreLayout &layout, int32_t ma
     std::erase_if(layout_.fast, [](int32_t core) { return core < 0 || core >= GGML_MAX_N_THREADS; });
     max_threads_ = std::clamp(max_threads, 1, std::max(1, layout.total));
     const auto setups = core_setups(layout_.total, static_cast<int32_t>(layout_.fast.size()), max_threads_);
-    writing_ = SpeedTuner(setups, kWritingPace);
-    // Reading is mostly sums, which more cores share well. Writing mostly waits for memory, which they do not.
+    // Reading is mostly sums, which more cores share well. Writing mostly waits for memory, which they do not, so it
+    // begins with four threads as ELVYN always did: a reply too short to try anything is no slower than before.
+    const auto four = std::find_if(setups.begin(), setups.end(), [](const CoreSetup &s) { return s.threads >= 4; });
+    writing_ = SpeedTuner(setups, kWritingPace, static_cast<size_t>(four - setups.begin()));
     reading_ = SpeedTuner(setups, kReadingPace, setups.size() - 1);
     pools_ = std::make_unique<Pools>();
 }
