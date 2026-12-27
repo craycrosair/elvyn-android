@@ -4,8 +4,6 @@ import android.os.Build
 import com.elvyn.core.common.Clock
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
-import com.elvyn.core.common.GenerationDiagnostics
-import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.HardwareTopologySnapshot
 import com.elvyn.core.common.ModelResidencyRecord
@@ -14,15 +12,10 @@ import com.elvyn.core.common.SystemClock
 import com.elvyn.core.common.TokenStats
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -31,7 +24,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal interface NativeTokenCallback {
     fun onToken(piece: String): Boolean
@@ -65,22 +57,9 @@ internal object LlamaNativeBridge {
         quantizeKvCache: Boolean,
         flashAttnMode: Int,
     ): Int
-    external fun nativeRequestCancel()
-    external fun nativeGenerate(
-        systemPrompt: String,
-        userPrompt: String,
-        maxNewTokens: Int,
-        timeoutMillis: Long,
-        temperature: Float,
-        topP: Float,
-        topK: Int,
-        repeatPenalty: Float,
-        seed: Int,
-        enableThinking: Boolean,
-        enablePrefixCache: Boolean,
-        callback: NativeTokenCallback,
-    ): Int
+    external fun nativeStopThrough(replyNumber: Long)
     external fun nativeGenerateMessages(
+        replyNumber: Long,
         roles: Array<String>,
         contents: Array<String>,
         maxNewTokens: Int,
@@ -107,6 +86,7 @@ internal object LlamaNativeBridge {
 class LlamaCppEngine : InferenceEngine {
     @Volatile
     private var backendInited = false
+    private val replyNumbers = ReplyNumbers()
 
     private fun ensureNativeInit(): Boolean {
         if (!LlamaNativeBridge.loaded) return false
@@ -244,46 +224,48 @@ class LlamaCppEngine : InferenceEngine {
 
     override suspend fun unloadModel() {
         if (backendInited && LlamaNativeBridge.loaded) {
+            cancelGeneration()
             LlamaNativeBridge.nativeUnload()
         }
     }
 
     override fun cancelGeneration() {
-        if (backendInited && LlamaNativeBridge.loaded) {
-            LlamaNativeBridge.nativeRequestCancel()
-        }
+        val newest = replyNumbers.stopAll()
+        if (backendInited && LlamaNativeBridge.loaded) LlamaNativeBridge.nativeStopThrough(newest)
     }
 
     override fun generate(
         systemPrompt: String,
         userPrompt: String,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> = runNativeGenerate(settings) { callback ->
-        LlamaNativeBridge.nativeGenerate(
-            systemPrompt = systemPrompt,
-            userPrompt = userPrompt,
-            maxNewTokens = settings.maxNewTokens,
-            timeoutMillis = settings.timeoutMillis,
-            temperature = settings.temperature,
-            topP = settings.topP,
-            topK = settings.topK,
-            repeatPenalty = settings.repeatPenalty,
-            seed = settings.seed,
-            enableThinking = settings.enableThinking,
-            enablePrefixCache = settings.enablePrefixCache,
-            callback = callback,
-        )
-    }
+    ): Flow<GenerationEvent> = generateMessages(
+        listOfNotNull(systemPrompt.takeIf { it.isNotEmpty() }?.let { PromptTurn("system", it) }, PromptTurn("user", userPrompt)),
+        settings,
+    )
 
+    /** The reply counts as asked for as soon as this returns, so Stop works even while it waits for its turn. */
     override fun generateMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> = runNativeGenerate(settings) { callback ->
-        val roles = Array(turns.size) { turns[it].role }
-        val contents = Array(turns.size) { turns[it].content }
-        LlamaNativeBridge.nativeGenerateMessages(
-            roles = roles,
-            contents = contents,
+    ): Flow<GenerationEvent> = replyStream(settings, LlamaReply(turns, settings))
+
+    /**
+     * Must return the stream itself. The coordinator starts it on the native thread, and any flow around it would be
+     * collected on that same blocked thread: text would arrive only at the end, and a long reply never (AUD-001).
+     */
+    internal fun replyStream(settings: GenerationSettings, native: NativeReply): Flow<GenerationEvent> =
+        nativeReplyStream(replyNumbers.next(), replyNumbers, settings, native)
+
+    private inner class LlamaReply(
+        private val turns: List<PromptTurn>,
+        private val settings: GenerationSettings,
+    ) : NativeReply {
+        override fun isAvailable(): Boolean = ensureNativeInit()
+
+        override fun generate(number: Long, handler: (String) -> Boolean): Int = LlamaNativeBridge.nativeGenerateMessages(
+            replyNumber = number,
+            roles = Array(turns.size) { turns[it].role },
+            contents = Array(turns.size) { turns[it].content },
             maxNewTokens = settings.maxNewTokens,
             timeoutMillis = settings.timeoutMillis,
             temperature = settings.temperature,
@@ -293,81 +275,21 @@ class LlamaCppEngine : InferenceEngine {
             seed = settings.seed,
             enableThinking = settings.enableThinking,
             enablePrefixCache = settings.enablePrefixCache,
-            callback = callback,
-        )
-    }
-
-    private fun runNativeGenerate(
-        settings: GenerationSettings,
-        invokeNative: (NativeTokenCallback) -> Int,
-    ): Flow<GenerationEvent> = callbackFlow {
-        if (!ensureNativeInit()) {
-            trySend(GenerationEvent.Failed(ElvynError.NativeError(-1, "Native inference library is not loaded on this ABI.")))
-            close()
-            return@callbackFlow
-        }
-
-        val cancelled = AtomicBoolean(false)
-        val rawBuffer = StringBuilder()
-        val splitter = ThinkingStreamSplitter()
-        val stopFilter = StopSequenceFilter(settings.stopSequences)
-        trySend(GenerationEvent.PrefillStarted).getOrThrow()
-
-        val rc = invokeNative(
-            object : NativeTokenCallback {
-                override fun onToken(piece: String): Boolean {
-                    if (cancelled.get()) return false
-                    val filtered = stopFilter.push(piece)
-                    rawBuffer.append(filtered.text)
-                    for (chunk in splitter.push(filtered.text)) {
-                        trySendBlocking(GenerationEvent.Token(chunk.text, chunk.isThinking)).getOrThrow()
-                    }
-                    return !cancelled.get() && !filtered.stopped
-                }
+            callback = object : NativeTokenCallback {
+                override fun onToken(piece: String): Boolean = handler(piece)
             },
         )
 
-        val finalFilteredTail = stopFilter.finish()
-        rawBuffer.append(finalFilteredTail)
-        for (chunk in splitter.push(finalFilteredTail)) {
-            trySendBlocking(GenerationEvent.Token(chunk.text, chunk.isThinking)).getOrThrow()
-        }
-        for (tail in splitter.flush()) {
-            trySendBlocking(GenerationEvent.Token(tail.text, tail.isThinking)).getOrThrow()
-        }
-        val metrics = parseMetrics(LlamaNativeBridge.nativeGetLastMetricsJson())
-        val stats = metrics.stats
-        val diagnostics = GenerationDiagnostics(
-            requestedOutputBudget = settings.maxNewTokens,
-            effectiveOutputBudget = metrics.effectiveOutputBudget.takeIf { it > 0 } ?: settings.maxNewTokens,
-            promptTokenCount = stats.promptTokens,
-            availableContext = metrics.availableContext,
-            actualGeneratedTokenCount = stats.decodeTokens,
-            finishReason = GenerationFinishReason.MODEL_END_TOKEN,
-            budgetReductionReason = if (metrics.effectiveOutputBudget in 1 until settings.maxNewTokens) {
-                "Reduced to remaining context capacity (${metrics.availableContext} tokens available)."
-            } else null,
-        )
-        val (answer, thinking) = ThinkingTagParser.split(rawBuffer.toString())
+        override fun stop(number: Long) = LlamaNativeBridge.nativeStopThrough(number)
 
-        when (rc) {
-            0 -> trySend(GenerationEvent.Completed(answer, thinking, stats, GenerationFinishReason.MODEL_END_TOKEN, diagnostics.copy(finishReason = GenerationFinishReason.MODEL_END_TOKEN))).getOrThrow()
-            5 -> if (stopFilter.stopped) {
-                trySend(GenerationEvent.Completed(answer, thinking, stats, GenerationFinishReason.STOP_SEQUENCE, diagnostics.copy(finishReason = GenerationFinishReason.STOP_SEQUENCE))).getOrThrow()
-            } else trySend(GenerationEvent.Cancelled(answer, stats, diagnostics = diagnostics.copy(finishReason = GenerationFinishReason.CANCELLED)))
-            8 -> trySend(GenerationEvent.Completed(answer, thinking, stats, GenerationFinishReason.MAX_OUTPUT_TOKENS, diagnostics.copy(finishReason = GenerationFinishReason.MAX_OUTPUT_TOKENS))).getOrThrow()
-            9, 4 -> trySend(GenerationEvent.Completed(answer, thinking, stats, GenerationFinishReason.CONTEXT_LIMIT, diagnostics.copy(finishReason = GenerationFinishReason.CONTEXT_LIMIT))).getOrThrow()
-            10 -> trySend(GenerationEvent.Failed(ElvynError.NativeError(rc, "Output contained malformed trailing UTF-8; U+FFFD was emitted. ${LlamaNativeBridge.nativeGetLastErrorMessage()}"), diagnostics = diagnostics.copy(finishReason = GenerationFinishReason.NATIVE_ERROR)))
-            11 -> trySend(GenerationEvent.Completed(answer, thinking, stats, GenerationFinishReason.TIMEOUT, diagnostics.copy(finishReason = GenerationFinishReason.TIMEOUT))).getOrThrow()
-            else -> trySend(GenerationEvent.Failed(mapNativeError(rc), diagnostics = diagnostics.copy(finishReason = GenerationFinishReason.NATIVE_ERROR)))
+        override fun metrics(): NativeReplyMetrics {
+            val m = parseMetrics(LlamaNativeBridge.nativeGetLastMetricsJson())
+            return NativeReplyMetrics(m.stats, m.contextLength, m.effectiveOutputBudget, m.availableContext)
         }
-        close()
 
-        awaitClose {
-            cancelled.set(true)
-            LlamaNativeBridge.nativeRequestCancel()
-        }
-    }.buffer(Channel.BUFFERED)
+        override fun error(code: Int, metrics: NativeReplyMetrics): ElvynError =
+            mapNativeError(code, metrics.stats.promptTokens, metrics.contextLength)
+    }
 
     private data class ParsedMetrics(
         val stats: TokenStats,
@@ -411,14 +333,14 @@ class LlamaCppEngine : InferenceEngine {
         ParsedMetrics(TokenStats(), 0L, 0, 0)
     }
 
-    private fun mapNativeError(rc: Int): ElvynError {
+    private fun mapNativeError(rc: Int, promptTokens: Int = 0, contextLength: Int = 0): ElvynError {
         val detail = LlamaNativeBridge.nativeGetLastErrorMessage().takeIf { it.isNotBlank() }
         val suffix = if (detail != null) " ($detail)" else ""
         return when (rc) {
             1 -> ElvynError.Validation("No model is currently loaded.$suffix")
             2 -> ElvynError.CorruptModel("llama.cpp failed to load the GGUF model file.$suffix")
             3 -> ElvynError.OutOfMemory("Failed to allocate llama.cpp inference context. Try a smaller context length or Efficiency profile.$suffix")
-            4 -> ElvynError.ContextOverflow(0, 0)
+            4 -> ElvynError.ContextOverflow(promptTokens, contextLength)
             5 -> ElvynError.Cancelled()
             6 -> ElvynError.NativeError(rc, "Native token decode failed.$suffix")
             else -> ElvynError.NativeError(rc, "Native runtime error code $rc.$suffix")
@@ -590,6 +512,7 @@ class InferenceCoordinator(
                             val err = smokeError ?: ElvynError.NativeError(-2, "Model smoke test produced no tokens.")
                             _lastError.value = err
                             transitionTo(InferenceState.ERROR, modelId, "Smoke test failed: ${err.message}")
+                            recordNothingResident("Smoke test failed; model released.")
                             return@withContext ElvynResult.Err(err)
                         }
                     }
@@ -613,16 +536,7 @@ class InferenceCoordinator(
                 } else if (result is ElvynResult.Err) {
                     _lastError.value = result.error
                     transitionTo(InferenceState.ERROR, modelId, "Load failed: ${result.error.message}")
-                    onResidencyChanged?.invoke(
-                        ModelResidencyRecord(
-                            modelId = null,
-                            cleanUnload = true,
-                            pid = safePid(),
-                            processInstanceId = processInstanceId,
-                            lastTransitionMs = clock.nowMs(),
-                            lastReason = "Load failed cleanly.",
-                        ),
-                    )
+                    recordNothingResident("Load failed cleanly.")
                 }
                 result
             }
@@ -652,22 +566,28 @@ class InferenceCoordinator(
                     _loadedModel.value = null
                     _evictedRecord.value = null
                     transitionTo(InferenceState.UNLOADED, null, reason)
-                    onResidencyChanged?.invoke(
-                        ModelResidencyRecord(
-                            modelId = null,
-                            pid = safePid(),
-                            processInstanceId = processInstanceId,
-                            cleanUnload = true,
-                            lastTransitionMs = clock.nowMs(),
-                            lastReason = reason,
-                        ),
-                    )
+                    recordNothingResident(reason)
                     true
                 }
             }
         }
     }
 
+    /** Without this record the next start would say that Android had reclaimed a model that was never left loaded. */
+    private fun recordNothingResident(reason: String) {
+        onResidencyChanged?.invoke(
+            ModelResidencyRecord(
+                modelId = null,
+                pid = safePid(),
+                processInstanceId = processInstanceId,
+                cleanUnload = true,
+                lastTransitionMs = clock.nowMs(),
+                lastReason = reason,
+            ),
+        )
+    }
+
+    /** Stops every reply asked for so far, including one that is still waiting to start. */
     fun cancelGeneration() {
         engine.cancelGeneration()
     }
@@ -696,31 +616,29 @@ class InferenceCoordinator(
         systemPrompt: String,
         userPrompt: String,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> = runSerializedStream(settings) {
-        engine.generate(systemPrompt, userPrompt, settings)
-    }
+    ): Flow<GenerationEvent> = runSerializedStream(engine.generate(systemPrompt, userPrompt, settings))
 
     fun generateStreamMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> = runSerializedStream(settings) {
-        engine.generateMessages(turns, settings)
-    }
+    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings))
 
-    private fun runSerializedStream(
-        settings: GenerationSettings,
-        source: () -> Flow<GenerationEvent>,
-    ): Flow<GenerationEvent> = flow {
+    /** [source] is made by the caller, not here, because a reply can be stopped from the moment its stream exists. */
+    private fun runSerializedStream(source: Flow<GenerationEvent>): Flow<GenerationEvent> = flow {
         val activeId = _loadedModel.value?.modelId
         if (activeId == null) {
             emit(GenerationEvent.Failed(ElvynError.Validation("No model loaded. Import or select a GGUF model in Library.")))
             return@flow
         }
         mutex.withLock {
+            if (_loadedModel.value?.modelId != activeId) {
+                emit(GenerationEvent.Failed(ElvynError.Validation("The model was switched before this reply could start. Send the message again.")))
+                return@withLock
+            }
             try {
                 // Only the producer runs on the native thread. It blocks inside JNI for the whole reply, so
                 // collecting on the same single thread would deadlock once the channel buffer fills (AUD-001).
-                source().flowOn(dispatcher).collect { event ->
+                source.flowOn(dispatcher).collect { event ->
                     when (event) {
                         GenerationEvent.PrefillStarted ->
                             transitionTo(InferenceState.PREFILLING, activeId, "Prefilling prompt.")
@@ -737,7 +655,7 @@ class InferenceCoordinator(
                     emit(event)
                 }
             } catch (ce: CancellationException) {
-                engine.cancelGeneration()
+                // The engine has already stopped this one reply. A general stop here could reach the next one too.
                 if (_loadedModel.value != null) {
                     transitionTo(settledResidentState(), activeId, "Generation cancelled; model remains resident.")
                 }

@@ -127,3 +127,13 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Real models | Mode models run 52118699895 on `3b142f6` | 0 | Second question: 44 of 107 tokens read on both Qwen3.5-4B files, 16 of 105 on Granite. Snapshots: 105 MB for Qwen, none for Granite. |
 | Full gate | CI run 52118699901 on `3b142f6` | 0 | Unit tests (56 in the source), native host tests, three APKs and lint. |
 | Device | `adb` not available | - | No device tests run. |
+
+## 2026-12-27 — Reply Engine Fixes (AUD-007, 008, 009, 021, 031)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Measurement | Token counts with the Qwen2, Qwen3.5, Llama 3 and Refact vocabularies in the pinned llama.cpp | 0 | The old estimate was 5 times too low for Malayalam (18 for 97 tokens), 4 times for Hindi and 3.6 times for numbers. |
+| Fix | `elvyn_reply.h`, `elvyn_llama.cpp`, `NativeReplyStream.kt`, `GenerationSessionController.kt`, `TextSafety.kt` | - | See BUG-043. |
+| Native host tests | `./scripts/native_host_tests.sh` | 0 | 3 of 3 pass. |
+| Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 90 tests, 0 failed (74 before). |
+| Device | `adb` not available | - | No device tests run. |

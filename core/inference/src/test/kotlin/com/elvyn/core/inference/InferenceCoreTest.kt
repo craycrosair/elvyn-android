@@ -241,6 +241,37 @@ class InferenceCoreTest {
     }
 
     @Test
+    fun aModelThatFailsItsSmokeTestIsNotReportedAsReclaimedByAndroidLater() = runTest {
+        val records = mutableListOf<ModelResidencyRecord>()
+        val fake = FakeEngine()
+        val coord = InferenceCoordinator(fake, onResidencyChanged = { records += it })
+        try {
+            assertTrue(coord.loadOrSwitchModel("good", "/good.gguf", 4096, 4).isOk)
+            assertEquals("good", records.last().modelId)
+            fake.failGenerate = true
+            assertTrue(coord.loadOrSwitchModel("bad", "/bad.gguf", 4096, 4, runSmokeTest = true).isErr)
+
+            assertNull(coord.loadedModel.value)
+            assertNull("The old model is gone too, so nothing may be recorded as resident", records.last().modelId)
+            assertTrue(records.last().cleanUnload)
+        } finally {
+            coord.close()
+        }
+    }
+
+    @Test
+    fun aReplyIsRegisteredWithTheEngineBeforeItsStreamIsRead() = runTest {
+        val fake = FakeEngine()
+        val coord = InferenceCoordinator(fake)
+        try {
+            coord.generateStreamMessages(listOf(PromptTurn("user", "hi")), GenerationSettings())
+            assertEquals("Stop must work from this moment on", 1, fake.lastTurns?.size)
+        } finally {
+            coord.close()
+        }
+    }
+
+    @Test
     fun evictionAndFailedUnloadReportedHonestly() = runTest {
         val fake = FakeEngine()
         val coord = InferenceCoordinator(fake)

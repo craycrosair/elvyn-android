@@ -28,6 +28,11 @@ target_link_libraries(elvyn_prompt_cache_test PRIVATE llama llama-common)
 target_compile_options(elvyn_prompt_cache_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
 add_test(NAME elvyn_prompt_cache_test COMMAND elvyn_prompt_cache_test)
 
+add_executable(elvyn_reply_test elvyn_reply_test.cpp)
+target_include_directories(elvyn_reply_test PRIVATE "${ELVYN_CPP}")
+target_compile_options(elvyn_reply_test PRIVATE -Wall -Wextra)
+add_test(NAME elvyn_reply_test COMMAND elvyn_reply_test)
+
 # Needs a downloaded model, so it is not part of ctest. Run it with scripts/check_mode_models.sh.
 add_executable(elvyn_model_check EXCLUDE_FROM_ALL elvyn_model_check.cpp "${ELVYN_CPP}/elvyn_prompt.cpp"
         "${ELVYN_CPP}/elvyn_prompt_cache.cpp")
