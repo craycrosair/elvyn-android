@@ -198,3 +198,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Native tests | `scripts/native_host_tests.sh` on x86 and in CI on ARM | 0 | 4 of 4. |
 | Real models | `scripts/check_mode_models.sh` in CI on ARM, with the fast library | 0 | All three load, answer sensibly and reuse the first question. Writing 13.9 (Everyday), 19.5 (Coding) and 16.0 (Pentest) tokens a second on that server, not a phone. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-27 — First Emulator Runs (T-046)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Run 1 | SQLCipher tests and the self-test on Android 14, x86_64, in CI | 1 | Start, documents, model download, restart and factory reset passed. **Every long reply hung.** The cause was in the unmerged reply fixes (pull request 5), never in `main`: the engine wrapped its stream in a flow that was collected on the thread native code blocks. |
+| Fix | `LlamaCppEngine.replyStream` | - | `BlockingProducerStreamTest` now runs the engine's own stream. It fails with the wrapper and passes without. |
+| Run 2 | The same | 1 | 300 tokens arrived in 301 updates; Stop took 26 ms before and during a reply. Two checks failed: a test PDF with a wrong encoding, corrected, and BUG-049. |
+| PDF library | The Android build of PDFBox under Robolectric on the host | 0 | Reads the corrected Chinese, Japanese and Korean file. |

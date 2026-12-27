@@ -12,7 +12,7 @@ Last updated 2026-12-27, when the repository was created. For the commit, use `g
 
 **4. State.** Chat, models, projects, memory, documents, tools, settings, onboarding and factory reset are implemented. Verdict: ready for device testing, not release-ready.
 
-**5. Build and test results (2026-12-27).** 131 unit tests and 4 native tests pass. The default build makes one APK for phones and one for emulators. Sizes and hashes are in [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
+**5. Build and test results (2026-12-27).** 132 unit tests and 4 native tests pass. The default build makes one APK for phones and one for emulators. Sizes and hashes are in [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 
 **6. Defects.** 36 findings. All high and medium ones are fixed except AUD-014 and AUD-018, which wait for the owner. None of the fixes has run on the phone.
 
@@ -51,4 +51,4 @@ export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/Android/Sdk
 
 ## Opening task for the next session
 
-> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 131 tests pass. Ask the owner about NEXT_WORK section 1. If the phone is attached, do section 2. Work on a branch and report what you verified and what you did not.
+> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 132 tests pass. Ask the owner about NEXT_WORK section 1. If the phone is attached, do section 2. Work on a branch and report what you verified and what you did not.
