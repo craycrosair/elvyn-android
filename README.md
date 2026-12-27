@@ -7,7 +7,8 @@ A private AI assistant for Android that runs open-weight language models on the 
 ## What it does
 
 - **Local chat** with streaming replies, Markdown, regenerate and stop, using llama.cpp
-- **Models**: a catalog of 11 GGUF models, custom HTTPS links, or import from a file
+- **Modes**: Everyday, Coding and Pentest, each answering with its own model
+- **Models**: a catalog of 14 GGUF models, custom HTTPS links, or import from a file
 - **Projects** with their own instructions, chats, documents and memories
 - **Memory** you can review, edit, pin and delete
 - **Documents**: text, Markdown, code, JSON, CSV, DOCX and PDFs that contain text

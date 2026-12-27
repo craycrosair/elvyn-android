@@ -69,3 +69,10 @@
 - **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending)
 - **Decision:** Tokenise the rendered prompt part by part, using the marks llama.cpp's template engine keeps, and recognise control tokens only in template text. llama.cpp's own server does the same. Rejected: removing or rewriting control-token text, which would alter documents that legitimately discuss it and needs a list per model.
 - **Consequences:** A control token typed by the user, or placed in project instructions or a custom system prompt, is now ordinary text. Tokens can split differently where template and message text meet (seen with SmolLM3), with the same text and turns. On the non-Jinja fallback, spaces at the edges of a message are kept where a built-in template would trim them.
+
+### ADR-019 — Work Modes With Their Own Models
+- **Date:** 2026-12-27 | **Status:** Accepted (owner chose the modes and models; device verification pending)
+- **Decision:** A chat can have a mode: Everyday (Qwen3.5-4B), Coding (Granite-4.1-3B) or Pentest (Qwen3.5-4B-Uncensored), all Q4_K_M and Apache-2.0. The mode is fixed once the chat has messages and lives in `GenerationSettings.workMode`, so the database schema is unchanged. Mode instructions are added after the base prompt, never instead of it, so the untrusted-data rule holds in every mode.
+- **A mode never answers with another model.** If its model is missing, the app offers the download and keeps the draft.
+- **Limits:** a mode raises the reply time limit from two to ten minutes, because an estimated 4 tokens a second would otherwise cut long replies. Coding and Pentest lower the temperature. Everything else follows the user's defaults.
+- **Rejected:** MiniCPM5-2B (needs long thinking and loops when quantised), Qwen2.5-Coder-3B (research-only licence), Qwen2.5-Coder-7B (too large for comfort on the target phone). Evidence is in RESEARCH_LOG R-20261227-01.

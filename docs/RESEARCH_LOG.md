@@ -29,3 +29,11 @@
   - `unsloth/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q8_0.gguf` = `2012012800` bytes, LFS SHA-256 `1b04acba824817554f4ce23639bc8495ff70453b8fcb047900c731521021f2c1`.
   - Note: Qwen3.5 uses `<think>...</think>` reasoning blocks and hybrid linear/full attention (`qwen35`). Verify on-device load/speed/memory before promoting any model to default.
 - **Confidence:** High for metadata/checksums; unmeasured for Nothing Phone (2a) Plus speed/thermals.
+
+### R-20261227-01 — Models for the work modes
+- **Date checked:** 2026-12-27, from the model pages and their file listings on Hugging Face. Scores are the publishers' own unless noted. Nothing was measured on the phone.
+- **Everyday, `unsloth/Qwen3.5-4B-GGUF`:** 2,740,937,888 B, Apache-2.0. MMLU-Pro 79.1 and IFEval 89.8, both with thinking on, which ELVYN leaves off by default.
+- **Coding, `ibm-granite/granite-4.1-3b-GGUF`:** 2,099,501,664 B, Apache-2.0, April 2026. HumanEval+ 76.8 and IFEval 82.3 without a thinking step. Architecture `granite`, which the pinned llama.cpp supports; ELVYN's own allow-list did not.
+- **Pentest, `hletrd/Qwen3.5-4B-Uncensored-GGUF`:** 2,741,241,920 B, Apache-2.0. The author reports refusals on 200 HarmBench prompts falling from 96% to 0% with thinking off, and IFEval 0.9, GSM8K 0.7 and MMLU 0.1 points lower than the original. Not checked independently.
+- **Speed estimate:** about 4 tokens a second for a 4B model on a Nothing Phone (2a), a bandwidth estimate from aicanrun.com. The (2a) Plus is not listed.
+- **Engine check:** `scripts/check_mode_models.sh` downloads each model, verifies its size and SHA-256, loads it with the pinned llama.cpp and asks one question.

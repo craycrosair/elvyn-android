@@ -21,7 +21,7 @@ flowchart TD
 
 - **Dependency rule:** every module may depend on `:core:common`. `:core:memory` and `:core:agent` are pure JVM and reach the database only through interfaces that `ElvynContainer` implements. Only `:app` sees all modules.
 - **No DI framework, no Room, no Navigation library in use.** Routes are an enum in `MainActivity`.
-- **One message:** `MainViewModel.sendMessage` stores the user message, `ContextAssembler` builds the prompt from instructions, memories, document chunks and history, `GenerationSessionController` inserts a `STREAMING` row, the coordinator streams tokens, the text is checkpointed to the database about every 1.5 s, and the row is finalised. Memory capture then runs on the user's text.
+- **One message:** `MainViewModel.sendMessage` stores the user message, loads the model of the chat's work mode if it has one and another model is resident, `ContextAssembler` builds the prompt from instructions, memories, document chunks and history, `GenerationSessionController` inserts a `STREAMING` row, the coordinator streams tokens, the text is checkpointed to the database about every 1.5 s, and the row is finalised. Memory capture then runs on the user's text.
 - **Agent scope:** seven tools exist (`search_memory`, `search_conversations`, `search_documents`, `get_project_context`, `save_memory_note`, `record_decision`, `delete_memory`). They run from UI actions only. The model does not propose tool calls yet.
 
 Details: [NATIVE_INFERENCE](NATIVE_INFERENCE.md), [MODEL_LIFECYCLE](MODEL_LIFECYCLE.md), [DATABASE_AND_MEMORY](DATABASE_AND_MEMORY.md), [SECURITY_AND_PRIVACY](SECURITY_AND_PRIVACY.md), [STORAGE_ARCHITECTURE](STORAGE_ARCHITECTURE.md), [ANDROID_LIFECYCLE](ANDROID_LIFECYCLE.md), [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
