@@ -27,6 +27,7 @@ import com.elvyn.core.common.MemoryLayer
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRevision
 import com.elvyn.core.common.MemoryStatus
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
@@ -87,7 +88,9 @@ data class ElvynUiState(
     val activeConversationId: String? = null,
     val composerDraft: String = "",
     val messages: List<ChatMessage> = emptyList(),
-    val searchResults: List<ChatMessage> = emptyList(),
+    val searchResults: List<MessageHit> = emptyList(),
+    /** Projects without chats are not in here. */
+    val projectChatCounts: Map<String, Int> = emptyMap(),
     val memories: List<MemoryRecord> = emptyList(),
     val forgetMatches: Map<String, List<ForgetMatch>> = emptyMap(),
     val selectedMemoryRevisions: List<MemoryRevision> = emptyList(),
@@ -342,12 +345,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val s = _state.value
         val activeProj = s.activeProjectId
         val projects = repo.listProjects()
+        val chatCounts = repo.countChatsByProject()
         val conversations = repo.listConversations(
             projectId = activeProj,
             filterByProject = activeProj != null,
             includeArchived = s.showArchivedConversations,
         )
-        val convId = s.activeConversationId?.takeIf { id -> conversations.any { it.id == id } }
+        val convId = s.activeConversationId?.takeIf { id ->
+            // Search also opens archived chats, which the list leaves out.
+            conversations.any { it.id == id } || repo.getConversation(id)?.let { activeProj == null || it.projectId == activeProj } == true
+        }
             ?: conversations.firstOrNull()?.id
         val messages = convId?.let { repo.getActiveBranchMessages(it) }.orEmpty()
         val memories = repo.listMemories()
@@ -380,6 +387,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 chosenModeModels = chosenModeModels,
                 activeMode = activeMode,
                 projects = projects,
+                projectChatCounts = chatCounts,
                 conversations = conversations,
                 activeConversationId = convId,
                 messages = if (it.messages === s.messages) messages else it.messages,
@@ -485,7 +493,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val proj = Project(c.idGenerator.newId("proj"), name.trim(), description.trim(), instructions.trim(), now, now)
             when (val res = c.repository.createProject(proj)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(activeProjectId = proj.id, statusBanner = "Created project '${proj.name}'.") }
+                    _state.update {
+                        // The chat on screen belongs to another place, so the next message must not go there.
+                        it.copy(
+                            activeProjectId = proj.id,
+                            activeConversationId = null,
+                            activeMode = null,
+                            statusBanner = "Created project '${proj.name}'.",
+                        )
+                    }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -506,15 +522,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteProject(projectId: String) {
+    /** [deleteChats] is the owner's answer for this project. Chats that are kept stay, outside any project (AUD-018). */
+    fun deleteProject(projectId: String, deleteChats: Boolean) {
         val c = containerRef ?: return
         launchIo {
             // A reply still being written for this project could not be stored any more.
             val replying = _state.value.streamingConversationId?.let { c.repository.getConversation(it) }
             if (replying?.projectId == projectId) c.generationController.cancelAndAwait()
-            if (!done(c.repository.deleteProject(projectId))) return@launchIo
-            if (_state.value.activeProjectId == projectId) {
-                _state.update { it.copy(activeProjectId = null, activeConversationId = null, activeMode = null) }
+            val name = c.repository.getProject(projectId)?.name ?: return@launchIo
+            val chats = c.repository.countChatsByProject()[projectId] ?: 0
+            val openChat = _state.value.activeConversationId?.let { c.repository.getConversation(it) }
+            if (!done(c.repository.deleteProject(projectId, deleteChats))) return@launchIo
+            val many = if (chats == 1) "1 chat" else "$chats chats"
+            _state.update {
+                val openChatGone = deleteChats && openChat?.projectId == projectId && it.activeConversationId == openChat.id
+                it.copy(
+                    activeProjectId = it.activeProjectId.takeUnless { id -> id == projectId },
+                    activeConversationId = if (openChatGone) null else it.activeConversationId,
+                    messages = if (openChatGone) emptyList() else it.messages,
+                    activeMode = if (openChatGone) null else it.activeMode,
+                    statusBanner = when {
+                        chats == 0 -> "Removed '$name'."
+                        deleteChats -> "Removed '$name' and its $many."
+                        else -> "Removed '$name'. Its $many moved to Global."
+                    },
+                )
             }
             refreshAll()
         }
@@ -631,11 +663,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshAll()
     }
 
+    @Volatile
+    private var latestSearch = ""
+
     fun searchMessages(query: String) {
         val c = containerRef ?: return
+        latestSearch = query
         launchIo {
-            val results = c.repository.searchMessages(query, _state.value.activeProjectId, limit = 25)
-            _state.update { it.copy(searchResults = results) }
+            val project = _state.value.activeProjectId
+            val results = c.repository.searchMessages(query, project, limit = 25)
+            // A slower search for older words must not replace the newest results.
+            _state.update { if (latestSearch == query && it.activeProjectId == project) it.copy(searchResults = results) else it }
         }
     }
 

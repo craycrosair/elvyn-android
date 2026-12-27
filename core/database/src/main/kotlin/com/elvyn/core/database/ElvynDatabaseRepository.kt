@@ -34,6 +34,7 @@ import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageAttachment
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelVerificationState
@@ -146,8 +147,15 @@ class ElvynDatabaseRepository(
             if (c.moveToFirst()) c.toProject() else null
         }
 
-    fun deleteProject(projectId: String): ElvynResult<Unit> = dbCall {
-        db.delete("projects", "id = ?", arrayOf(projectId))
+    fun countChatsByProject(): Map<String, Int> =
+        db.rawQuery(ElvynQueries.COUNT_CHATS_BY_PROJECT, emptyArray()).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) }
+        }
+
+    /** Chats that are not deleted stay, outside any project. There is no default, because the owner decides each time (AUD-018). */
+    fun deleteProject(projectId: String, deleteChats: Boolean): ElvynResult<Unit> = dbTx {
+        if (deleteChats) db.execSQL(ElvynQueries.DELETE_CHATS_OF_PROJECT, arrayOf(projectId))
+        db.execSQL(ElvynQueries.DELETE_PROJECT, arrayOf(projectId))
     }
 
     // --- Conversations & Messages ---
@@ -335,27 +343,14 @@ class ElvynDatabaseRepository(
         return if (chain.isEmpty()) all else chain.reversed()
     }
 
-    fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<ChatMessage> {
+    /** Null as [projectId] searches every chat, also those of projects. */
+    fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<MessageHit> {
         val safeFts = TextSafety.toSafeFtsQuery(query)
         if (safeFts.isEmpty()) return emptyList()
-        val (sql, args) = if (projectId != null) {
-            """
-            SELECT m.* FROM messages_fts f
-            JOIN messages m ON m.rowid = f.rowid
-            WHERE messages_fts MATCH ? AND m.project_id = ?
-            ORDER BY bm25(messages_fts)
-            LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, projectId, limit.toString())
-        } else {
-            """
-            SELECT m.* FROM messages_fts f
-            JOIN messages m ON m.rowid = f.rowid
-            WHERE messages_fts MATCH ?
-            ORDER BY bm25(messages_fts)
-            LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, limit.toString())
+        val args = listOfNotNull(safeFts, projectId, limit.toString()).toTypedArray()
+        return db.rawQuery(ElvynQueries.searchMessages(inOneProject = projectId != null), args).use { c ->
+            buildList { while (c.moveToNext()) add(MessageHit(c.toMessage(), c.nullableString("project_name"))) }
         }
-        return db.rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(c.toMessage()) } }
     }
 
     // --- Persistent Memory (Eight Layers) ---

@@ -121,3 +121,9 @@
 - **Cost:** The same work happens earlier. It is wasted once per chat, after the last reply.
 - **Rejected:** Keeping the thinking block in the history (another prompt than the model was trained on), and shifting stored positions (not possible for the recurrent layers of Qwen3.5).
 
+### ADR-026 — What Crosses A Project's Border
+- **Date:** 2026-12-27 | **Status:** Accepted by the owner (host-tested; phone pending).
+- **Decision:** A search outside any project finds chats of every project and names the project of each result. Removing a project asks each time whether to keep or delete its chats; there is no default and no remembered answer.
+- **Why:** The overview is where the owner looks for something without knowing its project. Before, results did not say where they came from (AUD-014), and removing a project moved its chats to Global without a word (AUD-018).
+- **Consequences:** In Global scope the `search_conversations` tool can bring text of a project into a chat outside it, labelled with the project's name. Memories and documents of a project stay inside it.
+- **Rejected:** Hiding project chats outside their project (they would be hard to find again), and always deleting or always keeping the chats.

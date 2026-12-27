@@ -281,14 +281,18 @@ class ElvynContainer(
         "search_conversations" to object : ToolHandler {
             override val definition = ToolDefinition(
                 name = "search_conversations",
-                description = "Search saved conversation messages scoped to the active project.",
+                description = "Search saved conversation messages of the active project, or of every chat when no project is active.",
                 riskTier = RiskTier.READ_ONLY_LOCAL,
                 parameters = listOf(ToolParameterSpec("query", "string", true, "Keywords to search", maxLength = 200)),
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val hits = repository.searchMessages(q, projectId, limit = 8)
-                val out = hits.map { "${it.role.name}: ${it.content.take(200)}" }
+                val out = hits.map { hit ->
+                    // The same rule as the search on screen (AUD-014).
+                    val source = if (projectId == null) " (${hit.projectName?.let { "project $it" } ?: "no project"})" else ""
+                    "${hit.message.role.name}$source: ${hit.message.content.take(200)}"
+                }
                 return ElvynResult.Ok(json.encodeToString(out) to null)
             }
         },
