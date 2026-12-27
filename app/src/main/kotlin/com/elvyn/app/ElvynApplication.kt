@@ -68,7 +68,7 @@ class ElvynApplication : Application() {
                 }
                 if (becameForeground) {
                     container?.inferenceCoordinator?.onAppForegroundChanged(true)
-                    container?.transfers?.resume()
+                    container?.transfers?.onAppVisible()
                 }
             }
             override fun onActivityResumed(activity: Activity) = Unit

@@ -25,9 +25,9 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -56,18 +56,19 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
                 .setUserInitiated(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .build(),
-        ) == JobScheduler.RESULT_SUCCESS).also { if (it) scheduler.schedule(reminder()) }
+        ) == JobScheduler.RESULT_SUCCESS).also { if (it) scheduler.schedule(spareJob()) }
     } catch (_: RuntimeException) {
         false
     }
 
     /**
-     * After the process of a running job was killed, Android 14 keeps the job as ready but may not look at it again until
-     * something else happens. Any job that ends makes it look, so this one starts now and then and ends at once.
+     * After the process of a running job was killed, Android 14 keeps the job as ready but does not start it again. This
+     * ordinary job looks now and then. It ends at once while the other one runs, and otherwise does its work, for the ten
+     * minutes or so that Android gives it each time.
      */
-    private fun reminder() = jobInfo(REMINDER_JOB_ID)
-        .setMinimumLatency(REMIND_AFTER_MS)
-        .setBackoffCriteria(REMIND_AFTER_MS, JobInfo.BACKOFF_POLICY_LINEAR)
+    private fun spareJob() = jobInfo(SPARE_JOB_ID)
+        .setMinimumLatency(LOOK_AFTER_MS)
+        .setBackoffCriteria(LOOK_AFTER_MS, JobInfo.BACKOFF_POLICY_LINEAR)
         .build()
 
     private fun jobInfo(id: Int) = JobInfo.Builder(id, ComponentName(context, DownloadJobService::class.java))
@@ -83,54 +84,66 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
     override fun release() {
         // The service sees for itself that nothing is left. Stopping it before its first line ran would end the app.
         scheduler.cancel(JOB_ID)
-        scheduler.cancel(REMINDER_JOB_ID)
+        scheduler.cancel(SPARE_JOB_ID)
     }
 
     companion object {
         const val JOB_ID = 1
-        const val REMINDER_JOB_ID = 2
-        private const val REMIND_AFTER_MS = 60_000L
+        const val SPARE_JOB_ID = 2
+        private const val LOOK_AFTER_MS = 60_000L
     }
 }
 
-/** For downloads on Android 14 and later. */
+/** For downloads on Android 14 and later: the job the user started, and the one that steps in for it. */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class DownloadJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val work = mutableMapOf<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        if (params.jobId == AndroidTransferKeeper.REMINDER_JOB_ID) {
-            // Once more later, for as long as there is a download.
-            val downloadLeft = getSystemService(JobScheduler::class.java).getPendingJob(AndroidTransferKeeper.JOB_ID) != null
-            if (downloadLeft) jobFinished(params, true)
-            return downloadLeft
+        if (params.jobId == AndroidTransferKeeper.SPARE_JOB_ID) {
+            // Gone when the download is over, and when the user stopped the app in the list of active apps.
+            if (getSystemService(JobScheduler::class.java).getPendingJob(AndroidTransferKeeper.JOB_ID) == null) return false
+            if (isRunning || getSystemService(ConnectivityManager::class.java).activeNetwork == null) {
+                jobFinished(params, true)
+                return true
+            }
+        } else {
+            isRunning = true
+            show(params, null)
         }
-        isRunning = true
-        val notes = TransferNotifications(this)
-        fun show(transfer: ModelTransfer?) =
-            setNotification(params, TransferNotifications.RUNNING_ID, notes.running(transfer), JOB_END_NOTIFICATION_POLICY_REMOVE)
-        show(null)
-        scope.launch {
+        work[params.jobId] = scope.launch {
             // Android may have started a new process only for this.
             val transfers = elvyn.awaitContainer()?.transfers
             transfers?.resume()
-            transfers?.untilStopped(::show)
-            isRunning = false
+            transfers?.untilStopped { show(params, it) }
+            ended(params)
             // A paused download is tried again by Android after a while.
             jobFinished(params, transfers?.state?.value != null)
         }
         return true
     }
 
+    private fun show(params: JobParameters, transfer: ModelTransfer?) = setNotification(
+        params, TransferNotifications.RUNNING_ID, TransferNotifications(this).running(transfer), JOB_END_NOTIFICATION_POLICY_REMOVE,
+    )
+
+    private fun ended(params: JobParameters) {
+        work.remove(params.jobId)
+        if (params.jobId == AndroidTransferKeeper.JOB_ID) isRunning = false
+    }
+
     /** From Wi-Fi to mobile data, for example. The connection breaks, and the download continues on a new one. */
     override fun onNetworkChanged(params: JobParameters) = Unit
 
     override fun onStopJob(params: JobParameters): Boolean {
-        if (params.jobId == AndroidTransferKeeper.REMINDER_JOB_ID) return true
-        isRunning = false
-        scope.coroutineContext.cancelChildren()
+        work[params.jobId]?.cancel()
+        ended(params)
         if (params.stopReason == JobParameters.STOP_REASON_CANCELLED_BY_APP) return false
-        elvyn.container?.transfers?.pauseForSystem(connectionLost = params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY)
+        if (work.isEmpty()) {
+            val connectionLost = params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY
+            elvyn.container?.transfers?.pauseForSystem(connectionLost)
+        }
         return true
     }
 
@@ -140,6 +153,7 @@ class DownloadJobService : JobService() {
     }
 
     companion object {
+        /** Whether the job that the user started runs now. */
         @Volatile
         var isRunning = false
             private set
@@ -149,6 +163,7 @@ class DownloadJobService : JobService() {
 /** For downloads before Android 14 and for imports of local files. */
 class TransferService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var watching: Job? = null
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "elvyn:transfer").apply { setReferenceCounted(false) }
     }
@@ -168,7 +183,8 @@ class TransferService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        scope.launch {
+        watching?.cancel()
+        watching = scope.launch {
             val transfers = elvyn.awaitContainer()?.transfers
             transfers?.resume()
             transfers?.untilStopped { transfer ->
