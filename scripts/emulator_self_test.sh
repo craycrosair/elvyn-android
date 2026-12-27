@@ -10,11 +10,12 @@ APK=app/build/outputs/apk/release/app-release.apk
 OUT="${1:-build/emulator-self-test}"
 TAG=ElvynSelfTest
 mkdir -p "$OUT"
+result=0
 
 echo "== SQLCipher tests"
 adb install -r -t core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk > /dev/null
 adb shell am instrument -w com.elvyn.core.database.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/sqlcipher.txt"
-grep -q "^OK (" "$OUT/sqlcipher.txt"
+grep -q "^OK (" "$OUT/sqlcipher.txt" || result=1
 
 run_phase() { # name, seconds
     adb logcat -c
@@ -88,7 +89,6 @@ ui_checks() {
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
-result=0
 run_phase first 2400 || result=1
 
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null
