@@ -18,6 +18,9 @@ import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.models.ModelCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,7 +44,14 @@ class SelfTestActivity : ComponentActivity() {
         thread(name = "self-test") {
             runBlocking {
                 step("the encrypted database opens") { await(60) { !it.isInitializing && it.initError == null } }
-                if (phase == "first") firstRun() else afterProcessDeath()
+                when (phase) {
+                    "first" -> firstRun()
+                    "second" -> afterProcessDeath()
+                    "download" -> startDownload()
+                    "downloaded" -> downloadIsThere()
+                    "import" -> startImport()
+                    "nothing" -> step("no transfer is left") { await(20) { it.transfer == null }; state.statusBanner ?: state.errorBanner.orEmpty() }
+                }
             }
             Log.i(TAG, "DONE phase=$phase failures=$failures")
         }
@@ -52,9 +62,10 @@ class SelfTestActivity : ComponentActivity() {
         step("onboarding is remembered") { await(10) { it.onboardingCompleted == true } }
         documents()
         memories()
+        projectChats()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
-            val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transferLabel == null }.installedModels.first { it.id == MODEL }
+            val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transfer == null }.installedModels.first { it.id == MODEL }
             ui {
                 vm.updateDefaultSettings(state.defaultSettings.copy(maxNewTokens = 300, contextLength = 2048, enableThinking = false))
                 vm.loadModel(installed, state.defaultSettings.copy(maxNewTokens = 300, contextLength = 2048, enableThinking = false))
@@ -105,6 +116,40 @@ class SelfTestActivity : ComponentActivity() {
             await(60) { it.errorBanner != null }
             ui { vm.clearBanners(); vm.importEncryptedMemories(backup, "correct horse battery") }
             await(60) { s -> s.memories.any { "lapsang" in it.content } }
+            "ok"
+        }
+    }
+
+    /** No model is needed: a message is stored before the app says that none is loaded. */
+    private suspend fun projectChats() {
+        step("a search outside projects names the project of each result") {
+            for ((project, words) in listOf("Kept" to "zebra lantern one", "Gone" to "zebra lantern two")) {
+                ui { vm.createProject(project, "", "") }
+                val id = await(10) { s -> s.projects.any { it.name == project && it.id == s.activeProjectId } }.activeProjectId!!
+                ui { vm.clearBanners(); vm.sendMessage(words) }
+                await(20) { s -> s.projectChatCounts[id] == 1 && s.messages.any { it.content == words } }
+            }
+            ui { vm.searchMessages("zebra") }
+            await(10) { s -> s.searchResults.map { it.projectName } == listOf("Gone") }
+            ui { vm.selectProject(null) }
+            await(10) { it.activeProjectId == null }
+            ui { vm.searchMessages("zebra") }
+            await(10) { s -> s.searchResults.map { it.projectName }.toSet() == setOf("Kept", "Gone") }
+            "Kept, Gone"
+        }
+        step("deleting a project keeps or deletes its chats as asked") {
+            val ids = state.projects.associate { it.name to it.id }
+            ui { vm.deleteProject(ids.getValue("Kept"), deleteChats = false) }
+            await(10) { s -> s.projects.none { it.name == "Kept" } }
+            ui { vm.deleteProject(ids.getValue("Gone"), deleteChats = true) }
+            await(10) { it.projects.isEmpty() }
+            ui { vm.searchMessages("zebra") }
+            val left = await(10) { it.searchResults.size == 1 }.searchResults.single()
+            check(left.message.content == "zebra lantern one" && left.projectName == null) { left.toString() }
+            check(state.errorBanner == null || "GGUF" in state.errorBanner!!) { state.errorBanner!! }
+            val chat = left.message.conversationId
+            ui { vm.deleteConversation(chat) }
+            await(10) { s -> s.conversations.none { it.id == chat } }
             "ok"
         }
     }
@@ -211,6 +256,36 @@ class SelfTestActivity : ComponentActivity() {
         }
     }
 
+    // scripts/emulator_download_test.sh leaves, closes and kills the app between these.
+
+    private suspend fun startDownload() = step("a large download starts") {
+        val transfers = container.transfers
+        val scope = (application as ElvynApplication).appScope
+        scope.launch { transfers.state.map { it?.phase }.distinctUntilChanged().collect { Log.i(TAG, "TRANSFER $it") } }
+        scope.launch { transfers.outcome.collect { Log.i(TAG, "OUTCOME $it") } }
+        ui {
+            if (state.onboardingCompleted == false) vm.completeOnboarding()
+            vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(LARGE_MODEL)))
+        }
+        val p = await(120) { (it.transfer?.progress?.bytesTransferred ?: 0L) > 5_000_000L || it.errorBanner != null }
+        check(p.errorBanner == null) { p.errorBanner!! }
+        "${p.transfer!!.progress!!.bytesTransferred} bytes"
+    }
+
+    private suspend fun downloadIsThere() = step("the model is complete and passed its hash check") {
+        val model = await(30) { s -> s.transfer == null && s.installedModels.any { it.id == LARGE_MODEL } }.installedModels.first { it.id == LARGE_MODEL }
+        check(model.sha256 == ModelCatalog.findById(LARGE_MODEL)!!.expectedSha256) { model.sha256.orEmpty() }
+        check(container.repository.getSetting("download_in_progress", "") == "") { "the finished download is still stored" }
+        "${model.fileSizeBytes} bytes"
+    }
+
+    private suspend fun startImport() = step("a large import starts") {
+        SelfTestFiles.large = java.io.File(await(20) { it.installedModels.isNotEmpty() }.installedModels.first().filePath)
+        ui { vm.importGgufFromUri(SelfTestFiles.uri(this, SelfTestFiles.LARGE)) }
+        await(20) { it.transfer?.isDownload == false }
+        "ok"
+    }
+
     private fun lastReply(): ChatMessage = state.messages.last { it.role == MessageRole.ASSISTANT }
     private fun questions() = state.messages.count { it.role == MessageRole.USER }
 
@@ -247,5 +322,6 @@ class SelfTestActivity : ComponentActivity() {
     private companion object {
         const val TAG = "ElvynSelfTest"
         const val MODEL = "qwen3-06b-q4km"
+        const val LARGE_MODEL = "qwen35-2b-q80"
     }
 }

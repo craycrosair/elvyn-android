@@ -3,6 +3,7 @@ package com.elvyn.core.models
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import kotlinx.coroutines.ensureActive
+import java.io.EOFException
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
@@ -126,7 +127,7 @@ internal class ResumableDownload(
         onProgress(written, maxOf(total, written))
         if (total > 0L && written != total) {
             return ElvynResult.Err(
-                ElvynError.NetworkError("The download ended early, after ${written / MIB} of ${total / MIB} MiB. Start it again to continue."),
+                ElvynError.NetworkError("The download ended early, after ${written / MIB} of ${total / MIB} MiB. Start it again to continue.", cause = EOFException()),
             )
         }
         return ElvynResult.Ok(Unit)

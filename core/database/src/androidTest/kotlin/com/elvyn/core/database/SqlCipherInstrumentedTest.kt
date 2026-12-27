@@ -227,14 +227,14 @@ class SqlCipherInstrumentedTest {
                 createdAtMs = 104,
             )
             assertTrue("Insert after V1->V2 migration must not collide in messages_fts", repo.insertMessage(newMsg).isOk)
-            assertTrue(repo.searchMessages("gamma", "p1").any { it.id == "m4" })
-            assertTrue(repo.searchMessages("alpha", "p1").any { it.id == "m2" })
+            assertTrue(repo.searchMessages("gamma", "p1").any { it.message.id == "m4" })
+            assertTrue(repo.searchMessages("alpha", "p1").any { it.message.id == "m2" })
             assertEquals(0, migratedHelper.writableDatabase.rawQuery("PRAGMA foreign_key_check", emptyArray()).use { it.count })
 
             // A migration that fails half way: the messages table is rebuilt first, then version 3 finds its column taken.
             assertTrue(runCatching { migratedHelper.onUpgrade(migratedHelper.writableDatabase, 1, 99) }.isFailure)
             assertEquals("Nothing of the failed migration may stay", listOf("m2", "m3", "m4"), repo.listMessages("c1").map { it.id })
-            assertTrue(repo.searchMessages("alpha", "p1").any { it.id == "m2" })
+            assertTrue(repo.searchMessages("alpha", "p1").any { it.message.id == "m2" })
             assertTrue(runCatching { migratedHelper.onUpgrade(migratedHelper.writableDatabase, ElvynSchema.SCHEMA_VERSION, 99) }.isFailure)
             assertEquals(ElvynSchema.SCHEMA_VERSION, migratedHelper.writableDatabase.version)
             assertEquals("ok", repo.integrityCheck().getOrNull())
@@ -266,8 +266,8 @@ class SqlCipherInstrumentedTest {
         assertEquals(ElvynSchema.SCHEMA_VERSION, helper!!.writableDatabase.version)
         assertEquals(listOf("m1", "m2"), repo.listMessages("c1").map { it.id })
         assertTrue(repo.insertMessage(repo.listMessages("c1").first().copy(content = "harbour one"), updateActiveLeaf = false).isOk)
-        assertEquals(listOf("m2"), repo.searchMessages("lighthouse", null).map { it.id })
-        assertEquals(listOf("m1"), repo.searchMessages("harbour", null).map { it.id })
+        assertEquals(listOf("m2"), repo.searchMessages("lighthouse", null).map { it.message.id })
+        assertEquals(listOf("m1"), repo.searchMessages("harbour", null).map { it.message.id })
         assertTrue(repo.listApprovals(ApprovalStatus.PENDING).isEmpty())
 
         val request = ApprovalRequest(
@@ -319,5 +319,30 @@ class SqlCipherInstrumentedTest {
             mapOf("valid" to listOf("valid1", "valid2"), "expired" to listOf("expired1", "expired2")),
             repo.listMemories().associate { m -> m.id to m.sources.map { it.id } },
         )
+    }
+
+    /** AUD-014 and AUD-018, through the real repository. */
+    @Test
+    fun searchNamesTheProjectAndDeletingAProjectAsksAboutItsChats() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        helper = ElvynDatabaseHelper(ctx, ByteArray(32) { 11 }, testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        for ((project, name) in listOf("p1" to "Atlas", "p2" to "Beacon")) assertTrue(repo.createProject(Project(project, name, "", "", 1, 1)).isOk)
+        for ((chat, project) in listOf("c1" to "p1", "c2" to "p2", "c3" to null)) {
+            assertTrue(repo.upsertConversation(Conversation(chat, project, "Chat", null, createdAtMs = 1, updatedAtMs = 1)).isOk)
+            assertTrue(repo.insertMessage(ChatMessage("m$chat", chat, project, null, MessageRole.USER, "lighthouse", createdAtMs = 1)).isOk)
+        }
+        fun find(project: String?) = repo.searchMessages("lighthouse", project).associate { it.message.id to it.projectName }
+        assertEquals(mapOf("mc1" to "Atlas", "mc2" to "Beacon", "mc3" to null), find(null))
+        assertEquals(mapOf("mc1" to "Atlas"), find("p1"))
+        assertEquals(mapOf("p1" to 1, "p2" to 1), repo.countChatsByProject())
+
+        assertTrue(repo.deleteProject("p1", deleteChats = false).isOk)
+        assertTrue(repo.deleteProject("p2", deleteChats = true).isOk)
+        assertEquals(mapOf("mc1" to null, "mc3" to null), find(null))
+        assertEquals(null, repo.getConversation("c1")!!.projectId)
+        assertEquals(null, repo.getConversation("c2"))
+        assertEquals("ok", repo.integrityCheck().getOrNull())
     }
 }

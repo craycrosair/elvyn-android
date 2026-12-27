@@ -121,6 +121,13 @@
 - **Cost:** The same work happens earlier. It is wasted once per chat, after the last reply.
 - **Rejected:** Keeping the thinking block in the history (another prompt than the model was trained on), and shifting stored positions (not possible for the recurrent layers of Qwen3.5).
 
+### ADR-026 — What Crosses A Project's Border
+- **Date:** 2026-12-27 | **Status:** Accepted by the owner (host-tested; phone pending).
+- **Decision:** A search outside any project finds chats of every project and names the project of each result. Removing a project asks each time whether to keep or delete its chats; there is no default and no remembered answer.
+- **Why:** The overview is where the owner looks for something without knowing its project. Before, results did not say where they came from (AUD-014), and removing a project moved its chats to Global without a word (AUD-018).
+- **Consequences:** In Global scope the `search_conversations` tool can bring text of a project into a chat outside it, labelled with the project's name. Memories and documents of a project stay inside it.
+- **Rejected:** Hiding project chats outside their project (they would be hard to find again), and always deleting or always keeping the chats.
+
 ### ADR-027 — Measure Which Cores Are Fastest, And Give Way To Heat
 - **Date:** 2026-12-27 | **Status:** Accepted (host-tested; phone pending). Extends ADR-003.
 - **Decision:** `SpeedTuner` tries each choice of cores for a few tokens of a real reply, keeps the fastest and tries another now and then. More threads must be 5 percent faster to be used. `CoreRunner` keeps one thread pool per choice alive and hands it to llama.cpp. Reading and writing are tuned apart. At Android's thermal status "severe" only two threads work, at "critical" the reply ends and keeps its text, and from "moderate" on nothing is read ahead. The engine's fast copy of the weights cannot leave memory, so a phone with little free memory loads without it, which is slower and safe. A model that would fill more than 65 percent of the phone's memory is refused before the loaded one is given up.

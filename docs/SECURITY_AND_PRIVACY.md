@@ -34,4 +34,4 @@ Factory reset closes the database, wipes app-owned storage and destroys the key.
 
 ## Open issues
 
-AUD-012, AUD-013, AUD-014, AUD-015, AUD-017, AUD-018, AUD-025, AUD-026.
+None from the audit. All fixes still need a run on the phone, see [NEXT_WORK](NEXT_WORK.md).

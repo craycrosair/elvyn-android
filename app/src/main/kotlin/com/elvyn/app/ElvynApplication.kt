@@ -56,6 +56,13 @@ class ElvynApplication : Application() {
     private val activityLock = Any()
     private val startedActivityTokens = mutableSetOf<Int>()
 
+    private val isInForeground: Boolean get() = synchronized(activityLock) { startedActivityTokens.isNotEmpty() }
+
+    /** On screen the same words are shown by the app itself. */
+    fun announce(outcome: TransferOutcome) {
+        if (!isInForeground) TransferNotifications(this).finished(outcome)
+    }
+
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -68,6 +75,7 @@ class ElvynApplication : Application() {
                 }
                 if (becameForeground) {
                     container?.inferenceCoordinator?.onAppForegroundChanged(true)
+                    container?.transfers?.resume()
                 }
             }
             override fun onActivityResumed(activity: Activity) = Unit
@@ -106,11 +114,12 @@ class ElvynApplication : Application() {
         appScope.launch {
             try {
                 val fresh = ElvynContainer(this@ElvynApplication, appScope, processInstanceId)
-                val inForeground = synchronized(activityLock) { startedActivityTokens.isNotEmpty() }
+                val inForeground = isInForeground
                 fresh.inferenceCoordinator.onAppForegroundChanged(inForeground)
                 container = fresh
                 fresh.inferenceCoordinator.setHeat(phoneHeat)
                 _containerState.value = ContainerInitState.Ready(fresh)
+                if (inForeground) fresh.transfers.resume()
             } catch (t: Throwable) {
                 _containerState.value = ContainerInitState.Failed(
                     t.message ?: "Failed to initialize encrypted local storage.",

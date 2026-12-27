@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# Starts a 2 GB download in the app on a connected emulator, then does what people do: open another app, lock the phone,
+# lose the connection, swipe the app away. It also kills the process. The download must still arrive complete.
+# Build first: ./gradlew :app:assembleRelease -Pelvyn.abis=x86_64 -Pelvyn.selfTest=true
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+PKG=com.elvyn.app.selftest
+APK="${APK:-app/build/outputs/apk/release/app-release.apk}"
+OUT="${1:-build/emulator-download-test}"
+TAG=ElvynSelfTest
+TOTAL=1918 # MiB
+mkdir -p "$OUT"
+result=0
+sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1"; result=1; }
+
+phase() { # name, seconds
+    # The flags (new task, clear task) make a new activity where one is already open. The process stays.
+    adb shell am start -W -f 0x10008000 -n "$PKG/com.elvyn.app.selftest.SelfTestActivity" --es phase "$1" > /dev/null
+    for _ in $(seq "$2"); do
+        if adb logcat -d -s "$TAG:*" | grep -q "DONE phase=$1"; then break; fi
+        sleep 1
+    done
+    adb logcat -d -v raw -s "$TAG:*" | grep -E "^(PASS|FAIL|DONE)" | tail -2 || true
+    adb logcat -d -s "$TAG:*" | grep -q "DONE phase=$1 failures=0" || fail "phase $1"
+    adb logcat -d >> "$OUT/logcat.txt"
+    adb logcat -c
+}
+
+notes() { adb shell dumpsys notification --noredact | grep -A60 "NotificationRecord.*pkg=$PKG " || true; }
+# The progress people see. Empty when no notification shows any.
+seen() { notes | grep -oE "android.text=String \([0-9]+ of [0-9]+ MiB" | grep -oE "[0-9]+" | head -1 || true; }
+finished() { notes | grep -q "Downloaded '"; }
+checking() { notes | grep -q "Checking the file"; }
+adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r' || true; }
+
+moves() { # what happened, seconds, least MiB that must be there already
+    local start="" now="" least="${3:-0}" from=$SECONDS
+    for _ in $(seq "$2"); do
+        now=$(seen)
+        if finished || checking; then fail "$1: the download was over before this could be tested"; return; fi
+        if [ -n "$now" ] && [ -z "$start" ]; then
+            start=$now
+            [ "$start" -ge "$least" ] || { fail "$1: it started over, at $start MiB after $least"; return; }
+        fi
+        if [ -n "$start" ] && [ "${now:-0}" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB (seen after $((SECONDS - from)) s)"; return; fi
+        sleep 1
+    done
+    fail "$1: no progress in $2 s (${start:-nothing} to ${now:-nothing} MiB)"
+    explain
+}
+
+explain() { # what Android knows about the app
+    echo "-- process: $(adb shell pidof "$PKG" || echo none)"
+    echo "-- why earlier processes ended"
+    adb shell dumpsys activity exit-info "$PKG" 2>/dev/null | grep -E "timestamp=|reason=|description=" | cut -c1-240 | head -20 || true
+    echo "-- notifications and services"
+    notes | grep -E "android.(title|text)=" || true
+    adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" || true
+    echo "-- jobs"
+    adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | sed -n '/^Registered\|^ *Registered\|^Job history\|JOB #/,$p' | grep -E "JOB #|$PKG|constraints|Ready|Backoff|failures|Run time|Enqueue|STOP|START|Pending|Active" | cut -c1-220 | head -60 || true
+    echo "-- log"
+    adb logcat -b main -b system -b crash -d | grep -E "$PKG|AndroidRuntime|ElvynSelfTest|lowmemorykiller" | grep -v WindowManager | cut -c1-260 | tail -50 || true
+}
+
+picture() { adb exec-out screencap -p > "$OUT/$1.png"; }
+look() { # name: what a screen reader would see
+    for _ in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -q "dumped to" && break; sleep 1; done
+    adb exec-out cat /sdcard/ui.xml > "$OUT/$1.xml"
+}
+tap() { # screen that was just written, text to tap, in any case
+    local at
+    at=$(python3 - "$OUT/$1.xml" "$2" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if sys.argv[2].lower() in (node.get("text", "").lower(), node.get("content-desc", "").lower()):
+        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+else:
+    sys.exit(f"'{sys.argv[2]}' is not on the screen")
+PY
+    ) || return 1
+    # shellcheck disable=SC2086
+    adb shell input tap $at
+    sleep 2
+}
+online() { adb shell svc wifi "$1"; adb shell svc data "$1"; }
+
+echo "== Android API $sdk"
+for _ in $(seq 20); do # Newer images are not ready for this right after they started.
+    adb root > /dev/null 2>&1 || true
+    if [ "$(timeout 10 adb shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then break; fi
+    sleep 3
+done
+adb shell id -u > /dev/null
+adb logcat -G 8M || true
+adb uninstall "$PKG" > /dev/null 2>&1 || true
+adb install "$APK" > /dev/null
+adb emu network speed 60000:60000 || true
+adb logcat -c
+phase download 180
+
+echo "== The question about notifications"
+adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 5
+picture question
+if [ "$sdk" -ge 33 ]; then
+    look question
+    if tap question "Allow"; then pass "Android asks once whether the download may be shown"; else fail "no question about notifications"; fi
+fi
+picture app
+
+echo "== Another app"
+adb shell input keyevent KEYCODE_HOME; sleep 15
+moves "in another app" 20
+now=$(adj)
+if [ -n "$now" ] && [ "$now" -lt 700 ]; then pass "Android counts the app as working ($now)"; else fail "Android may freeze the app (${now:-no process})"; fi
+
+echo "== Locked, and asleep"
+adb shell input keyevent KEYCODE_SLEEP
+adb shell dumpsys battery unplug > /dev/null
+adb shell dumpsys deviceidle enable > /dev/null || true
+adb shell dumpsys deviceidle force-idle || true
+sleep 10
+moves "while the phone sleeps" 30
+adb shell dumpsys deviceidle unforce > /dev/null || true
+adb shell dumpsys battery reset > /dev/null
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+
+echo "== No connection"
+online disable; sleep 10
+early=$(seen); sleep 10; before=$(seen)
+notes > "$OUT/notifications-offline.txt"
+if [ "$early" = "$before" ]; then pass "without a connection nothing arrives (${before:-no notification})"; else fail "the connection was not cut ($early to $before MiB)"; fi
+online enable
+moves "after 20 s without a connection" 120 "${before:-1}"
+
+echo "== Swiped away"
+before=$(seen)
+task=$(adb shell am stack list | tr -d '\r' | grep -B6 "$PKG/" | grep -oE "^ *(Stack|RootTask) id=[0-9]+" | tail -1 | grep -oE "[0-9]+$" || true)
+if [ -n "$task" ]; then adb shell am stack remove "$task"; else fail "the app's task was not found"; adb shell am stack list; fi
+sleep 5
+if adb shell am stack list | grep -q "$PKG/"; then fail "the task is still there"; fi
+moves "after swiping the app away" 120 "${before:-1}"
+
+echo "== Killed"
+before=$(seen)
+adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
+moves "after the process was killed" 240 "${before:-1}"
+
+echo "== The rest of the file"
+adb emu network speed full || true
+for _ in $(seq 96); do if finished; then break; fi; sleep 5; done
+if finished; then pass "it finished with the app closed"; else fail "it did not finish"; explain; fi
+adb shell cmd statusbar expand-notifications; sleep 2; picture finished; adb shell cmd statusbar collapse
+adb logcat -d >> "$OUT/logcat.txt"; adb logcat -c
+phase downloaded 60
+
+echo "== Importing a file"
+phase import 60
+adb shell input keyevent KEYCODE_HOME
+for _ in $(seq 60); do if notes | grep -q "Imported '\|Importing "; then break; fi; sleep 1; done
+if notes | grep -q "Importing "; then
+    pass "an import is shown and goes on in another app"
+    for _ in $(seq 60); do if notes | grep -q "Imported '"; then break; fi; sleep 3; done
+fi
+if notes | grep -q "Imported '"; then pass "it finished there"; else fail "the import did not finish"; explain; fi
+
+echo "== Cancel in the notification"
+adb shell pm clear "$PKG" > /dev/null
+[ "$sdk" -lt 33 ] || adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
+adb logcat -c
+phase download 180
+adb shell input keyevent KEYCODE_HOME; sleep 2
+adb shell cmd statusbar expand-notifications; sleep 3
+picture shade; look shade
+if ! tap shade "Cancel"; then
+    # A single notification may be folded.
+    tap shade "Downloading a model" || tap shade "Expand" || true
+    adb shell cmd statusbar expand-notifications; sleep 1; look shade; if ! tap shade "Cancel"; then
+        fail "no Cancel in the notification"
+        grep -oE '(text|content-desc)="[^"]+"' "$OUT/shade.xml" | head -40
+        explain
+    fi
+fi
+sleep 4
+if notes | grep -qE "Downloading|Waiting"; then fail "the notification is still there"; else pass "Cancel ends the download and its notification"; fi
+adb shell cmd statusbar collapse
+sleep 5
+if adb shell dumpsys activity services "$PKG" | grep -qE "ServiceRecord.*(TransferService|DownloadJobService)"; then fail "a service still runs"; else pass "nothing keeps running"; fi
+phase nothing 30
+grep -E "FATAL EXCEPTION|did not then call|ForegroundService.*Exception" -A12 "$OUT/logcat.txt" | head -60 && fail "the app crashed" || pass "no crash"
+exit $result

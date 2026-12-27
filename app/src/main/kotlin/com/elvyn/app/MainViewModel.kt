@@ -27,13 +27,13 @@ import com.elvyn.core.common.MemoryLayer
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRevision
 import com.elvyn.core.common.MemoryStatus
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.ModelVerificationState
 import com.elvyn.core.common.NetworkAuditEntry
-import com.elvyn.core.common.NetworkPurpose
 import com.elvyn.core.common.PerformanceProfile
 import com.elvyn.core.common.PersonaMood
 import com.elvyn.core.common.Project
@@ -56,7 +56,6 @@ import com.elvyn.core.memory.ProcessOutcome
 import com.elvyn.core.memory.isForgetRequest
 import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
-import com.elvyn.core.models.TransferProgress
 import com.elvyn.core.models.WorkModes
 import com.elvyn.core.security.ExportCrypto
 import kotlinx.coroutines.CancellationException
@@ -68,11 +67,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
@@ -88,7 +87,9 @@ data class ElvynUiState(
     val activeConversationId: String? = null,
     val composerDraft: String = "",
     val messages: List<ChatMessage> = emptyList(),
-    val searchResults: List<ChatMessage> = emptyList(),
+    val searchResults: List<MessageHit> = emptyList(),
+    /** Projects without chats are not in here. */
+    val projectChatCounts: Map<String, Int> = emptyMap(),
     val memories: List<MemoryRecord> = emptyList(),
     val forgetMatches: Map<String, List<ForgetMatch>> = emptyMap(),
     val selectedMemoryRevisions: List<MemoryRevision> = emptyList(),
@@ -116,8 +117,8 @@ data class ElvynUiState(
     val strictOfflineMode: Boolean = true,
     val autoMemoryCapture: Boolean = true,
     val defaultSettings: GenerationSettings = GenerationSettings(),
-    val transferProgress: TransferProgress? = null,
-    val transferLabel: String? = null,
+    /** The model that is being downloaded or imported, if any. */
+    val transfer: ModelTransfer? = null,
     val availableStorageBytes: Long = 0L,
     val storageUsageByDir: Map<String, Long> = emptyMap(),
     val memorySnapshot: RuntimeMemorySnapshot = RuntimeMemorySnapshot(),
@@ -158,15 +159,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var containerRef: ElvynContainer? = null
     private var containerObserverJobs = mutableListOf<Job>()
-    private var transferJob: Job? = null
-    private var transferKind = TransferKind.IMPORT
-
-    /** What is left after Cancel differs, so the message does too. */
-    private enum class TransferKind(val cancelMessage: String) {
-        IMPORT("Import cancelled. Nothing was kept."),
-        CATALOG("Download cancelled. Start it again to continue where it stopped."),
-        LINK("Download cancelled. Start it again with the same link; it continues if the server can prove the file is unchanged."),
-    }
 
     /** Newest draft waiting to be stored. Conflated, so an older one can never be written after it (AUD-027). */
     private val draftWrites = Channel<String>(Channel.CONFLATED)
@@ -242,6 +234,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         containerObserverJobs += viewModelScope.launch {
             c.inferenceCoordinator.evictedRecord.collect { ev ->
                 _state.update { it.copy(evictedRecord = ev) }
+            }
+        }
+        containerObserverJobs += viewModelScope.launch {
+            c.transfers.state.collect { t -> _state.update { it.copy(transfer = t) } }
+        }
+        containerObserverJobs += viewModelScope.launch {
+            c.transfers.outcome.filterNotNull().collect { result ->
+                _state.update { if (result.isError) it.copy(errorBanner = result.message) else it.copy(statusBanner = result.message) }
+                c.transfers.outcomeShown(result)
+                refreshAll()
             }
         }
         containerObserverJobs += viewModelScope.launch {
@@ -346,12 +348,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val s = _state.value
         val activeProj = s.activeProjectId
         val projects = repo.listProjects()
+        val chatCounts = repo.countChatsByProject()
         val conversations = repo.listConversations(
             projectId = activeProj,
             filterByProject = activeProj != null,
             includeArchived = s.showArchivedConversations,
         )
-        val convId = s.activeConversationId?.takeIf { id -> conversations.any { it.id == id } }
+        val convId = s.activeConversationId?.takeIf { id ->
+            // Search also opens archived chats, which the list leaves out.
+            conversations.any { it.id == id } || repo.getConversation(id)?.let { activeProj == null || it.projectId == activeProj } == true
+        }
             ?: conversations.firstOrNull()?.id
         val messages = convId?.let { repo.getActiveBranchMessages(it) }.orEmpty()
         val memories = repo.listMemories()
@@ -384,6 +390,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 chosenModeModels = chosenModeModels,
                 activeMode = activeMode,
                 projects = projects,
+                projectChatCounts = chatCounts,
                 conversations = conversations,
                 activeConversationId = convId,
                 messages = if (it.messages === s.messages) messages else it.messages,
@@ -516,7 +523,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val proj = Project(c.idGenerator.newId("proj"), name.trim(), description.trim(), instructions.trim(), now, now)
             when (val res = c.repository.createProject(proj)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(activeProjectId = proj.id, statusBanner = "Created project '${proj.name}'.") }
+                    _state.update {
+                        // The chat on screen belongs to another place, so the next message must not go there.
+                        it.copy(
+                            activeProjectId = proj.id,
+                            activeConversationId = null,
+                            activeMode = null,
+                            statusBanner = "Created project '${proj.name}'.",
+                        )
+                    }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -537,15 +552,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteProject(projectId: String) {
+    /** [deleteChats] is the owner's answer for this project. Chats that are kept stay, outside any project (AUD-018). */
+    fun deleteProject(projectId: String, deleteChats: Boolean) {
         val c = containerRef ?: return
         launchIo {
             // A reply still being written for this project could not be stored any more.
             val replying = _state.value.streamingConversationId?.let { c.repository.getConversation(it) }
             if (replying?.projectId == projectId) c.generationController.cancelAndAwait()
-            if (!done(c.repository.deleteProject(projectId))) return@launchIo
-            if (_state.value.activeProjectId == projectId) {
-                _state.update { it.copy(activeProjectId = null, activeConversationId = null, activeMode = null) }
+            val name = c.repository.getProject(projectId)?.name ?: return@launchIo
+            val chats = c.repository.countChatsByProject()[projectId] ?: 0
+            val openChat = _state.value.activeConversationId?.let { c.repository.getConversation(it) }
+            if (!done(c.repository.deleteProject(projectId, deleteChats))) return@launchIo
+            val many = if (chats == 1) "1 chat" else "$chats chats"
+            _state.update {
+                val openChatGone = deleteChats && openChat?.projectId == projectId && it.activeConversationId == openChat.id
+                it.copy(
+                    activeProjectId = it.activeProjectId.takeUnless { id -> id == projectId },
+                    activeConversationId = if (openChatGone) null else it.activeConversationId,
+                    messages = if (openChatGone) emptyList() else it.messages,
+                    activeMode = if (openChatGone) null else it.activeMode,
+                    statusBanner = when {
+                        chats == 0 -> "Removed '$name'."
+                        deleteChats -> "Removed '$name' and its $many."
+                        else -> "Removed '$name'. Its $many moved to Global."
+                    },
+                )
             }
             refreshAll()
         }
@@ -662,11 +693,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshAll()
     }
 
+    @Volatile
+    private var latestSearch = ""
+
     fun searchMessages(query: String) {
         val c = containerRef ?: return
+        latestSearch = query
         launchIo {
-            val results = c.repository.searchMessages(query, _state.value.activeProjectId, limit = 25)
-            _state.update { it.copy(searchResults = results) }
+            val project = _state.value.activeProjectId
+            val results = c.repository.searchMessages(query, project, limit = 25)
+            // A slower search for older words must not replace the newest results.
+            _state.update { if (latestSearch == query && it.activeProjectId == project) it.copy(searchResults = results) else it }
         }
     }
 
@@ -1105,78 +1142,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Models ---
 
-    /** A cancelled transfer stays the current one until its file is closed. Two at once would write the same file. */
-    private fun transferSlotIsFree(): Boolean {
-        val current = transferJob ?: return true
-        if (current.isCompleted) return true
-        if (current.isCancelled) _state.update { it.copy(errorBanner = "The last transfer is still stopping. Try again in a moment.") }
-        return false
-    }
-
     fun importGgufFromUri(uri: Uri) {
         val c = containerRef ?: return
-        if (!transferSlotIsFree()) return
-        transferKind = TransferKind.IMPORT
-        transferJob = launchIo {
+        launchIo {
             val name = queryDisplayName(uri) ?: "imported.gguf"
-            _state.update { it.copy(transferLabel = "Importing $name", errorBanner = null) }
-            try {
-                val res = c.modelStorage.importFromSafUri(uri, name) { p ->
-                    _state.update { it.copy(transferProgress = p) }
-                }
-                when (res) {
-                    is ElvynResult.Ok -> if (done(c.repository.upsertInstalledModel(res.value))) {
-                        c.recordAudit("MODEL", "IMPORT_SAF", "INFO", "Imported ${res.value.displayName} (${res.value.fileSizeBytes} bytes)")
-                        _state.update { it.copy(statusBanner = "Imported '${res.value.displayName}'. Run Load & test to activate.") }
-                    }
-                    is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
-                }
-            } finally {
-                _state.update { it.copy(transferProgress = null, transferLabel = null) }
-                refreshAll()
-            }
+            val started = c.transfers.startImport(name) { onProgress -> c.modelStorage.importFromSafUri(uri, name, onProgress = onProgress) }
+            if (!started) sayTransferIsRunning()
         }
     }
 
     fun downloadCatalogModel(entry: ModelCatalogEntry) {
-        val c = containerRef ?: return
-        if (!transferSlotIsFree()) return
-        val host = URL(entry.downloadUrl).host
-        val tokenRes = c.offlinePolicy.issueUserDownloadConsent(
-            allowedHost = host,
-            purpose = NetworkPurpose.MODEL_DOWNLOAD_USER_INITIATED,
-            allowDuringStrictOffline = true,
-        )
-        if (tokenRes is ElvynResult.Err) {
-            _state.update { it.copy(errorBanner = tokenRes.error.message) }
-            return
-        }
-        val token = (tokenRes as ElvynResult.Ok).value
-        transferKind = TransferKind.CATALOG
-        transferJob = launchIo {
-            c.recordAudit("NETWORK", "USER_DOWNLOAD_START", "SECURITY", "Started consented download of ${entry.filename} from $host")
-            _state.update { it.copy(transferLabel = "Downloading ${entry.displayName}", errorBanner = null) }
-            try {
-                val res = c.modelStorage.downloadCatalogModel(entry, token) { p ->
-                    _state.update { it.copy(transferProgress = p) }
-                }
-                when (res) {
-                    is ElvynResult.Ok -> if (done(c.repository.upsertInstalledModel(res.value))) {
-                        _state.update { it.copy(statusBanner = "Downloaded '${entry.displayName}' (SHA-256 verified). Tap Load to run.") }
-                    }
-                    is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
-                }
-            } finally {
-                token.revoke()
-                _state.update { it.copy(transferProgress = null, transferLabel = null) }
-                refreshAll()
-            }
-        }
+        startDownload(DownloadRequest(entry.downloadUrl, entry.displayName, catalogId = entry.id, sha256 = entry.expectedSha256))
     }
 
     fun downloadCustomModelUrl(rawUrl: String, displayName: String, expectedSha256: String) {
         val c = containerRef ?: return
-        if (!transferSlotIsFree()) return
         val normalized = c.modelStorage.normalizeModelDownloadUrl(rawUrl)
         val parsed = try {
             URL(normalized)
@@ -1188,46 +1168,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(errorBanner = "Only HTTPS URLs are permitted.") }
             return
         }
-        val tokenRes = c.offlinePolicy.issueUserDownloadConsent(
-            allowedHost = parsed.host,
-            purpose = NetworkPurpose.MODEL_DOWNLOAD_USER_INITIATED,
-            allowDuringStrictOffline = true,
-        )
-        if (tokenRes is ElvynResult.Err) {
-            _state.update { it.copy(errorBanner = tokenRes.error.message) }
-            return
-        }
-        val token = (tokenRes as ElvynResult.Ok).value
-        transferKind = TransferKind.LINK
-        transferJob = launchIo {
-            c.recordAudit("NETWORK", "CUSTOM_DOWNLOAD_START", "SECURITY", "Started consented custom download from ${parsed.host}")
-            _state.update { it.copy(transferLabel = "Downloading custom GGUF", errorBanner = null) }
-            try {
-                val res = c.modelStorage.downloadCustomUrlModel(
-                    rawUrl = normalized,
-                    displayName = displayName.ifBlank { null },
-                    expectedSha256 = expectedSha256.ifBlank { null },
-                    consentToken = token,
-                ) { p ->
-                    _state.update { it.copy(transferProgress = p) }
-                }
-                when (res) {
-                    is ElvynResult.Ok -> if (done(c.repository.upsertInstalledModel(res.value))) {
-                        _state.update { it.copy(statusBanner = "Downloaded '${res.value.displayName}'. Run Load & test to activate.") }
-                    }
-                    is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
-                }
-            } finally {
-                token.revoke()
-                _state.update { it.copy(transferProgress = null, transferLabel = null) }
-                refreshAll()
-            }
-        }
+        val fileName = c.modelStorage.sanitizeFileName(parsed.path.substringAfterLast('/').ifBlank { "custom_model" }).dropLast(".gguf".length)
+        startDownload(DownloadRequest(normalized, displayName.trim().ifBlank { fileName }, sha256 = expectedSha256.trim().ifBlank { null }))
+    }
+
+    /** The user just agreed to this download, so it may use the network until it is finished or cancelled. */
+    private fun startDownload(request: DownloadRequest) {
+        val c = containerRef ?: return
+        if (c.transfers.startDownload(request)) _state.update { it.copy(errorBanner = null) } else sayTransferIsRunning()
+    }
+
+    private fun sayTransferIsRunning() =
+        _state.update { it.copy(errorBanner = "Another model is still being added. Wait for it or cancel it in Library.") }
+
+    fun resumeTransfer() {
+        containerRef?.transfers?.resume()
     }
 
     fun cancelTransfer() {
-        transferJob?.cancel()
-        _state.update { it.copy(transferProgress = null, transferLabel = null, statusBanner = transferKind.cancelMessage) }
+        containerRef?.transfers?.cancel()
     }
 
     fun loadModel(
@@ -1380,12 +1339,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 inferenceCoordinator = c.inferenceCoordinator,
                 repository = c.repository,
                 modelStorage = c.modelStorage,
-                cancelTransfers = {
-                    transferJob?.cancel()
-                    withTimeoutOrNull(TRANSFER_STOP_TIMEOUT_MS) { transferJob?.join(); true } ?: false
-                },
+                cancelTransfers = { c.transfers.cancelAndAwait(TRANSFER_STOP_TIMEOUT_MS) },
                 cancelGeneration = { c.generationController.cancelAndAwait() },
-                stopOwnedServices = { /* No persistent background keepalive service is owned. */ },
+                stopOwnedServices = { /* The transfer service ends with its transfer. */ },
             )
             // Everything on screen is gone, the open project and chat included. Keeping them would aim new chats at them.
             _state.value = ElvynUiState(

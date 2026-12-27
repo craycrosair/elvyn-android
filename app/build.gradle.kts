@@ -7,6 +7,11 @@ plugins {
 // Adds the end-to-end self-test to the release build. Only scripts/emulator_self_test.sh sets it.
 val selfTest = (findProperty("elvyn.selfTest") as String?).toBoolean()
 
+// -Pelvyn.testVersion=<name> makes the release build installable for trying it on a phone: "ELVYN Test", with an id of its
+// own, so it sits beside a real ELVYN. The code is that of the release. Only .github/workflows/test-version.yml sets it.
+val testVersion = (findProperty("elvyn.testVersion") as String?)?.takeIf { it.isNotBlank() }
+require(!(selfTest && testVersion != null)) { "The self-test must not be in a test version." }
+
 // -Pelvyn.abis=arm64-v8a builds one APK with the plain name; the default builds one APK for each processor type.
 val requestedAbis = (findProperty("elvyn.abis") as String?)
     ?.split(",")
@@ -65,7 +70,17 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
                 applicationIdSuffix = ".selftest"
             }
+            if (testVersion != null) {
+                // A key that exists only on the machine that builds it. It is not the key of a real release.
+                signingConfig = signingConfigs.getByName("debug")
+                applicationIdSuffix = ".test"
+                versionNameSuffix = "-test.$testVersion"
+            }
         }
+    }
+
+    if (testVersion != null) {
+        sourceSets.getByName("release").res.srcDir("src/testversion/res")
     }
 
     if (selfTest) {

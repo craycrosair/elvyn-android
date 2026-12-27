@@ -202,6 +202,9 @@ data class ChatMessage(
     val createdAtMs: Long,
 )
 
+/** A message found by search. [projectName] is null when its chat belongs to no project. */
+data class MessageHit(val message: ChatMessage, val projectName: String?)
+
 @Serializable
 data class Conversation(
     val id: String,

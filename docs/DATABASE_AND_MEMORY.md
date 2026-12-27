@@ -48,4 +48,8 @@ Memories reach the prompt in two places, the pinned block and the newest message
 
 **What still holds the text:** chats, agent receipts, and exported backups. In the same chat the model can still read it. Importing an older backup restores the memory. The revision history of a memory that was edited to say something else is not searched.
 
-Other open issues: AUD-014, AUD-018, AUD-022, AUD-024.
+## Projects and chats
+
+A chat belongs to one project or to none (Global). Search inside a project finds only its chats. Search outside a project covers every chat and names the project of each result; the `search_conversations` tool follows the same rule. The project of the chat counts, not the one stored with a message.
+
+Removing a project deletes its memories, decisions and documents. If it has chats, archived ones included, the app asks each time whether to delete them too or to move them to Global (ADR-026).

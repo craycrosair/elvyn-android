@@ -18,6 +18,12 @@ import com.elvyn.core.common.ApprovalStatus
 import com.elvyn.core.common.AuditEvent
 import com.elvyn.core.common.DecisionRecord
 import com.elvyn.core.common.ElvynError
+import com.elvyn.core.common.InstalledModel
+import com.elvyn.core.common.NetworkPurpose
+import com.elvyn.core.models.ModelCatalog
+import com.elvyn.core.models.TransferProgress
+import java.net.MalformedURLException
+import java.net.URL
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRelation
@@ -96,6 +102,21 @@ class ElvynContainer(
     )
 
     val modelStorage = ModelStorageManager(appContext, networkGate, clock, idGenerator)
+
+    /** The only user of the network. A request is stored until its download is finished or the user cancels it. */
+    val transfers = ModelTransfers(
+        scope = appScope,
+        keeper = AndroidTransferKeeper(appContext),
+        load = {
+            repository.getSetting(KEY_DOWNLOAD, "").takeIf { it.isNotBlank() }
+                ?.let { try { json.decodeFromString<DownloadRequest>(it) } catch (_: Exception) { null } }
+        },
+        store = { repository.setSetting(KEY_DOWNLOAD, it?.let(json::encodeToString).orEmpty()) },
+        download = ::downloadModel,
+        install = ::installModel,
+        awaitConnection = { awaitConnection(appContext) },
+        announce = { (appContext as? ElvynApplication)?.announce(it) },
+    )
     val documentParser = LocalDocumentParser(appContext, clock, idGenerator)
     val factoryResetManager = ElvynFactoryResetManager(appContext)
 
@@ -210,6 +231,40 @@ class ElvynContainer(
         recordAudit("APP", "STARTUP", "INFO", "Initialized encrypted DB asynchronously; Strict Offline Mode=${offlinePolicy.strictOfflineMode}")
     }
 
+    /**
+     * One attempt. The user agreed to this file from this host, and the agreement lasts until the download is finished or
+     * cancelled. Every attempt gets a pass of its own, which ends with the attempt.
+     */
+    private suspend fun downloadModel(request: DownloadRequest, onProgress: (TransferProgress) -> Unit): ElvynResult<InstalledModel> {
+        val host = try { URL(request.url).host } catch (e: MalformedURLException) {
+            return ElvynResult.Err(ElvynError.Validation("Invalid model URL: ${e.message}", "url"))
+        }
+        val consent = offlinePolicy.issueUserDownloadConsent(host, NetworkPurpose.MODEL_DOWNLOAD_USER_INITIATED, allowDuringStrictOffline = true)
+        val token = when (consent) {
+            is ElvynResult.Err -> return consent
+            is ElvynResult.Ok -> consent.value
+        }
+        recordAudit("NETWORK", "USER_DOWNLOAD", "SECURITY", "Connecting to $host for the download of ${request.name}")
+        return try {
+            val entry = request.catalogId?.let(ModelCatalog::findById)
+            if (entry != null) {
+                modelStorage.downloadCatalogModel(entry, token, onProgress)
+            } else {
+                modelStorage.downloadCustomUrlModel(request.url, request.name, request.sha256, token, onProgress)
+            }
+        } finally {
+            token.revoke()
+        }
+    }
+
+    private fun installModel(model: InstalledModel): ElvynResult<Unit> = when (val saved = repository.upsertInstalledModel(model)) {
+        is ElvynResult.Err -> saved
+        is ElvynResult.Ok -> {
+            recordAudit("MODEL", "ADDED", "INFO", "Added ${model.displayName} (${model.fileSizeBytes} bytes) from ${model.publisher}")
+            ElvynResult.Ok(Unit)
+        }
+    }
+
     fun setStrictOfflineMode(enabled: Boolean) {
         offlinePolicy.setStrictOfflineMode(enabled)
         repository.setSetting("strict_offline_mode", enabled.toString())
@@ -287,14 +342,18 @@ class ElvynContainer(
         "search_conversations" to object : ToolHandler {
             override val definition = ToolDefinition(
                 name = "search_conversations",
-                description = "Search saved conversation messages scoped to the active project.",
+                description = "Search saved conversation messages of the active project, or of every chat when no project is active.",
                 riskTier = RiskTier.READ_ONLY_LOCAL,
                 parameters = listOf(ToolParameterSpec("query", "string", true, "Keywords to search", maxLength = 200)),
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val hits = repository.searchMessages(q, projectId, limit = 8)
-                val out = hits.map { "${it.role.name}: ${it.content.take(200)}" }
+                val out = hits.map { hit ->
+                    // The same rule as the search on screen (AUD-014).
+                    val source = if (projectId == null) " (${hit.projectName?.let { "project $it" } ?: "no project"})" else ""
+                    "${hit.message.role.name}$source: ${hit.message.content.take(200)}"
+                }
                 return ElvynResult.Ok(json.encodeToString(out) to null)
             }
         },
@@ -378,5 +437,6 @@ class ElvynContainer(
 
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
+        private const val KEY_DOWNLOAD = "download_in_progress"
     }
 }
