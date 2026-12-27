@@ -34,9 +34,11 @@
 | T-030 | Security | Text in messages never becomes a control token | Host native | Same turn structure with hostile and plain text, for system, history and question, on 7 templates and 4 fallback cases | **HOST-TESTED (device pending)** | `scripts/native_host_tests.sh`: `elvyn_prompt_test`, 123 checks with the vocabulary-only files in the pinned llama.cpp |
 | T-031 | Security | Fenced data cannot close its own block | Host unit | One closing tag whatever the case, spacing or source name | **PASS (host)** | `CommonCoreTest` (5/5) |
 | T-033 | Modes | A mode picks its own model, never another one, and keeps the untrusted-data rule | Host unit + device | Missing model asks for a download; the user's choice wins while installed; old chats have no mode | **HOST-TESTED (screens and device pending)** | `WorkModesTest` (7), `AgentCoreTest.modeInstructionsAreAddedWithoutReplacingTheUntrustedDataRule` |
-| T-034 | Modes | The three default models match the catalog, load and answer | CI computer + device | Size and SHA-256 match; the model's own template is used; one sensible, finished reply without thinking | **PENDING CI** | `scripts/check_mode_models.sh`, `mode-models.yml` |
+| T-034 | Modes | The three default models match the catalog, load and answer | CI computer + device | Size and SHA-256 match; the model's own template is used; one sensible, finished reply without thinking | **PASS (CI computer; device pending)** ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52117442781)) | `scripts/check_mode_models.sh`, `mode-models.yml` |
 
-**Current result (2026-12-27, after AUD-003): 46 of 46 unit tests pass, 0 skipped, and the native host test passes ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)).** The new unit test is in `CommonCoreTest`. The 3 instrumented tests build but were not run.
+**Current result (2026-12-27, with work modes): the unit test task passes with 54 tests in the source and none ignored, and the native host test passes ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52117442710)).** The 8 new ones are 7 in `WorkModesTest` and 1 in `AgentCoreTest`. The 3 instrumented tests build but were not run.
+
+**After AUD-003 (2026-12-27): 46 of 46 unit tests pass, 0 skipped, and the native host test passes ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)).** The new unit test is in `CommonCoreTest`. The 3 instrumented tests build but were not run.
 
 **After the audit (2026-12-27): 45 of 45.** That is the 42 below plus 2 in `BlockingProducerStreamTest` and 1 in `GgufFuzzTest`.
 
