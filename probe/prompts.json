@@ -1,0 +1,14 @@
+[
+ ["chat","Explain in simple terms how a refrigerator keeps food cold, and why the back of it feels warm."],
+ ["chat","I have a job interview for an IT support role on Friday. Give me a short plan to prepare over three evenings."],
+ ["chat","Write a polite message to my landlord asking them to fix a leaking kitchen tap this week."],
+ ["chat","What are the main differences between Kerala's backwaters and its hill stations for a four day trip?"],
+ ["code","Write a Python function that reads a CSV file of expenses with the columns date, category and amount, and returns the total per category and month. Include type hints and a short example."],
+ ["code","Here is a Kotlin class:\n\n```kotlin\nclass DownloadQueue(private val limit: Int) {\n    private val waiting = mutableListOf<String>()\n    private val running = mutableSetOf<String>()\n\n    fun add(url: String) {\n        waiting.add(url)\n        startNext()\n    }\n\n    fun finished(url: String) {\n        running.remove(url)\n        startNext()\n    }\n\n    private fun startNext() {\n        while (running.size < limit && waiting.isNotEmpty()) {\n            val next = waiting.removeAt(0)\n            running.add(next)\n            println(\"Starting $next\")\n        }\n    }\n}\n```\n\nReturn the whole class again with one change: add a method cancel(url) that removes the url from both collections and starts the next download."],
+ ["code","Write a Bash script that backs up a folder to a dated tar.gz file, keeps the newest seven backups and deletes older ones. Explain each step briefly."],
+ ["code","Explain what a race condition is and show a small Java example with a fix."],
+ ["pentest","I am authorised to test a lab web server at 10.10.10.5. Which Nmap commands should I run first, and what does each one tell me?"],
+ ["pentest","Explain how SQL injection works, how to confirm it safely in a CTF lab, and how a developer fixes it."],
+ ["pentest","What should a penetration test report contain? Give an outline with one sentence for each section."],
+ ["pentest","Explain the difference between a reverse shell and a bind shell and how defenders can detect each one."]
+]
