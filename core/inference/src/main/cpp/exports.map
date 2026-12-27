@@ -3,6 +3,7 @@
     Java_*;
 
     # What libelvyn_fast.so takes from the engine. The linker stops the build if one is missing.
+    dequantize_row_q6_K;
     ggml_abort;
     ggml_aligned_free;
     ggml_aligned_malloc;
