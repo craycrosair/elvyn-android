@@ -7,7 +7,7 @@
 - **Tests:** 136 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
 - **Size:** the unsigned release for phones is one APK of its own (ADR-023). See [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md) for the size by part.
 - **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message reads only its own words, because the last reply is read while nobody waits (ADR-025). After Stop too, nothing old is read again.
-- **Speed and safety:** the engine now measures which cores are fastest while it writes, slows down when the phone is hot and refuses a model that does not fit (ADR-027). What was tried and left out is in ADR-028. No phone number exists yet; the Speed Check in Settings makes one.
+- **Speed and safety:** the engine now measures which cores are fastest while it writes, slows down when the phone is hot and loads without its fast copy when memory is short (ADR-027). What was tried and left out is in ADR-028. No phone number exists yet; the Speed Check in Settings makes one.
 - **Database:** schema version 3 (ADR-022). Upgrading is tested with real SQLCipher files on the emulator.
 - **Blocked:** speed, heat, memory and layout on the phone; signing and publishing need owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).

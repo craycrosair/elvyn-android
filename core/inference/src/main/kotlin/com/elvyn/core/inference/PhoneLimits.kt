@@ -4,33 +4,43 @@ package com.elvyn.core.inference
 data class PhoneMemory(val total: Long, val available: Long)
 
 /**
- * Whether a model fits into the phone's memory. Loading one that does not makes Android close ELVYN without a word.
+ * How a model can be loaded without Android having to close ELVYN.
  *
- * On ARM the weights are copied into a faster layout. That copy cannot leave memory again, unlike the file itself.
+ * The engine copies the weights into a faster layout, and that copy cannot leave memory again. The file itself can:
+ * Android drops parts of it when memory is short and reads them back, which is slow but does not close the app.
  */
-internal object ModelFit {
-    private const val MIB = 1024L * 1024L
+internal sealed interface ModelFit {
+    data object Copy : ModelFit
+    data object FileOnly : ModelFit
+    data class TooBig(val reason: String) : ModelFit
 
-    /** The app, the engine's work space, and the start of the chat's own memory. Measured at 250 to 400 MiB. */
-    private const val BASE = 450 * MIB
-    private const val PER_1024_TOKENS = 40 * MIB
+    companion object {
+        private const val MIB = 1024L * 1024L
 
-    fun needed(fileBytes: Long, contextLength: Int): Long = fileBytes + BASE + contextLength / 1024 * PER_1024_TOKENS
+        /** The app, the engine's work space, and the start of the chat's own memory. Measured at 250 to 400 MiB. */
+        private const val BASE = 450 * MIB
+        private const val PER_1024_TOKENS = 40 * MIB
 
-    /** Android closes other apps to make room, so a quarter of what they use counts as free too. */
-    fun room(memory: PhoneMemory): Long = memory.available + (memory.total - memory.available).coerceAtLeast(0) / 4
+        /** A model that fills more of the phone's memory than this would be read from storage all the time. */
+        private const val MOST_OF_PHONE = 0.65
 
-    /** Why the model must not be loaded, or null when it fits. [freed] is what unloading the current model gives back. */
-    fun problem(fileBytes: Long, contextLength: Int, memory: PhoneMemory, freed: Long = 0): String? {
-        if (fileBytes <= 0 || memory.total <= 0) return null
-        val needed = needed(fileBytes, contextLength)
-        val room = room(memory.copy(available = (memory.available + freed).coerceAtMost(memory.total)))
-        if (needed <= room) return null
-        return "This model needs about ${gib(needed)} GB of memory and about ${gib(room)} GB is free. " +
-            "Close other apps and try again, or pick a smaller model or context."
+        /** [freed] is what unloading the current model gives back. */
+        fun check(fileBytes: Long, contextLength: Int, memory: PhoneMemory, freed: Long = 0): ModelFit {
+            if (fileBytes <= 0 || memory.total <= 0) return Copy
+            val needed = fileBytes + BASE + contextLength / 1024 * PER_1024_TOKENS
+            val available = (memory.available + freed).coerceAtMost(memory.total)
+            // Android closes other apps to make room, so a quarter of what they use counts as free too.
+            if (needed <= available + (memory.total - available) / 4) return Copy
+            val most = (memory.total * MOST_OF_PHONE).toLong()
+            if (needed <= most) return FileOnly
+            return TooBig(
+                "This model needs about ${gib(needed)} GB of memory, and this phone can give it about ${gib(most)} GB. " +
+                    "Pick a smaller model or a shorter context.",
+            )
+        }
+
+        private fun gib(bytes: Long): String = "%.1f".format(java.util.Locale.US, bytes / (1024.0 * MIB))
     }
-
-    private fun gib(bytes: Long): String = "%.1f".format(java.util.Locale.US, bytes / (1024.0 * MIB))
 }
 
 /** One line of the speed check: tokens per second for reading a prompt and for writing a reply. */

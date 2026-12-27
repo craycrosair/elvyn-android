@@ -58,6 +58,7 @@ internal object LlamaNativeBridge {
         ubatchSize: Int,
         quantizeKvCache: Boolean,
         flashAttnMode: Int,
+        copyWeights: Boolean,
     ): Int
     external fun nativeStopThrough(replyNumber: Long)
     external fun nativeGenerateMessages(
@@ -191,6 +192,7 @@ class LlamaCppEngine : InferenceEngine {
             ubatchSize = config.ubatchSize,
             quantizeKvCache = config.quantizeKvCache,
             flashAttnMode = config.flashAttentionMode,
+            copyWeights = config.copyWeights,
         )
         if (rc != 0) {
             return ElvynResult.Err(mapNativeError(rc))
@@ -207,7 +209,7 @@ class LlamaCppEngine : InferenceEngine {
                 "llama.cpp ($abi / CPU + KleidiAI)"
             abi == "x86_64" -> "llama.cpp (x86_64 CPU SSE4.2)"
             else -> "llama.cpp ($abi CPU)"
-        }
+        } + if (config.copyWeights) "" else ", without the fast copy because memory is short"
         return ElvynResult.Ok(
             LoadedModelRuntimeInfo(
                 modelId = modelId,
@@ -521,11 +523,11 @@ class InferenceCoordinator(
                 _evictedRecord.value = null
 
                 // Before the current model has to go, so a model that is too big changes nothing.
-                val tooBig = phoneMemory()?.let {
-                    ModelFit.problem(File(filePath).length(), cfg.contextLength, it, freed = _loadedModel.value?.let { m -> File(m.modelPath).length() } ?: 0L)
-                }
-                if (tooBig != null) {
-                    val err = ElvynError.OutOfMemory(tooBig)
+                val fit = phoneMemory()?.let {
+                    ModelFit.check(File(filePath).length(), cfg.contextLength, it, freed = _loadedModel.value?.let { m -> File(m.modelPath).length() } ?: 0L)
+                } ?: ModelFit.Copy
+                if (fit is ModelFit.TooBig) {
+                    val err = ElvynError.OutOfMemory(fit.reason)
                     _lastError.value = err
                     if (_loadedModel.value != null) {
                         transitionTo(settledResidentState(), _loadedModel.value?.modelId, "The other model is too big for the free memory; kept this one.")
@@ -541,7 +543,7 @@ class InferenceCoordinator(
                     engine.unloadModel()
                     _loadedModel.value = null
                 }
-                val result = engine.loadModelConfigured(modelId, filePath, cfg)
+                val result = engine.loadModelConfigured(modelId, filePath, cfg.copy(copyWeights = cfg.copyWeights && fit is ModelFit.Copy))
                 if (result is ElvynResult.Ok) {
                     if (runSmokeTest) {
                         var gotAnyEvent = false

@@ -2,8 +2,6 @@ package com.elvyn.core.inference
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,33 +9,32 @@ class PhoneLimitsTest {
     private val gib = 1024L * 1024L * 1024L
     private val everyday = 2_740_000_000L
 
+    private fun check(file: Long, context: Int, total: Long, available: Long, freed: Long = 0) =
+        ModelFit.check(file, context, PhoneMemory(total, available), freed)
+
     @Test
-    fun aModeModelFitsOnTheTargetPhoneAndAHugeOneDoesNot() {
-        val phone = PhoneMemory(total = 11 * gib, available = 4 * gib)
-        assertNull(ModelFit.problem(everyday, 4096, phone))
-        val refused = ModelFit.problem(9 * gib, 4096, phone)
-        assertTrue(refused, refused!!.startsWith("This model needs about 9.6 GB of memory and about 5.8 GB is free."))
+    fun aModeModelGetsItsFastCopyOnTheTargetPhone() {
+        assertEquals(ModelFit.Copy, check(everyday, 4096, 11 * gib, 4 * gib))
+        assertEquals(ModelFit.Copy, check(5 * gib, 4096, 11 * gib, 4 * gib))
     }
 
     @Test
-    fun aFullPhoneAndALongContextCount() {
-        val full = PhoneMemory(total = 8 * gib, available = gib)
-        assertNotNull(ModelFit.problem(everyday, 4096, full))
-        val tight = PhoneMemory(total = 6 * gib, available = 5 * gib / 2)
-        assertNull(ModelFit.problem(everyday, 2048, tight))
-        assertNotNull(ModelFit.problem(everyday, 32768, tight))
+    fun aFullPhoneLoadsWithoutTheCopy() {
+        assertEquals(ModelFit.FileOnly, check(everyday, 4096, 8 * gib, gib))
+        assertEquals("what the last model leaves counts", ModelFit.Copy, check(everyday, 4096, 8 * gib, gib, freed = everyday))
     }
 
     @Test
-    fun theModelThatMakesRoomCounts() {
-        val phone = PhoneMemory(total = 8 * gib, available = gib)
-        assertNull(ModelFit.problem(everyday, 4096, phone, freed = everyday))
+    fun aModelThatCannotWorkHereIsRefusedWithTheNumbers() {
+        val refused = check(9 * gib, 4096, 12 * gib, 2 * gib) as ModelFit.TooBig
+        assertTrue(refused.reason, refused.reason.startsWith("This model needs about 9.6 GB of memory, and this phone can give it about 7.8 GB."))
+        assertTrue(check(everyday, 32768, 4 * gib, gib) is ModelFit.TooBig)
     }
 
     @Test
     fun nothingIsRefusedWithoutKnowingTheNumbers() {
-        assertNull(ModelFit.problem(0, 4096, PhoneMemory(gib, 0)))
-        assertNull(ModelFit.problem(everyday, 4096, PhoneMemory(0, 0)))
+        assertEquals(ModelFit.Copy, check(0, 4096, gib, 0))
+        assertEquals(ModelFit.Copy, check(everyday, 4096, 0, 0))
     }
 
     @Test

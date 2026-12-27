@@ -859,7 +859,8 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         jint batch_size,
         jint ubatch_size,
         jboolean quantize_kv_cache,
-        jint flash_attn_mode
+        jint flash_attn_mode,
+        jboolean copy_weights
 ) {
     if (!jpath) return STATUS_INVALID_ARG;
     auto &s = state();
@@ -883,6 +884,8 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         llama_model_params mparams = llama_model_default_params();
         mparams.n_gpu_layers = 0; // CPU backend baseline; Vulkan disabled pending device benchmark.
         mparams.load_mode = (use_mmap == JNI_TRUE) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE; // Never blind mlock on mobile.
+        // The copy is in a faster layout, but it stays in memory. Without it Android may drop parts of the file and read them again.
+        mparams.use_extra_bufts = copy_weights == JNI_TRUE;
 
         llama_model *model = llama_model_load_from_file(path_str.c_str(), mparams);
         if (!model) {
