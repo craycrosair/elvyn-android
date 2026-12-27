@@ -15,7 +15,8 @@ class PhoneLimitsTest {
     @Test
     fun aModeModelGetsItsFastCopyOnTheTargetPhone() {
         assertEquals(ModelFit.Copy, check(everyday, 4096, 11 * gib, 4 * gib))
-        assertEquals(ModelFit.Copy, check(5 * gib, 4096, 11 * gib, 4 * gib))
+        assertEquals(ModelFit.Copy, check(5 * gib, 4096, 11 * gib, 5 * gib))
+        assertEquals(ModelFit.FileOnly, check(5 * gib, 4096, 11 * gib, 4 * gib))
     }
 
     @Test

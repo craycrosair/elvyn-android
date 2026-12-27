@@ -227,3 +227,4 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Trials | llama.cpp v1.2.0 with the app's maths on GitHub's ARM server | 0 | Guessing ahead in nine setups: none faster (ADR-028). |
 | Change | `elvyn_speed_tuner`, `elvyn_cores`, heat and memory limits, Speed Check | 0 | ADR-027. |
 | Host tests | `elvyn_speed_tuner_test`, `elvyn_cores_test`, `elvyn_prompt_cache_test` | 0 | All pass on x86. |
+| Models | Five models that use a part of themselves per word, same server and prompts | 0 | Ling 3.0 Tiny writes about 2.6 times as fast as the Everyday model. Added to the catalog (ADR-029). |
