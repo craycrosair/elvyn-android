@@ -1,5 +1,6 @@
 name: Emulator
 
+# TEMPORARY: repeats the download test for the app of two commits, both with the test of this branch.
 # Runs the database tests and the optimised app on x86_64 emulators. It shows that things work, not how fast a phone is.
 on:
   pull_request:
@@ -25,76 +26,34 @@ jobs:
   test-app:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      matrix:
+        commit: ['b300015', 'ccff859']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
+          fetch-depth: 0
+      - run: git checkout -q ${{ matrix.commit }}
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
-
       - name: Install Android packages
         run: |
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK" --licenses > /dev/null || true
           "$SDK" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
-
-      - name: Fetch pinned llama.cpp
-        run: ./scripts/bootstrap_native.sh
-
-      - name: Build the optimised app with its self-test
-        run: >
-          ./gradlew :app:assembleRelease :core:database:assembleDebugAndroidTest
-          -Pelvyn.abis=x86_64 -Pelvyn.selfTest=true --console=plain
-
-      - name: Keep both for the jobs below
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - run: ./scripts/bootstrap_native.sh
+      - run: ./gradlew :app:assembleRelease -Pelvyn.abis=x86_64 -Pelvyn.selfTest=true --console=plain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: self-test-app
+          name: app-${{ matrix.commit }}
           retention-days: 1
           if-no-files-found: error
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk
+          path: app/build/outputs/apk/release/app-release.apk
 
-  self-test:
-    needs: test-app
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Get the app
-        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n self-test-app -D .
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Start the emulator
-        run: ./scripts/start_ci_emulator.sh "system-images;android-34;default;x86_64"
-
-      - name: Database tests and app self-test
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          ./scripts/emulator_self_test.sh
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: emulator-self-test
-          retention-days: 7
-          if-no-files-found: ignore
-          path: build/emulator-self-test/
-
-  # Android's rules for work in the background differ most between these versions (ADR-031).
   downloads:
     needs: test-app
     runs-on: ubuntu-latest
@@ -106,34 +65,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { android: 9, image: "system-images;android-28;default;x86_64" }
-          - { android: 13, image: "system-images;android-33;default;x86_64" }
-          - { android: 14, image: "system-images;android-34;default;x86_64" }
-          - { android: 16, image: "system-images;android-36;google_apis;x86_64" }
-    name: downloads (Android ${{ matrix.android }})
+          - { commit: 'b300015', android: '34;default', try: 1 }
+          - { commit: 'b300015', android: '34;default', try: 2 }
+          - { commit: 'b300015', android: '36;google_apis', try: 1 }
+          - { commit: 'ccff859', android: '34;default', try: 1 }
+          - { commit: 'ccff859', android: '34;default', try: 2 }
+          - { commit: 'ccff859', android: '34;default', try: 3 }
+          - { commit: 'ccff859', android: '34;default', try: 4 }
+          - { commit: 'ccff859', android: '34;default', try: 5 }
+          - { commit: 'ccff859', android: '36;google_apis', try: 1 }
+          - { commit: 'ccff859', android: '36;google_apis', try: 2 }
+    env:
+      KILLS: 5
+    name: ${{ matrix.commit }} on ${{ matrix.android }}, try ${{ matrix.try }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Get the app
-        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n self-test-app -D .
+        run: mkdir -p app/build/outputs/apk/release && gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n app-${{ matrix.commit }} -D app/build/outputs/apk/release
         env:
           GH_TOKEN: ${{ github.token }}
-
-      - name: Start the emulator
-        run: ./scripts/start_ci_emulator.sh "${{ matrix.image }}"
-
+      - run: ./scripts/start_ci_emulator.sh "system-images;android-${{ matrix.android }};x86_64"
       - name: Leave, close and kill the app during a download
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           ./scripts/emulator_download_test.sh
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: emulator-downloads-${{ matrix.android }}
-          retention-days: 7
-          if-no-files-found: ignore
-          path: build/emulator-download-test/
