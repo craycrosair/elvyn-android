@@ -26,7 +26,8 @@ android {
             cmake {
                 arguments += listOf(
                     "-DCMAKE_BUILD_TYPE=Release",
-                    "-DANDROID_STL=c++_shared",
+                    // Only one library uses it, so the parts it needs go inside.
+                    "-DANDROID_STL=c++_static",
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
                     "-DBUILD_SHARED_LIBS=OFF",
                     "-DLLAMA_BUILD_COMMON=ON",
