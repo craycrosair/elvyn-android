@@ -33,6 +33,8 @@ internal class ReplyNumbers {
     /** Stops every reply asked for so far and returns the newest of them. */
     fun stopAll(): Long = last.get().also(::stop)
 
+    fun isNewest(number: Long): Boolean = last.get() == number
+
     fun isStopped(number: Long): Boolean = stoppedThrough.get() >= number
 }
 

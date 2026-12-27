@@ -260,7 +260,8 @@ class LlamaCppEngine : InferenceEngine {
     override fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit {
         val number = replyNumbers.next()
         return {
-            if (!replyNumbers.isStopped(number) && ensureNativeInit()) LlamaReply(turns, settings).callNative(number, null)
+            // Once a newer reply was asked for, this text is no longer the end of the chat.
+            if (replyNumbers.isNewest(number) && !replyNumbers.isStopped(number) && ensureNativeInit()) LlamaReply(turns, settings).callNative(number, null)
         }
     }
 
@@ -639,12 +640,15 @@ class InferenceCoordinator(
     /**
      * Reads the chat up to the next message while nobody waits, so the reply to that message starts sooner. Nothing is
      * shown or stored. A reply that is asked for meanwhile waits for it, because it would have to read the same text.
+     * Like a reply, it can be stopped as soon as this returns; the returned function does the work.
      */
-    suspend fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings) {
-        val activeId = _loadedModel.value?.modelId ?: return
+    fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): suspend () -> Unit {
+        val activeId = _loadedModel.value?.modelId ?: return {}
         val work = engine.readAhead(turns, settings)
-        mutex.withLock {
-            if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) { work() }
+        return {
+            mutex.withLock {
+                if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) { work() }
+            }
         }
     }
 

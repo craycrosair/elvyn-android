@@ -287,8 +287,13 @@ class GenerationSessionController(
             if (nextTurns != null && finalStatus != MessageStatus.ERROR && finalAnswer.isNotBlank()) {
                 try {
                     val next = nextTurns(finalAnswer)
-                    readingAhead = next
-                    coordinator.readAhead(next, settings)
+                    val work = synchronized(turnLock) {
+                        // A message that is already on its way will read this text itself.
+                        if (currentTurn.get() != null) return@launch
+                        readingAhead = next
+                        coordinator.readAhead(next, settings)
+                    }
+                    work()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
