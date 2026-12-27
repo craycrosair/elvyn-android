@@ -26,6 +26,7 @@ import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.MemoryLayer
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRevision
+import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
@@ -46,6 +47,11 @@ import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceState
 import com.elvyn.core.inference.LifecycleTransitionEvent
 import com.elvyn.core.inference.LoadedModelRuntimeInfo
+import com.elvyn.core.memory.ForgetMatch
+import com.elvyn.core.memory.ForgetMatcher
+import com.elvyn.core.memory.ForgetRequestOutcome
+import com.elvyn.core.memory.ProcessOutcome
+import com.elvyn.core.memory.isForgetRequest
 import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.TransferProgress
@@ -74,6 +80,7 @@ data class ElvynUiState(
     val messages: List<ChatMessage> = emptyList(),
     val searchResults: List<ChatMessage> = emptyList(),
     val memories: List<MemoryRecord> = emptyList(),
+    val forgetMatches: Map<String, List<ForgetMatch>> = emptyMap(),
     val selectedMemoryRevisions: List<MemoryRevision> = emptyList(),
     val projectDecisions: List<DecisionRecord> = emptyList(),
     val documents: List<DocumentRecord> = emptyList(),
@@ -227,8 +234,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val completedOnboarding = repo.getSetting("onboarding_completed", "false").toBooleanStrictOrNull() ?: false
             val savedDraft = repo.getSetting("composer_draft", "")
+            // Before the first message can be sent, so no prompt uses an entry saved by mistake (AUD-002).
+            val reopened = c.memoryEngine.reopenWronglySavedForgetRequests()
             _state.update {
                 it.copy(
+                    statusBanner = if (reopened > 0) {
+                        "$reopened Forget request(s) had been saved by mistake. Open Memory to finish them."
+                    } else it.statusBanner,
                     isInitializing = false,
                     initError = null,
                     defaultSettings = restoredSettings,
@@ -273,6 +285,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ?: conversations.firstOrNull()?.id
             val messages = convId?.let { repo.getActiveBranchMessages(it) }.orEmpty()
             val memories = repo.listMemories()
+            val forgetMatches = memories
+                .filter { it.isForgetRequest && it.status == MemoryStatus.PENDING_REVIEW }
+                .associate { it.id to ForgetMatcher.find(it, memories) }
             val decisions = repo.listDecisionsForProject(activeProj)
             val docs = repo.listDocuments(activeProj, filterByProject = activeProj != null)
             val models = repo.listInstalledModels()
@@ -292,6 +307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     activeConversationId = convId,
                     messages = messages,
                     memories = memories,
+                    forgetMatches = forgetMatches,
                     projectDecisions = decisions,
                     documents = docs,
                     installedModels = models,
@@ -573,7 +589,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendMessage(rawText: String, parentOverrideId: String? = null) {
+    fun sendMessage(rawText: String) {
+        dispatchMessage(rawText, parentOverrideId = null, captureMemory = true)
+    }
+
+    private fun dispatchMessage(rawText: String, parentOverrideId: String?, captureMemory: Boolean) {
         val c = containerRef ?: return
         val repo = c.repository
         val text = rawText.trim()
@@ -636,13 +656,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Tier 0 deterministic memory capture with real database receipts.
-            val memOutcome = c.memoryEngine.processTurnTier0(
-                text = text,
-                sourceType = "CONVERSATION_MESSAGE",
-                sourceId = userMsg.id,
-                activeProjectId = projId,
-                autoCaptureEnabled = _state.value.autoMemoryCapture,
-            )
+            val memOutcome = if (captureMemory) {
+                c.memoryEngine.processTurnTier0(
+                    text = text,
+                    sourceType = "CONVERSATION_MESSAGE",
+                    sourceId = userMsg.id,
+                    activeProjectId = projId,
+                    autoCaptureEnabled = _state.value.autoMemoryCapture,
+                )
+            } else {
+                ProcessOutcome(emptyList(), 0, 0, 0)
+            }
+            val forgetNotice = memOutcome.forgetRequests.firstOrNull()?.let(::describeForget)
             if (memOutcome.receipts.isNotEmpty()) {
                 repo.insertMessage(userMsg.copy(memoryReceipts = memOutcome.receipts), updateActiveLeaf = false)
             }
@@ -652,7 +677,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     activeConversationId = convId,
                     messages = repo.getActiveBranchMessages(convId),
                     errorBanner = null,
-                    statusBanner = if (memOutcome.pendingReviewCount > 0) {
+                    statusBanner = if (forgetNotice != null) {
+                        forgetNotice
+                    } else if (memOutcome.pendingReviewCount > 0) {
                         "${memOutcome.pendingReviewCount} memory candidate(s) queued for review in Memory."
                     } else if (memOutcome.receipts.isNotEmpty()) {
                         "Saved ${memOutcome.receipts.size} memory receipt(s) locally."
@@ -677,16 +704,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 activeModel = c.inferenceCoordinator.loadedModel.value?.takeIf { it.modelId == modelToLoad.id }
                 if (activeModel == null) {
                     _state.update {
-                        it.copy(errorBanner = it.errorBanner ?: "Your message was saved, but '${modelToLoad.displayName}' is no longer loaded. Tap Regenerate to try again.")
+                        // An error hides the status banner, so the Forget result has to be said here too.
+                        val loadError = it.errorBanner ?: "Your message was saved, but '${modelToLoad.displayName}' is no longer loaded. Tap Regenerate to try again."
+                        it.copy(errorBanner = listOfNotNull(forgetNotice, loadError).joinToString(" "))
                     }
                     refreshAll()
                     return@launch
                 }
+                // Loading the model replaced the Forget result with its own message.
+                if (forgetNotice != null) _state.update { it.copy(statusBanner = forgetNotice) }
             }
 
             if (activeModel == null) {
                 _state.update {
-                    it.copy(errorBanner = "Your message was saved locally, but no GGUF model is loaded. Import or select a model in Library to generate replies.")
+                    it.copy(errorBanner = listOfNotNull(forgetNotice, "Your message was saved locally, but no GGUF model is loaded. Import or select a model in Library to generate replies.").joinToString(" "))
                 }
                 refreshAll()
                 return@launch
@@ -755,7 +786,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun regenerateLast() {
         val branch = _state.value.messages
         val lastUser = branch.lastOrNull { it.role == MessageRole.USER } ?: return
-        sendMessage(lastUser.content, parentOverrideId = lastUser.parentMessageId)
+        // The message was read for memories when it was first sent. Reading it again would bring back a deleted one.
+        dispatchMessage(lastUser.content, parentOverrideId = lastUser.parentMessageId, captureMemory = false)
+    }
+
+    private fun describeForget(outcome: ForgetRequestOutcome): String = when {
+        outcome.failed -> "Your Forget request could not be stored. Nothing was deleted."
+        outcome.matchCount == 0 -> "No saved memory matches \"${outcome.text.take(60)}\". Nothing was deleted."
+        else -> "${outcome.matchCount} saved memory record(s) may match. Open Memory to choose what to forget."
     }
 
     fun stopGeneration() {
@@ -774,6 +812,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
             }
+        }
+    }
+
+    fun confirmForget(requestId: String, memoryIds: Set<String>) {
+        val c = containerRef ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            when (val res = c.memoryEngine.confirmForget(requestId, memoryIds)) {
+                is ElvynResult.Ok -> _state.update {
+                    it.copy(statusBanner = "Deleted ${res.value.size} memory record(s). Your chats keep their text.")
+                }
+                is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
+            }
+            refreshAll()
+        }
+    }
+
+    fun keepForgetRequestAsMemory(requestId: String) {
+        val c = containerRef ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            when (val res = c.memoryEngine.keepForgetRequestAsMemory(requestId)) {
+                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Kept as a memory (rev ${res.value.revision}).") }
+                is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
+            }
+            refreshAll()
         }
     }
 

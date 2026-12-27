@@ -146,6 +146,32 @@ class SqlCipherInstrumentedTest {
     }
 
     @Test
+    fun deletingSeveralMemoriesIsAllOrNothingAndClearsEveryCopy() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        helper = ElvynDatabaseHelper(ctx, ByteArray(32) { 11 }, testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        for (id in listOf("a", "b", "keep")) {
+            val mem = MemoryRecord(
+                id = id, layer = MemoryLayer.SEMANTIC, scope = MemoryScope.GLOBAL, projectId = null,
+                entityKey = "remember.$id", content = "Zanzibar $id", status = MemoryStatus.COMMITTED,
+                importance = 0.8f, confidence = 0.9f, observedAtMs = 1L, validFromMs = 1L, updatedAtMs = 1L,
+            )
+            assertTrue(repo.upsertMemoryWithProvenance(mem, listOf(MemorySource("s_$id", id, "USER_DIRECT", "m", "Zanzibar", 1L)), "INIT").isOk)
+        }
+
+        assertTrue("A missing id must fail the whole delete", repo.deleteMemoriesHard(listOf("a", "missing")).isErr)
+        assertEquals(3, repo.listMemories().size)
+
+        assertEquals(2, repo.deleteMemoriesHard(listOf("a", "b")).getOrNull()!!.size)
+        assertEquals(listOf("keep"), repo.searchMemoriesScoped("Zanzibar", projectId = null).map { it.memory.id })
+        for (table in listOf("memories", "memories_fts", "memory_sources", "memory_revisions")) {
+            val left = helper!!.writableDatabase.rawQuery("SELECT COUNT(*) FROM $table", emptyArray()).use { it.moveToFirst(); it.getInt(0) }
+            assertEquals(table, 1, left)
+        }
+    }
+
+    @Test
     fun migratesRealV1EncryptedDbWithDeletedRowsPreservingFtsAndIntegrity() {
         ctx = ApplicationProvider.getApplicationContext()
         ElvynDatabaseHelper.ensureLoaded()

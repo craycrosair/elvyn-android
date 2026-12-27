@@ -228,6 +228,8 @@ class MainActivity : ComponentActivity() {
                                         state = state,
                                         onApprove = viewModel::approveMemory,
                                         onReject = viewModel::rejectMemory,
+                                        onConfirmForget = viewModel::confirmForget,
+                                        onKeepForget = viewModel::keepForgetRequestAsMemory,
                                         onEdit = viewModel::editMemory,
                                         onAddManual = viewModel::addManualMemory,
                                         onDelete = viewModel::deleteMemory,

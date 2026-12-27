@@ -93,6 +93,19 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Full gate | CI run 52111037638 on `01541db` | 0 | 46/46 unit tests, native host test, three APKs and lint. |
 | Device | `adb` not available | - | No device tests run. |
 
+## 2026-12-27 — AUD-002 Forget Requests
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Design | Traced the request from chat to storage, search and prompts; owner approved ADR-018 | - | One "Remember …" can be stored twice; polite Forget requests were saved without review. |
+| Reproduction | `ForgetDefectTest` on unmodified source | 1 | 4 of 5 failed. The fifth guards "Don't forget …" and passed. |
+| Fix | `ForgetMatcher.kt`, `MemoryEngine.kt`, `Tier0DeterministicExtractor.kt`, `ElvynDatabaseRepository.kt`, `MainViewModel.kt`, `ProjectsAndMemoryScreens.kt`, `SkillsAndContext.kt` | - | See ADR-018. |
+| Host tests | JVM build of `:core:common`, `:core:memory` and `:core:agent` sources with their tests | 0 | 28/28, including 17 new. The Android modules cannot be built in that environment, so they are left to CI. |
+| Schema check | Repository schema in host SQLite 3.45.1 | 0 | Deleting a memory removed its sources, revisions, relations, decision and search row. |
+| Merge of `main` | Work modes and faster reply start brought in; both behaviours kept | - | Loading a mode's model hid the Forget result, so it is shown again after the load. |
+| Prompt paths | `ForgetPromptTest`; `./scripts/native_host_tests.sh` with a memory removed from the beginning | 0 | A deleted memory leaves the pinned block, the newest message and the prompt cache, on a plain and a Qwen3.5-type model. Host tests 33/33. |
+| Device | - | - | None attached. The card, the SQLCipher delete test and regenerate have not been run. |
+
 ## 2026-12-27 — Work Modes
 
 | Step | Command / Action | Exit | Summary |

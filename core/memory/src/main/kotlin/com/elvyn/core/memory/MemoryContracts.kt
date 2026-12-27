@@ -30,6 +30,9 @@ interface MemoryStore {
     fun listPinnedIdentity(): List<MemoryRecord>
     fun listAll(includeDeleted: Boolean = false): List<MemoryRecord>
     fun deleteHard(memoryId: String): ElvynResult<PersistenceReceipt>
+
+    /** Deletes every record or none of them. An unknown id is an error. */
+    fun deleteAllHard(memoryIds: List<String>): ElvynResult<List<PersistenceReceipt>>
     fun listQueuedTasks(limit: Int = 20): List<MemoryExtractionTask>
     fun markTaskDone(taskId: String)
     fun markTaskFailed(taskId: String, error: String)

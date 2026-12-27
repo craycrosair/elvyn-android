@@ -6,7 +6,7 @@ In order. Each item says what must be true to call it done. Finding details are 
 
 Everything below depends on this. Use a test install with no real data.
 
-1. **SQLCipher migration tests.** `./gradlew :core:database:connectedDebugAndroidTest`. Done when all 3 tests pass.
+1. **SQLCipher migration tests.** `./gradlew :core:database:connectedDebugAndroidTest`. Done when all 4 tests pass.
 2. **Streaming check for AUD-001.** Load a small model and ask for a reply of 500 or more tokens. Done when text appears live, the reply finishes, and Stop works mid-reply.
 3. **Key storage check for AUD-005.** Fresh install, add a chat, force-stop, reopen, reboot, reopen. Done when the data is still there.
 4. **Work modes (T-033, T-034).** Download the three models, send a message in each mode, and check that the right model loads and answers, that a missing model offers its download, and that old chats still open and reply.
@@ -14,7 +14,7 @@ Everything below depends on this. Use a test install with no real data.
 
 ## 2. Fix the high-severity findings (no device needed)
 
-1. **AUD-002 Forget.** First agree with the owner how a request picks memories to delete; showing the matches and asking for confirmation is the suggested design.
+1. **AUD-002 Forget.** Fixed on host (ADR-018). Still to do on a device: check the Forget card on the Memory screen, confirm and cancel a request, and upgrade an install that has a wrongly saved entry.
 2. **AUD-003 Control-token injection.** Fixed on host. Still to do on a device: load a real model, import a document containing `<|im_end|>`, and check that a question about it is answered normally.
 
 ## 3. Fix medium findings that lose data or mislead

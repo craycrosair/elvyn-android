@@ -2,6 +2,7 @@ package com.elvyn.core.memory
 
 import com.elvyn.core.common.Clock
 import com.elvyn.core.common.DecisionRecord
+import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.IdGenerator
 import com.elvyn.core.common.MemoryLayer
@@ -33,7 +34,11 @@ data class ProcessOutcome(
     val skippedDuplicates: Int,
     val pendingReviewCount: Int,
     val conflictsDetected: Int,
+    val forgetRequests: List<ForgetRequestOutcome> = emptyList(),
 )
+
+/** [matchCount] is 0 when nothing saved matches; no request is stored then. [failed] means the request could not be stored. */
+data class ForgetRequestOutcome(val text: String, val matchCount: Int, val failed: Boolean = false)
 
 /**
  * Eight-layer model-independent persistent memory engine.
@@ -59,10 +64,9 @@ class MemoryEngine(
         activeProjectId: String?,
         autoCaptureEnabled: Boolean = true,
     ): ProcessOutcome {
-        if (!autoCaptureEnabled) {
-            return ProcessOutcome(emptyList(), 0, 0, 0)
-        }
+        // Asking to forget is an instruction, not capture, so it works while automatic capture is off.
         val candidates = Tier0DeterministicExtractor.extract(text, sourceType, sourceId, activeProjectId)
+            .filter { autoCaptureEnabled || it.explicitForget }
         return ingestCandidates(candidates)
     }
 
@@ -107,24 +111,29 @@ class MemoryEngine(
         var dupes = 0
         var pending = 0
         var conflicts = 0
+        val forgets = mutableListOf<ForgetRequestOutcome>()
         val now = clock.nowMs()
 
         for (cand in candidates) {
             if (TextSafety.hasInjectionSignal(cand.content)) continue
+            if (cand.explicitForget) {
+                forgets += openForgetRequest(cand, now)
+                continue
+            }
 
             val existing = store.findActiveByEntityKey(cand.entityKey, cand.scope, cand.projectId)
             val exactDup = existing.firstOrNull { tokenJaccard(it.content, cand.content) >= 0.85 }
-            if (exactDup != null && !cand.explicitForget) {
+            if (exactDup != null) {
                 dupes++
                 continue
             }
 
-            val hasConflict = existing.isNotEmpty() && exactDup == null
+            val hasConflict = existing.isNotEmpty()
             if (hasConflict) conflicts++
 
-            // Sensitive identity changes, conflicts, explicit forget requests, and high-impact decisions
+            // Sensitive identity changes, conflicts, and high-impact decisions
             // always enter PENDING_REVIEW for explicit owner approval.
-            val status = if (cand.sensitiveOrHighImpact || hasConflict || cand.explicitForget) {
+            val status = if (cand.sensitiveOrHighImpact || hasConflict) {
                 MemoryStatus.PENDING_REVIEW
             } else {
                 MemoryStatus.COMMITTED
@@ -194,12 +203,126 @@ class MemoryEngine(
                 receipts += saved.value
             }
         }
-        return ProcessOutcome(receipts, dupes, pending, conflicts)
+        return ProcessOutcome(receipts, dupes, pending, conflicts, forgets)
     }
+
+    /** Stores a request for the owner to confirm. Nothing is deleted here. */
+    private fun openForgetRequest(cand: MemoryCandidate, now: Long): ForgetRequestOutcome {
+        val request = MemoryRecord(
+            id = idGenerator.newId("mem"),
+            layer = cand.layer,
+            scope = cand.scope,
+            projectId = cand.projectId,
+            entityKey = cand.entityKey,
+            content = cand.content.trim(),
+            status = MemoryStatus.PENDING_REVIEW,
+            importance = cand.importance.coerceIn(0f, 1f),
+            confidence = cand.confidence.coerceIn(0f, 1f),
+            observedAtMs = now,
+            validFromMs = now,
+            updatedAtMs = now,
+        )
+        val matches = ForgetMatcher.find(request, store.listAll()).size
+        if (matches == 0) return ForgetRequestOutcome(request.content, 0)
+
+        val alreadyOpen = store.findActiveByEntityKey(request.entityKey, request.scope, request.projectId)
+            .any { it.status == MemoryStatus.PENDING_REVIEW && sameWording(it, request) }
+        if (!alreadyOpen) {
+            val source = MemorySource(
+                id = idGenerator.newId("src"),
+                memoryId = request.id,
+                sourceType = cand.sourceType,
+                sourceId = cand.sourceId,
+                excerpt = cand.excerpt.take(400),
+                createdAtMs = now,
+            )
+            if (store.saveMemory(request, listOf(source), "FORGET_REQUESTED").isErr) {
+                return ForgetRequestOutcome(request.content, matches, failed = true)
+            }
+        }
+        return ForgetRequestOutcome(request.content, matches)
+    }
+
+    /**
+     * Deletes the memories the owner ticked, and the request itself because it repeats the fact.
+     * All or nothing. Every id must still match the request, so a stale screen cannot delete something else.
+     */
+    fun confirmForget(requestId: String, memoryIds: Set<String>): ElvynResult<List<PersistenceReceipt>> {
+        val request = when (val found = pendingForgetRequest(requestId)) {
+            is ElvynResult.Err -> return found
+            is ElvynResult.Ok -> found.value
+        }
+        if (memoryIds.isEmpty()) return ElvynResult.Err(ElvynError.Validation("Tick at least one memory to forget."))
+        val all = store.listAll()
+        val matching = ForgetMatcher.find(request, all).map { it.memory.id }.toSet()
+        if (!matching.containsAll(memoryIds)) {
+            return ElvynResult.Err(ElvynError.Validation("These memories changed. Nothing was deleted; check the list again."))
+        }
+        // Older requests with the same wording hold another copy of the fact.
+        val requests = all
+            .filter { it.isForgetRequest && ForgetMatcher.inReach(request, it) && sameWording(it, request) }
+            .map { it.id }
+        return store.deleteAllHard((memoryIds + requests).toList())
+            .map { receipts -> receipts.filter { it.entityId in memoryIds } }
+    }
+
+    /** For an entry an earlier version saved by mistake and the owner has since come to rely on. */
+    fun keepForgetRequestAsMemory(requestId: String): ElvynResult<PersistenceReceipt> {
+        val request = when (val found = pendingForgetRequest(requestId)) {
+            is ElvynResult.Err -> return found
+            is ElvynResult.Ok -> found.value
+        }
+        return store.saveMemory(
+            memory = request.copy(
+                layer = if (request.scope == MemoryScope.PROJECT) MemoryLayer.PROJECT else MemoryLayer.SEMANTIC,
+                entityKey = Tier0DeterministicExtractor.normalizeEntityKey("remember", request.content),
+                status = MemoryStatus.COMMITTED,
+                revision = request.revision + 1,
+                updatedAtMs = clock.nowMs(),
+            ),
+            sources = emptyList(),
+            reason = "USER_KEPT",
+        )
+    }
+
+    /**
+     * Versions before AUD-002 was fixed saved approved requests as memories. This takes them out of use and
+     * puts them back in review. It deletes nothing and is safe to run again.
+     */
+    fun reopenWronglySavedForgetRequests(): Int =
+        store.listAll().filter { it.isForgetRequest && it.status == MemoryStatus.COMMITTED }.count {
+            store.saveMemory(
+                reopened(it).copy(revision = it.revision + 1, updatedAtMs = clock.nowMs()),
+                emptyList(),
+                "FORGET_REOPENED",
+            ).isOk
+        }
+
+    private fun reopened(memory: MemoryRecord) =
+        if (memory.isForgetRequest && memory.status == MemoryStatus.COMMITTED) {
+            memory.copy(status = MemoryStatus.PENDING_REVIEW, pinned = false)
+        } else {
+            memory
+        }
+
+    private fun pendingForgetRequest(id: String): ElvynResult<MemoryRecord> {
+        val request = store.getMemory(id) ?: return ElvynResult.Err(ElvynError.NotFound("Forget request", id))
+        return if (request.isForgetRequest && request.status == MemoryStatus.PENDING_REVIEW) {
+            ElvynResult.Ok(request)
+        } else {
+            ElvynResult.Err(ElvynError.Validation("This is not an open Forget request."))
+        }
+    }
+
+    private fun sameWording(a: MemoryRecord, b: MemoryRecord) =
+        ForgetMatcher.normalize(a.content) == ForgetMatcher.normalize(b.content)
 
     fun approvePending(memoryId: String, pin: Boolean = false): ElvynResult<PersistenceReceipt> {
         val current = store.getMemory(memoryId)
-            ?: return ElvynResult.Err(com.elvyn.core.common.ElvynError.NotFound("Memory", memoryId))
+            ?: return ElvynResult.Err(ElvynError.NotFound("Memory", memoryId))
+        if (current.isForgetRequest) {
+            return ElvynResult.Err(ElvynError.Validation("A Forget request cannot be saved as a memory."))
+        }
         val now = clock.nowMs()
         // Supersede conflicting committed memories sharing the same entityKey and scope.
         val peers = store.findActiveByEntityKey(current.entityKey, current.scope, current.projectId)
@@ -231,7 +354,9 @@ class MemoryEngine(
 
     fun rejectPending(memoryId: String): ElvynResult<PersistenceReceipt> {
         val current = store.getMemory(memoryId)
-            ?: return ElvynResult.Err(com.elvyn.core.common.ElvynError.NotFound("Memory", memoryId))
+            ?: return ElvynResult.Err(ElvynError.NotFound("Memory", memoryId))
+        // A cancelled request goes away entirely; keeping it would keep another copy of the fact.
+        if (current.isForgetRequest) return store.deleteHard(memoryId)
         val now = clock.nowMs()
         return store.saveMemory(
             memory = current.copy(status = MemoryStatus.REJECTED, revision = current.revision + 1, updatedAtMs = now),
@@ -242,7 +367,7 @@ class MemoryEngine(
 
     fun editMemory(memoryId: String, newContent: String, pinned: Boolean): ElvynResult<PersistenceReceipt> {
         val current = store.getMemory(memoryId)
-            ?: return ElvynResult.Err(com.elvyn.core.common.ElvynError.NotFound("Memory", memoryId))
+            ?: return ElvynResult.Err(ElvynError.NotFound("Memory", memoryId))
         val now = clock.nowMs()
         return store.saveMemory(
             memory = current.copy(
@@ -334,7 +459,7 @@ class MemoryEngine(
         for (mem in bundle.memories) {
             if (TextSafety.hasInjectionSignal(mem.content)) continue
             if (mem.scope == MemoryScope.PROJECT && mem.projectId.isNullOrBlank()) continue
-            val saved = store.saveMemory(mem, mem.sources, "USER_IMPORT")
+            val saved = store.saveMemory(reopened(mem), mem.sources, "USER_IMPORT")
             if (saved is ElvynResult.Ok) imported++
         }
         imported

@@ -14,9 +14,9 @@ Last updated 2026-12-27, when the repository was created. For the commit, use `g
 
 **5. Build and test results (2026-12-27).** 46 of 46 unit tests and the native prompt test pass in CI. Debug, unsigned release and instrumented-test APKs build. Lint reports 0 errors and 25 warnings. Hashes are in [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 
-**6. Defects.** The audit logged 35 findings: 1 critical, 3 high, 15 medium, 12 low, 4 informational. Fixed: AUD-001, 003, 004, 005, 006, 030, 034. One high finding is open: AUD-002 (Forget saves instead of deleting).
+**6. Defects.** The audit logged 35 findings: 1 critical, 3 high, 15 medium, 12 low, 4 informational. Fixed: AUD-001, 002, 003, 004, 005, 006, 030, 034. No high finding is open, but none of the fixes has run on a device.
 
-**7. Blocked tests.** All device tests, including the 3 SQLCipher tests, factory reset, packet capture and benchmarks.
+**7. Blocked tests.** All device tests, including the 4 SQLCipher tests, factory reset, packet capture and benchmarks.
 
 **8. Device status.** No device or emulator was attached. An x86_64 emulator session on 2026-12-26 passed the 2 instrumented tests that existed then; the code has changed since. Its short replies would not have shown AUD-001.
 
@@ -51,4 +51,4 @@ export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/Android/Sdk
 
 ## Opening task for the next session
 
-> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 46 tests pass. If a device or emulator is attached, do NEXT_WORK section 1. If not, propose a design for AUD-002 (Forget) and get the owner's approval before coding. Work on a branch and report what you verified and what you did not.
+> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 74 tests pass. If a device or emulator is attached, do NEXT_WORK section 1. If not, start on the medium findings in the order of NEXT_WORK section 3. Work on a branch and report what you verified and what you did not.

@@ -174,6 +174,12 @@ void test_model(const std::string &arch, bool hybrid) {
     right = same(chat.read(changed, prompt.size() - 26), fresh(changed));
     check(right && changed.size() - chat.reused <= 50, arch + ": changed question", "read " + std::to_string(changed.size() - chat.reused));
 
+    // A pinned memory was forgotten, so tokens are missing from the beginning. What the model read of them must not count.
+    Tokens forgotten(changed.begin(), changed.begin() + 20);
+    forgotten.insert(forgotten.end(), changed.begin() + 32, changed.end());
+    right = same(chat.read(forgotten, forgotten.size() - 50), fresh(forgotten));
+    check(right && chat.reused <= 20 + 1, arch + ": forgotten memory leaves the cache", "kept " + std::to_string(chat.reused));
+
     // Another chat shares nothing, and nothing of the old one may leak into it.
     const Tokens other = random_tokens(90, 9);
     right = same(chat.read(other, 50), fresh(other));

@@ -35,6 +35,17 @@ flowchart LR
 - Retrieval combines FTS rank, importance and pinning. There are no embeddings (LIM-004).
 - Each write stores its source and a revision and returns a receipt.
 
-**Known defect AUD-002:** approving a "Forget …" item stores it instead of deleting the target. Until it is fixed, delete memories from the Memory screen.
+### Forget requests (AUD-002, ADR-018)
+
+1. A chat message that asks to forget something, politely or mid-sentence, never saves a memory. "Don't forget …" still does. It works while automatic capture is off.
+2. `ForgetMatcher` compares it with every memory that is Global or in the same project. If nothing matches, nothing is stored and the app says nothing was deleted.
+3. Otherwise a `PENDING_REVIEW` record with a `forget.` key waits on the Memory screen with its matches. Only identical wording starts ticked.
+4. `confirmForget` checks the ticked ids against the matches again, then deletes them and the request in one transaction. Sources, revisions, relations, decisions and search rows cascade.
+
+Entries that earlier versions saved by mistake go back to `PENDING_REVIEW` at start-up and on import. Nothing is deleted by that step.
+
+Memories reach the prompt in two places, the pinned block and the newest message (ADR-020). Both are read from the database for every message, so a deleted memory leaves both. The prompt cache reuses only a beginning that is still identical, so what the model read of a deleted memory no longer counts; the text can stay in RAM until the next message or until the model is unloaded.
+
+**What still holds the text:** chats, agent receipts, and exported backups. In the same chat the model can still read it. Importing an older backup restores the memory. The revision history of a memory that was edited to say something else is not searched.
 
 Other open issues: AUD-014, AUD-018, AUD-022, AUD-024.
