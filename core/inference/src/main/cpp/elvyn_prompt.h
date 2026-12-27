@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,8 @@ common_chat_prompt render_prompt(
 
 // Control tokens are recognised only in the template's own text. Text marked as input stays text, so a document
 // containing "<|im_end|>" cannot end a turn (AUD-003). Never join the parts before tokenising.
-std::vector<llama_token> tokenize_prompt(const llama_vocab *vocab, const common_chat_prompt &prompt);
+// `question_start`, when given, receives the number of tokens before the newest message's text.
+std::vector<llama_token> tokenize_prompt(
+        const llama_vocab *vocab, const common_chat_prompt &prompt, size_t *question_start = nullptr);
 
 } // namespace elvyn

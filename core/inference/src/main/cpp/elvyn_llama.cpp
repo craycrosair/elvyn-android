@@ -24,6 +24,7 @@
 #include "chat.h"
 #include "common.h"
 #include "elvyn_prompt.h"
+#include "elvyn_prompt_cache.h"
 #include "gguf.h"
 #include "llama.h"
 #include "sampling.h"
@@ -118,9 +119,8 @@ struct ElvynNativeState {
     std::string active_kv_type = "F16";
     std::string loaded_path;
 
-    // Exact token sequence currently reflected inside llama_memory sequence 0.
-    // Always cleared on model unload, decode error, or failed partial sequence removal.
-    std::vector<llama_token> cached_tokens;
+    // What llama_memory sequence 0 has read. Cleared on model unload, decode error, cancel or failed reuse.
+    elvyn::PromptCache prompt_cache;
 
     // Reusable UTF-16 conversion scratch buffer (protected by mutex) to avoid per-token alloc churn.
     std::vector<jchar> utf16_scratch;
@@ -156,17 +156,11 @@ struct ElvynNativeState {
     }
 
     void clear_kv_cache_locked() {
-        cached_tokens.clear();
-        if (ctx != nullptr) {
-            llama_memory_t mem = llama_get_memory(ctx);
-            if (mem != nullptr) {
-                llama_memory_clear(mem, false);
-            }
-        }
+        prompt_cache.clear(ctx);
     }
 
     void release_context_locked() {
-        cached_tokens.clear();
+        prompt_cache.clear(nullptr);
         if (ctx != nullptr) {
             llama_free(ctx);
             ctx = nullptr;
@@ -481,7 +475,8 @@ jint generate_internal(
         }
 
         const llama_vocab *vocab = llama_model_get_vocab(s.model);
-        const std::vector<llama_token> prompt_tokens = elvyn::tokenize_prompt(vocab, prompt);
+        size_t question_start = 0;
+        const std::vector<llama_token> prompt_tokens = elvyn::tokenize_prompt(vocab, prompt, &question_start);
         if (prompt_tokens.empty()) {
             s.set_last_error("Tokenized prompt is empty");
             return STATUS_INVALID_ARG;
@@ -492,52 +487,30 @@ jint generate_internal(
             return STATUS_CONTEXT_OVERFLOW;
         }
 
-        // Exact prefix KV-cache reuse with safe fallback to full clear for recurrent/hybrid architectures.
-        llama_memory_t mem = llama_get_memory(s.ctx);
+        // Read only what the previous prompt did not already cover.
         size_t prefill_start = 0;
-        if (enable_prefix_cache == JNI_TRUE && mem != nullptr && !s.cached_tokens.empty()) {
-            const size_t max_common = std::min(s.cached_tokens.size(), prompt_tokens.size() - 1);
-            size_t common = 0;
-            while (common < max_common && s.cached_tokens[common] == prompt_tokens[common]) {
-                ++common;
-            }
-            if (common > 0) {
-                const llama_pos pos_min = llama_memory_seq_pos_min(mem, 0);
-                const llama_pos pos_max = llama_memory_seq_pos_max(mem, 0);
-                if (pos_min == 0 && pos_max >= static_cast<llama_pos>(common - 1)) {
-                    if (llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(common), -1)) {
-                        prefill_start = common;
-                    } else {
-                        LOGI("KV partial removal unsupported by model memory; clearing cache");
-                        llama_memory_clear(mem, false);
-                        s.cached_tokens.clear();
-                    }
-                } else {
-                    llama_memory_clear(mem, false);
-                    s.cached_tokens.clear();
-                }
-            } else {
-                llama_memory_clear(mem, false);
-                s.cached_tokens.clear();
-            }
+        std::vector<size_t> save_points;
+        if (enable_prefix_cache == JNI_TRUE) {
+            prefill_start = s.prompt_cache.reuse(s.ctx, prompt_tokens);
+            save_points = elvyn::PromptCache::save_points(s.ctx, prompt_tokens.size(), question_start);
         } else {
-            if (mem != nullptr) {
-                llama_memory_clear(mem, false);
-            }
-            s.cached_tokens.clear();
+            s.prompt_cache.clear(s.ctx);
         }
         s.last_prefix_reused_tokens = static_cast<int32_t>(prefill_start);
 
         const auto t_prefill_start = std::chrono::steady_clock::now();
         const size_t batch_step = static_cast<size_t>(std::max(64, s.active_batch));
         common_batch batch(s.ctx);
-        for (size_t i = prefill_start; i < prompt_tokens.size(); i += batch_step) {
+        auto next_save = save_points.begin();
+        for (size_t i = prefill_start, chunk = 0; i < prompt_tokens.size(); i += chunk) {
             if (s.abort_requested.load(std::memory_order_relaxed)) {
                 s.clear_kv_cache_locked();
                 return STATUS_CANCELLED;
             }
             batch.clear();
-            const size_t chunk = std::min<size_t>(batch_step, prompt_tokens.size() - i);
+            while (next_save != save_points.end() && *next_save <= i) ++next_save;
+            const size_t stop = next_save != save_points.end() ? *next_save : prompt_tokens.size();
+            chunk = std::min(batch_step, stop - i);
             for (size_t j = 0; j < chunk; ++j) {
                 const bool want_logit = (i + j == prompt_tokens.size() - 1);
                 batch.add(prompt_tokens[i + j], static_cast<llama_pos>(i + j), 0, want_logit);
@@ -550,6 +523,7 @@ jint generate_internal(
                 }
                 return s.abort_requested.load() ? STATUS_CANCELLED : STATUS_DECODE_FAILED;
             }
+            if (next_save != save_points.end() && i + chunk == *next_save) s.prompt_cache.save(s.ctx, *next_save);
         }
         const auto t_prefill_end = std::chrono::steady_clock::now();
         s.last_prompt_tokens = static_cast<int32_t>(prompt_tokens.size());
@@ -569,7 +543,7 @@ jint generate_internal(
         SamplerGuard sampler;
         sampler.ptr = common_sampler_init(s.model, sparams);
         if (!sampler.ptr) {
-            s.cached_tokens = std::move(decoded_history);
+            s.prompt_cache.set_tokens(std::move(decoded_history));
             s.set_last_error("Failed to initialize sampler");
             return STATUS_CONTEXT_FAILED;
         }
@@ -578,7 +552,7 @@ jint generate_internal(
         const int32_t requested_budget = std::max(1, max_new_tokens);
         const int32_t available_budget = s.n_ctx - cur_pos - kOverflowHeadroom;
         if (available_budget <= 0) {
-            s.cached_tokens = std::move(decoded_history);
+            s.prompt_cache.set_tokens(std::move(decoded_history));
             s.set_last_error("No context remains for generation");
             return STATUS_CONTEXT_OVERFLOW;
         }
@@ -679,14 +653,14 @@ jint generate_internal(
         }
 
         if (exit_code == STATUS_OK && !output_corrupt && enable_prefix_cache == JNI_TRUE) {
-            s.cached_tokens = std::move(decoded_history);
+            s.prompt_cache.set_tokens(std::move(decoded_history));
         } else if (exit_code != STATUS_OK || output_corrupt) {
             // Keep KV cache strictly coherent: reset after cancel/error/timeout/corrupt output.
             s.clear_kv_cache_locked();
         }
 
-        LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s",
-             ELVYN_ANDROID_ABI, exit_code, s.last_prompt_tokens, s.last_prefix_reused_tokens,
+        LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d snapshots=%zuB prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s",
+             ELVYN_ANDROID_ABI, exit_code, s.last_prompt_tokens, s.last_prefix_reused_tokens, s.prompt_cache.snapshot_bytes(),
              static_cast<long long>(s.last_prompt_eval_ms), s.last_decode_tokens,
              static_cast<long long>(s.last_decode_ms), s.active_kv_type.c_str());
         if (exit_code != STATUS_OK) return exit_code;
@@ -948,7 +922,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         s.active_flash_attn = (cparams.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_ENABLED || (cparams.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_AUTO && using_q8_kv));
         s.active_kv_type = using_q8_kv ? "Q8_0" : "F16";
         s.loaded_path = path_str;
-        s.cached_tokens.clear();
+        s.prompt_cache.clear(nullptr);
 
         const auto t1 = std::chrono::steady_clock::now();
         s.last_load_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();

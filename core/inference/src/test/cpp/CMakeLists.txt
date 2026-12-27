@@ -22,7 +22,14 @@ target_compile_options(elvyn_prompt_test PRIVATE -Wall -Wextra -Wno-unused-param
 enable_testing()
 add_test(NAME elvyn_prompt_test COMMAND elvyn_prompt_test "${LLAMA_SRC}/models")
 
+add_executable(elvyn_prompt_cache_test elvyn_prompt_cache_test.cpp "${ELVYN_CPP}/elvyn_prompt_cache.cpp")
+target_include_directories(elvyn_prompt_cache_test PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
+target_link_libraries(elvyn_prompt_cache_test PRIVATE llama llama-common)
+target_compile_options(elvyn_prompt_cache_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME elvyn_prompt_cache_test COMMAND elvyn_prompt_cache_test)
+
 # Needs a downloaded model, so it is not part of ctest. Run it with scripts/check_mode_models.sh.
-add_executable(elvyn_model_check EXCLUDE_FROM_ALL elvyn_model_check.cpp "${ELVYN_CPP}/elvyn_prompt.cpp")
+add_executable(elvyn_model_check EXCLUDE_FROM_ALL elvyn_model_check.cpp "${ELVYN_CPP}/elvyn_prompt.cpp"
+        "${ELVYN_CPP}/elvyn_prompt_cache.cpp")
 target_include_directories(elvyn_model_check PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
 target_link_libraries(elvyn_model_check PRIVATE llama llama-common)

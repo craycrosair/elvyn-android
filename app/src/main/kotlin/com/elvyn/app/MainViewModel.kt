@@ -693,7 +693,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Assemble bounded, project-isolated multi-turn context with untrusted-data fencing.
-            val (memHits, memBlock) = c.memoryEngine.retrieveForContext(
+            val (memHits, _) = c.memoryEngine.retrieveForContext(
                 query = text,
                 projectId = projId,
                 tokenBudget = 550,
@@ -701,9 +701,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val docCitations = repo.searchDocumentChunksScoped(text, projId, limit = 4)
             val activeSkills = BuiltInSkills.selectRelevant(text)
             val convSettings = repo.getConversation(convId)?.generationSettings ?: _state.value.defaultSettings
+            val (pinnedHits, relevantHits) = memHits.partition { it.matchedBy == "PINNED_IDENTITY" }
+            // The whole chat goes in; ContextAssembler decides how much of it fits.
             val recentPairs = branch
                 .filter { it.status == MessageStatus.COMPLETE || it.status == MessageStatus.INCOMPLETE }
-                .takeLast(12)
                 .map { it.role.name.lowercase() to it.content }
 
             val assembled = ContextAssembler.assemble(
@@ -711,7 +712,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 projectName = proj?.name,
                 projectInstructions = proj?.instructions,
                 memoryHits = memHits,
-                memoryBlockFenced = memBlock,
+                memoryBlockFenced = relevantHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
                 docCitations = docCitations,
                 activeSkills = activeSkills,
                 rollingSummary = repo.getConversation(convId)?.rollingSummary,
@@ -721,6 +722,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 systemOverride = convSettings.systemPromptOverride,
                 mood = PersonaMood.FOCUSED,
                 modeInstructions = convSettings.workMode?.let(WorkModes::instructions),
+                pinnedMemoryBlock = pinnedHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
             )
 
             val turns = assembled.turns.map { PromptTurn(it.first, it.second) }

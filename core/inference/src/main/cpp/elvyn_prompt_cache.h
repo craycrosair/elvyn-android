@@ -1,0 +1,47 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "llama.h"
+
+namespace elvyn {
+
+// Knows which tokens sequence 0 of a context has read, so a new prompt only has to read what changed.
+// Free of JNI and Android calls: tested on the host in core/inference/src/test/cpp.
+//
+// Most models can drop the end of what they have read. Models with recurrent layers, such as Qwen3.5, cannot, and
+// used to read the whole chat again for every message. For those, snapshots of the recurrent state are taken while
+// a prompt is read, and the newest one inside the shared beginning is put back.
+class PromptCache {
+public:
+    // Brings the context back to the longest usable beginning of `prompt` and returns its length, which is always
+    // smaller than the prompt because the last token has to be read again to get an answer.
+    size_t reuse(llama_context *ctx, const std::vector<llama_token> &prompt);
+
+    // Positions at which the caller must stop reading `prompt` and call save(). Empty when the model needs none.
+    // `question_start` is where the newest message begins: the next prompt can differ from there on.
+    static std::vector<size_t> save_points(const llama_context *ctx, size_t prompt_size, size_t question_start);
+
+    // Call when exactly the first `n_tokens` tokens of the prompt have been read.
+    void save(llama_context *ctx, size_t n_tokens);
+
+    // Call with everything the context has read once a reply has finished.
+    void set_tokens(std::vector<llama_token> tokens) { tokens_ = std::move(tokens); }
+
+    // Forgets everything, in the context too when one is given.
+    void clear(llama_context *ctx);
+
+    size_t snapshot_bytes() const;
+
+private:
+    struct Snapshot {
+        size_t n_tokens;
+        std::vector<uint8_t> state;
+    };
+    std::vector<llama_token> tokens_;
+    std::vector<Snapshot> snapshots_; // oldest first, never more than kMaxSnapshots
+};
+
+} // namespace elvyn

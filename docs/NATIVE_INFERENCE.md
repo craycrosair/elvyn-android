@@ -1,6 +1,6 @@
 # Native Inference
 
-Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
+Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
 
 ## Runtime
 
@@ -44,7 +44,13 @@ Prompts use the model's own chat template through Jinja, then llama.cpp's built-
 
 **Control tokens come only from the template.** `render_prompt` returns the prompt in parts, each marked as template text or message text. `tokenize_prompt` recognises control tokens in template text only, so `<|im_end|>` in a document stays ordinary text (AUD-003). Never join the parts before tokenising. This covers tokens the model file marks as control; llama.cpp always recognises tokens marked as user-defined.
 
-The longest token prefix shared with the previous prompt is kept in the KV cache. `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
+**Only new text is read.** `PromptCache` keeps the longest beginning the new prompt shares with the last one. Most models can drop the rest. Models with recurrent layers (Qwen3.5) cannot, so two snapshots of their recurrent state are taken while a prompt is read: where the newest message starts, and just before the reply. The newest one inside the shared beginning is put back. If that fails, the whole prompt is read, as before (BUG-042).
+
+This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `HistoryWindow` moves the start of the history four messages at a time. Do not put anything that changes per message into the system prompt.
+
+The cache is still cleared after a stop, timeout or error, so the message after one of those reads the whole prompt.
+
+`PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
 
 ## Open issues
 
@@ -52,7 +58,9 @@ AUD-007 (invalid UTF-8), AUD-008 (lost cancel), AUD-009 (overflow shown as an em
 
 ## Host test
 
-`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp` for the computer and checks it with real vocabularies and templates from the llama.cpp checkout. It needs no Android SDK or model weights, and CI runs it.
+`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp` and `elvyn_prompt_cache.cpp` for the computer. The first is checked with real vocabularies and templates from the llama.cpp checkout, the second with tiny random models of a plain and a Qwen3.5 type. It needs no Android SDK or model weights, and CI runs it.
+
+`scripts/check_mode_models.sh` does the same with the real mode models, including a second question. It downloads about 7.6 GB.
 
 ## Upgrading llama.cpp
 

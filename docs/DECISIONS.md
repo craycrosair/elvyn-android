@@ -76,3 +76,10 @@
 - **A mode never answers with another model.** If its model is missing, the app offers the download and keeps the draft.
 - **Limits:** a mode raises the reply time limit from two to ten minutes, because an estimated 4 tokens a second would otherwise cut long replies. Coding and Pentest lower the temperature. Everything else follows the user's defaults.
 - **Rejected:** MiniCPM5-2B (needs long thinking and loops when quantised), Qwen2.5-Coder-3B (research-only licence), Qwen2.5-Coder-7B (too large for comfort on the target phone). Evidence is in RESEARCH_LOG R-20261227-01.
+
+### ADR-020 — Read Only What Is New In A Chat
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending). Extends ADR-011.
+- **Decision:** Keep snapshots of the recurrent state for models that cannot drop part of what they have read, and keep the beginning of the prompt the same from one message to the next. Text chosen for one message moves out of the system prompt into that message. It stays fenced, and the untrusted-data rule stays in the system prompt.
+- **Why:** Qwen3.5 read the whole chat again for every message, so the wait before the first word grew with the chat. Retrieved memories in the system prompt caused the same on every model whenever they changed.
+- **Cost:** up to two snapshots in RAM. The size for each real model is printed by `scripts/check_mode_models.sh`.
+- **Rejected:** another Everyday model (the owner chose this one), and saving snapshots to storage (writes private data to disk for little gain).
