@@ -121,3 +121,16 @@
 - **Cost:** The same work happens earlier. It is wasted once per chat, after the last reply.
 - **Rejected:** Keeping the thinking block in the history (another prompt than the model was trained on), and shifting stored positions (not possible for the recurrent layers of Qwen3.5).
 
+### ADR-027 — Measure Which Cores Are Fastest, And Give Way To Heat
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; phone pending). Extends ADR-003.
+- **Decision:** `SpeedTuner` tries each choice of cores for a few tokens of a real reply, keeps the fastest and tries another now and then. More threads must be 5 percent faster to be used. `CoreRunner` keeps one thread pool per choice alive and hands it to llama.cpp. Reading and writing are tuned apart. At Android's thermal status "severe" only two threads work, at "critical" the reply ends and keeps its text, and from "moderate" on nothing is read ahead. The engine's fast copy of the weights cannot leave memory, so a phone with little free memory loads without it, which is slower and safe. A model that would fill more than 65 percent of the phone's memory is refused before the loaded one is given up.
+- **Why:** The best number of threads depends on the phone, the model and its temperature, and nobody can know it beforehand: the target phone has two fast and six slow cores that share one slow memory. Without a pool, ggml starts and ends its threads for every token.
+- **Consequences:** The "Threads" setting is the most threads allowed. The defaults rise to 6 (Balanced) and 8 (Performance); an 8-core phone gets at most 7. Trying costs under 4 percent of a long reply in the host test. The text of a reply does not depend on the choice. If the processor library offers no pools, the old way is used.
+- **Rejected:** A fixed table of phones (needs measurements nobody has), and a benchmark at every load (seconds of waiting and heat).
+
+### ADR-028 — Ways To Go Faster That Were Tried And Left Out
+- **Date:** 2026-12-27 | **Status:** Accepted for llama.cpp v1.2.0; look again when the pin moves.
+- **Limit:** Writing one token reads the whole model from memory. The target phone's LPDDR4X memory moves about 34 GB a second at best, so a 2.74 GB model cannot write more than about 12 tokens a second there, whatever the software does. Real numbers will be lower.
+- **Guessing ahead (speculative decoding):** slower on a 4-core ARM server with the app's maths. Everyday (Qwen3.5 4B) 15.9 tokens a second alone and 9.1 to 14.0 with its own draft layers or DFlash; Pentest 16.2 and 14.8; Coding (Granite) 20.5 and 14.9 with a 350M helper. Repeating earlier text (n-grams) changed nothing. A phone waits more for memory, so it may differ there, but nothing shows that yet.
+- **Graphics chip (Vulkan):** a public report for llama.cpp on the same Mali-G610 has it several times slower than the processor. **AI chip (NPU):** Google's list of supported MediaTek chips does not have this one.
+- **Matrix instructions (i8mm):** no gain for the catalog's models in the same test.

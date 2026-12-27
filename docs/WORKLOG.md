@@ -218,3 +218,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Size | CI build with the fast maths (ADR-024) | 0 | Phone APK 15,452,510 bytes, 53% smaller than the 32,879,998 it started from. |
 | Emulator | Android 14 self-test in CI | 0 | All passed. The second message reused 368 of 388 tokens, and its first word came after 0.9 s. Before, it reused 74 of 399. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-27 — Faster replies: cores, heat and memory
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Limit | Data sheets and a teardown of the phone | - | LPDDR4X memory: at most about 12 tokens a second for a 2.74 GB model, whatever the software does. |
+| Trials | llama.cpp v1.2.0 with the app's maths on GitHub's ARM server | 0 | Guessing ahead in nine setups: none faster (ADR-028). |
+| Change | `elvyn_speed_tuner`, `elvyn_cores`, heat and memory limits, Speed Check | 0 | ADR-027. |
+| Host tests | `elvyn_speed_tuner_test`, `elvyn_cores_test`, `elvyn_prompt_cache_test` | 0 | All pass on x86. |

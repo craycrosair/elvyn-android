@@ -83,10 +83,12 @@ if(ELVYN_SMALL_COLD_CODE)
 endif()
 
 add_library(elvyn_llama SHARED
+    elvyn_cores.cpp
     elvyn_cpu.cpp
     elvyn_llama.cpp
     elvyn_prompt.cpp
     elvyn_prompt_cache.cpp
+    elvyn_speed_tuner.cpp
 )
 
 target_compile_definitions(elvyn_llama PRIVATE

@@ -1118,7 +1118,7 @@ private fun MessageActionIcon(glyph: Glyph, desc: String, onClick: () -> Unit) {
     }
 }
 
-private fun copyText(context: Context, text: String) {
+internal fun copyText(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("ELVYN", text))
 }

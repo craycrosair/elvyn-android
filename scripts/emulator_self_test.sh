@@ -102,7 +102,9 @@ ui_checks || result=1
 
 echo "== App, after Android closed it"
 adb shell am force-stop "$PKG"
+adb shell cmd thermalservice override-status 1 > /dev/null # the app must notice
 run_phase second 900 || result=1
+adb shell cmd thermalservice reset > /dev/null
 
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null
 sleep 6

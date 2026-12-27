@@ -38,6 +38,8 @@ data class EngineLoadConfig(
     val flashAttentionMode: Int = -1, // -1 AUTO, 0 DISABLED, 1 ENABLED
     val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
     val enablePrefixCache: Boolean = true,
+    /** Copies the weights into a faster layout. The copy cannot leave memory again; see [ModelFit]. */
+    val copyWeights: Boolean = true,
 ) {
     companion object {
         fun fromSettings(settings: GenerationSettings): EngineLoadConfig {
@@ -127,6 +129,12 @@ interface InferenceEngine {
     ): ElvynResult<LoadedModelRuntimeInfo> = loadModel(modelId, filePath, config.contextLength, config.threads)
     suspend fun unloadModel()
     fun cancelGeneration()
+
+    /** How warm the phone is, as in Android's PowerManager. A running reply slows down or ends when it gets too hot. */
+    fun setHeat(status: Int) = Unit
+
+    /** Measures the loaded model on each choice of cores. Blocks, belongs on the native thread, stopped by [cancelGeneration]. */
+    fun measureSpeed(): List<CoreSpeed> = emptyList()
     fun generate(
         systemPrompt: String,
         userPrompt: String,

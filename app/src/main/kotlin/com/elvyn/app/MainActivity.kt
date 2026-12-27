@@ -287,6 +287,8 @@ class MainActivity : ComponentActivity() {
                                         onFactoryReset = viewModel::factoryResetAllData,
                                         onDismissResetReport = viewModel::dismissResetReport,
                                         onRefreshDiagnostics = viewModel::refreshDiagnostics,
+                                        onCheckSpeed = viewModel::checkSpeed,
+                                        onStopSpeedCheck = viewModel::stopGeneration,
                                         onReplayOnboarding = viewModel::openOnboarding,
                                         onOpenLicenses = { route = ElvynRoute.LICENSES },
                                     )

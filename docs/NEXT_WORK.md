@@ -12,7 +12,7 @@ In order. Each item says what must be true to call it done. Finding details are 
 The emulator self-test in CI covers first start, documents, backups, chat, Stop, regenerate, restart, factory reset and the SQLCipher tests. Only a phone can show the rest. Use a test install with no real data.
 
 1. **Upgrade:** install the new version over the old one. Done when every chat, project and memory is still there (schema version 3).
-2. **Processor:** Settings shows `KleidiAI=true`. Note tokens per second in each mode, then try 2, 4 and 6 threads: the best number for this phone is not known.
+2. **Processor:** Settings shows `KleidiAI=true`. With each mode's model loaded, run **Settings → Speed Check** twice, once cool and once after ten minutes of replies, and copy the results: they show the old way next to every choice of cores.
 3. **Work modes (T-033, T-034):** download the three models and send a message in each mode.
 4. **Forget (ADR-018)** and a document that contains `<|im_end|>` (AUD-003).
 5. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.

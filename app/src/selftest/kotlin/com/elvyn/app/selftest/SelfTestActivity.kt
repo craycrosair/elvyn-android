@@ -1,6 +1,7 @@
 package com.elvyn.app.selftest
 
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -142,6 +143,25 @@ class SelfTestActivity : ComponentActivity() {
             check(lastReply().status == MessageStatus.CANCELLED) { "${lastReply().status}: ${lastReply().content}" }
             "$ms ms"
         }
+        step("a reply ends when the phone gets too hot and keeps its text") {
+            try {
+                send("Write a long poem about the desert with at least forty lines.")
+                await(120) { vm.peekStreamingFrame().first.length > 20 }
+                container.inferenceCoordinator.setHeat(PowerManager.THERMAL_STATUS_CRITICAL)
+                await(20) { !it.isGenerating }
+            } finally {
+                container.inferenceCoordinator.setHeat(PowerManager.THERMAL_STATUS_NONE)
+            }
+            val reply = lastReply()
+            check(reply.status == MessageStatus.INCOMPLETE && reply.content.length > 20) { "${reply.status}: ${reply.content}" }
+            check("too hot" in state.errorBanner.orEmpty()) { "banner: ${state.errorBanner}" }
+        }
+        step("the speed check measures the model and the chat goes on") {
+            ui { vm.checkSpeed() }
+            val report = await(300) { !it.isCheckingSpeed && it.speedReport != null }.speedReport!!
+            check("times as fast as before" in report) { report }
+            report.replace('\n', '/')
+        }
         step("a double tap sends once") {
             val before = questions()
             ui { vm.sendMessage("Say hello."); vm.sendMessage("Say hello.") }
@@ -167,6 +187,9 @@ class SelfTestActivity : ComponentActivity() {
     }
 
     private suspend fun afterProcessDeath() {
+        step("the app hears from Android how warm the phone is") {
+            await(20) { (application as ElvynApplication).phoneHeat == PowerManager.THERMAL_STATUS_LIGHT }
+        }
         step("the chat and the documents are still there") {
             await(20) { it.messages.isNotEmpty() && it.documents.isNotEmpty() }
             check(state.messages.any { "lighthouse" in it.content })

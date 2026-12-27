@@ -11,5 +11,5 @@ cmake -S core/inference/src/test/cpp -B "$BUILD" \
     -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
     -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF \
     -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
-cmake --build "$BUILD" --target elvyn_prompt_test elvyn_prompt_cache_test elvyn_reply_test elvyn_cpu_test elvyn_fast --parallel "$(nproc)"
+cmake --build "$BUILD" --target elvyn_prompt_test elvyn_prompt_cache_test elvyn_speed_tuner_test elvyn_cores_test elvyn_reply_test elvyn_cpu_test elvyn_fast --parallel "$(nproc)"
 ctest --test-dir "$BUILD" --output-on-failure --no-tests=error --parallel 2

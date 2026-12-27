@@ -8,7 +8,9 @@ on:
       - core/models/src/main/kotlin/com/elvyn/core/models/WorkModes.kt
       - core/inference/src/main/cpp/elvyn_prompt.cpp
       - core/inference/src/main/cpp/elvyn_prompt_cache.cpp
+      - core/inference/src/main/cpp/elvyn_cores.cpp
       - core/inference/src/main/cpp/elvyn_cpu.cpp
+      - core/inference/src/main/cpp/elvyn_speed_tuner.cpp
       - core/inference/src/main/cpp/fast_cpu.cmake
       - core/inference/src/main/cpp/*.map
       - core/inference/src/test/cpp/elvyn_model_check.cpp

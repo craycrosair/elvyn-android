@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.PerformanceProfile
@@ -50,6 +51,8 @@ fun SettingsScreen(
     onFactoryReset: () -> Unit,
     onDismissResetReport: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
+    onCheckSpeed: () -> Unit,
+    onStopSpeedCheck: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
@@ -134,6 +137,32 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "speed") {
+            val context = LocalContext.current
+            SectionLabel("Speed Check")
+            Panel {
+                Text(
+                    "Tries the loaded model on different processor cores and shows how fast each one reads and writes, next to how ELVYN worked before. Takes about a minute and warms the phone. The result holds nothing from your chats.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Elvyn.Dim,
+                )
+                state.speedReport?.let { report ->
+                    Text(report, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = Elvyn.Mono), color = Elvyn.Text)
+                    QuietAction("Copy result", onClick = { copyText(context, report) }, modifier = Modifier.fillMaxWidth())
+                }
+                if (state.isCheckingSpeed) {
+                    QuietAction("Measuring… tap to stop", onClick = onStopSpeedCheck, modifier = Modifier.fillMaxWidth())
+                } else {
+                    QuietAction(
+                        if (state.loadedModel == null) "Load a model first" else "Check speed",
+                        onClick = onCheckSpeed,
+                        enabled = state.loadedModel != null && !state.isGenerating,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+
         item(key = "privacy") {
             SectionLabel("Privacy & Offline Control")
             Panel {
@@ -159,7 +188,7 @@ fun SettingsScreen(
             Panel {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text("Context") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Threads") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Threads (most)") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text("Max tokens") }, modifier = Modifier.weight(1f), singleLine = true)
@@ -183,7 +212,7 @@ fun SettingsScreen(
                         onUpdateDefaults(
                             state.defaultSettings.copy(
                                 contextLength = parsedCtx.coerceIn(512, 32768),
-                                threads = (threadsStr.toIntOrNull() ?: 4).coerceIn(1, 8),
+                                threads = (threadsStr.toIntOrNull() ?: state.defaultSettings.threads).coerceIn(1, 8),
                                 maxNewTokens = (maxTokStr.toIntOrNull() ?: 1024).coerceIn(32, 2048),
                                 temperature = (tempStr.toFloatOrNull() ?: 0.6f).coerceIn(0f, 2f),
                                 enableThinking = enableThinking,

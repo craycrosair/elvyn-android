@@ -36,6 +36,7 @@ import com.elvyn.core.database.ElvynDatabaseRepository
 import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.InferenceCoordinator
 import com.elvyn.core.inference.LlamaCppEngine
+import com.elvyn.core.inference.PhoneMemory
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
@@ -73,6 +74,7 @@ class ElvynContainer(
     private val networkGate = OfflineNetworkGate(offlinePolicy)
 
     val inferenceCoordinator = InferenceCoordinator(
+        phoneMemory = ::phoneMemory,
         engine = LlamaCppEngine(),
         clock = clock,
         processInstanceId = processInstanceId,
@@ -220,10 +222,14 @@ class ElvynContainer(
         )
     }
 
+    private fun systemMemory() = ActivityManager.MemoryInfo().also {
+        (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it)
+    }
+
+    private fun phoneMemory(): PhoneMemory = systemMemory().let { PhoneMemory(total = it.totalMem, available = it.availMem) }
+
     fun captureMemorySnapshot(): RuntimeMemorySnapshot {
-        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val sysInfo = ActivityManager.MemoryInfo()
-        am?.getMemoryInfo(sysInfo)
+        val sysInfo = systemMemory()
         val memInfo = Debug.MemoryInfo()
         Debug.getMemoryInfo(memInfo)
         val runtime = Runtime.getRuntime()

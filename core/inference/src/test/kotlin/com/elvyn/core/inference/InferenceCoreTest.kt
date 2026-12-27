@@ -336,6 +336,34 @@ class InferenceCoreTest {
     }
 
     @Test
+    fun aModelThatIsTooBigIsRefusedAndTheLoadedOneStays() = runTest {
+        val small = java.io.File.createTempFile("small", ".gguf").apply { writeBytes(ByteArray(10)) }
+        val big = java.io.File.createTempFile("big", ".gguf").apply { writeBytes(ByteArray(20)) }
+        val gib = 1024L * 1024 * 1024
+        var memory = PhoneMemory(8 * gib, 6 * gib)
+        val fake = FakeEngine()
+        val coord = InferenceCoordinator(fake, phoneMemory = { memory })
+        try {
+            assertTrue(coord.loadOrSwitchModel("small", small.path, 4096, 4).isOk)
+            memory = PhoneMemory(gib, 0)
+            val refused = coord.loadOrSwitchModel("big", big.path, 32768, 4)
+            assertTrue((refused as ElvynResult.Err).error is ElvynError.OutOfMemory)
+            assertEquals("small", coord.loadedModel.value?.modelId)
+            assertEquals(InferenceState.READY_RESIDENT, coord.state.value)
+            assertFalse(fake.events.any { it.startsWith("UNLOAD") })
+
+            coord.unloadModel()
+            assertFalse(coord.loadOrSwitchModel("big", big.path, 32768, 4).isOk)
+            assertNull(coord.loadedModel.value)
+            assertEquals(InferenceState.ERROR, coord.state.value)
+        } finally {
+            coord.close()
+            small.delete()
+            big.delete()
+        }
+    }
+
+    @Test
     fun performanceProfilesConfigureDistinctEngineParamsAndMultiTurnPassedThrough() = runTest {
         val perf = EngineLoadConfig.fromSettings(GenerationSettings(performanceProfile = PerformanceProfile.PERFORMANCE))
         val bal = EngineLoadConfig.fromSettings(GenerationSettings(performanceProfile = PerformanceProfile.BALANCED))
