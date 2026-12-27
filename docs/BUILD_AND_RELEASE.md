@@ -27,12 +27,13 @@ export ANDROID_HOME=/path/to/Android/Sdk     # or set sdk.dir in local.propertie
 |---|---|---|
 | Unit tests | `./gradlew test` | `*/build/reports/tests/` |
 | Native host tests | `./scripts/native_host_tests.sh` | terminal |
-| Debug APK | `./gradlew :app:assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
-| Unsigned release APK | `./gradlew :app:assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
+| Debug APKs | `./gradlew :app:assembleDebug` | `app/build/outputs/apk/debug/app-arm64-v8a-debug.apk` for phones, `app-x86_64-debug.apk` for emulators |
+| Unsigned release APKs | `./gradlew :app:assembleRelease` | `app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk` for phones, `app-x86_64-release-unsigned.apk` for emulators |
+| Size of an APK, by part | `./scripts/apk_size_report.py <apk>` | terminal |
 | Instrumented test APK | `./gradlew :core:database:assembleDebugAndroidTest` | `core/database/build/outputs/apk/androidTest/debug/` |
 | Instrumented tests | `./gradlew :core:database:connectedDebugAndroidTest` | needs a device |
 | Lint | `./gradlew :app:lintDebug :app:lintRelease` | `app/build/reports/` |
-| One ABI only | add `-Pelvyn.abis=x86_64` | |
+| One ABI only | add `-Pelvyn.abis=x86_64` | one APK with the plain name, such as `app-debug.apk` |
 
 Debug builds use the id `com.elvyn.app.debug`, so they install beside a release build.
 

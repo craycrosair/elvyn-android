@@ -47,4 +47,4 @@
 
 ## Remaining Blockers
 1. **No ADB device or emulator connected:** `adb devices -l` empty and `<emulator-ip>` unreachable; live execution of `SqlCipherInstrumentedTest` (3 tests), residency/eviction/restore, `Unload & Exit`, `Factory Reset`, cold-start/KV-prefix/profile benchmarks, IME, and `tcpdump` offline capture must run on hardware.
-2. **Release signing:** `app-release-unsigned.apk` remains intentionally unsigned pending explicit owner approval.
+2. **Release signing:** `app-arm64-v8a-release-unsigned.apk` remains intentionally unsigned pending explicit owner approval.

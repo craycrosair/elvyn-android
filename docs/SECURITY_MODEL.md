@@ -16,7 +16,7 @@
 ## Security & Dependency Audit Findings (2026-12-26)
 - **PDFBox / BouncyCastle lint warning (`TrustAllX509TrustManager` x3):** `org.bouncycastle:bcpkix-jdk15to18:1.72` (transitive dependency of `pdfbox-android:2.0.27.0`) triggers 3 lint `TrustAllX509TrustManager` warnings in `:app:lintDebug` and `:app:lintRelease`. It is **never** used for TLS network transport; ELVYN uses Android platform `HttpsURLConnection` strictly inside `OfflineNetworkGate`. Unused `org/bouncycastle/pqc/**` resource tables (4.15 MB) are excluded from the APK via `app/build.gradle.kts` without impairing PDFBox text extraction (`DocumentParserTest` PASS).
 - **R8 & ProGuard verification:** Confirmed `ElvynApplication`, `MainActivity`, `MainViewModel(Application)`, `LlamaNativeBridge`, `NativeTokenCallback`, `SQLiteDatabase`, and `PDDocument` preserved in `app/build/outputs/mapping/release/seeds.txt` & `mapping.txt`.
-- **Release signing:** `app-release-unsigned.apk` is intentionally unsigned pending explicit owner approval (`AGENTS.md`).
+- **Release signing:** `app-arm64-v8a-release-unsigned.apk` is intentionally unsigned pending explicit owner approval (`AGENTS.md`).
 
 ## Unverified / Honest Limitations
 - Packet-capture (`tcpdump`) offline verification on the Nothing Phone (2a) Plus has **NOT been run**.

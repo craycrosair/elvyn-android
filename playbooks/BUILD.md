@@ -25,12 +25,12 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew :app:lintDebug --no-daemo
 ```
 
 ## APK output & verification
-- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
-- Verify checksum: `sha256sum app/build/outputs/apk/debug/app-debug.apk`
-- Verify APK contents (no `.gguf`, no PDFs, no reference screenshots, no desktop CSS): `unzip -l app/build/outputs/apk/debug/app-debug.apk`
+- Debug APK: `app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`
+- Verify checksum: `sha256sum app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`
+- Verify APK contents (no `.gguf`, no PDFs, no reference screenshots, no desktop CSS): `unzip -l app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`
 - Verify 16 KB ELF LOAD alignment on `lib/arm64-v8a/*.so`: `readelf -l <extracted.so> | grep -A1 LOAD`
 - Install when target phone is connected & authorized:
   ```bash
   adb devices -l
-  adb install -r app/build/outputs/apk/debug/app-debug.apk
+  adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
   ```

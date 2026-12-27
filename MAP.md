@@ -52,7 +52,7 @@ Only `ElvynContainer` constructs `OfflineNetworkGate`, passing it ONLY to `Model
 
 - Full JVM unit tests (45/45): `gradle test --rerun-tasks`
 - Instrumentation APKs & Kotlin compilation: `gradle :core:database:assembleDebugAndroidTest :app:assembleDebugAndroidTest`
-- Debug APK: `gradle :app:assembleDebug` -> `app/build/outputs/apk/debug/app-debug.apk`
-- Release APK (unsigned): `gradle :app:assembleRelease` -> `app/build/outputs/apk/release/app-release-unsigned.apk`
+- Debug APK: `gradle :app:assembleDebug` -> `app/build/outputs/apk/debug/app-arm64-v8a-debug.apk` for phones, `app-x86_64-debug.apk` for emulators
+- Release APK (unsigned): `gradle :app:assembleRelease` -> `app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk` for phones, `app-x86_64-release-unsigned.apk` for emulators
 - Android Lint: `gradle :app:lintDebug :app:lintRelease`
 - Native 16 KB alignment & JNI checks: `llvm-readelf -l`, `llvm-nm -D`, and `zipalign -c -P 16 -v 4` on both APKs.

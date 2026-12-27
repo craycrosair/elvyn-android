@@ -58,7 +58,26 @@ else()
     endforeach()
 endif()
 
+# Let the linker see the whole engine at once, so unused code goes and small functions are joined.
+set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+
+# Only the JNI functions leave the library (exports.map), so everything inside may be hidden, merged or dropped.
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+
 add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/build-llama" EXCLUDE_FROM_ALL)
+
+# The maths is in ggml and stays at -O3. What runs once per message or less is built for size.
+option(ELVYN_SMALL_COLD_CODE "Build the rarely used parts of llama.cpp for size" ON)
+if(ELVYN_SMALL_COLD_CODE)
+    foreach(_cold llama-common cpp-httplib)
+        if(TARGET ${_cold})
+            target_compile_options(${_cold} PRIVATE -Os)
+        endif()
+    endforeach()
+endif()
 
 add_library(elvyn_llama SHARED
     elvyn_llama.cpp
@@ -81,7 +100,14 @@ target_compile_options(elvyn_llama PRIVATE
 target_link_options(elvyn_llama PRIVATE
     "-Wl,-z,max-page-size=16384"
     "-Wl,-z,common-page-size=16384"
+    "-Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/exports.map"
+    "-Wl,--gc-sections"
+    "-Wl,--icf=safe"
+    # Compact relocation tables. Android understands them since API 28, the oldest version ELVYN runs on.
+    "-Wl,--pack-dyn-relocs=android+relr"
+    "-Wl,--use-android-relr-tags"
 )
+set_target_properties(elvyn_llama PROPERTIES LINK_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/exports.map")
 
 target_include_directories(elvyn_llama PRIVATE
     "${LLAMA_SRC}"
