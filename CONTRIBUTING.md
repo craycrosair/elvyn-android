@@ -1,6 +1,6 @@
 # Contributing
 
-This is a private project. Read [AGENTS.md](AGENTS.md) for the rules and [CLAUDE.md](CLAUDE.md) for the technical guide.
+The repository is public, but no licence has been chosen, so no reuse rights are granted yet. Read [AGENTS.md](AGENTS.md) for the rules and [CLAUDE.md](CLAUDE.md) for the technical guide.
 
 1. Set up the build with [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md).
 2. Branch from `main`: `feature/<topic>` or `fix/<bug-id>-<topic>`.

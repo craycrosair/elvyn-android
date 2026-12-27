@@ -6,7 +6,7 @@
 - **Verified on host:** 45/45 unit tests; debug, unsigned release and AndroidTest APKs build; lint 0 errors, 25 warnings per variant.
 - **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-004, 005, 006, 030 and 034.
 - **Open and high:** AUD-002 ("Forget …" saves instead of deleting) and AUD-003 (control-token injection).
-- **Blocked:** device tests need a phone or emulator; signing needs owner approval.
+- **Blocked:** GitHub Actions cannot start until the owner resolves account billing; device tests need a phone or emulator; signing needs owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 
 ---

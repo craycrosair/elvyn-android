@@ -60,3 +60,7 @@
 - **Date:** 2026-12-27 | **Status:** Accepted (host-verified; device execution pending)
 - **Decision:** (1) Only the token producer runs on the native inference thread; collectors never do, because generation blocks that thread. (2) The app refuses to start rather than replace an incomplete database key envelope, since replacing it destroys access to existing data. (3) `design-reference/` is tracked in Git because it is the authoritative visual source and a clone would otherwise be incomplete; it is still never packaged. (4) llama.cpp stays an external pinned checkout, fetched by `scripts/bootstrap_native.sh`, not a submodule or vendored copy.
 - **Not decided:** the project licence. The owner has not chosen one.
+
+### ADR-016 — Public Source Repository
+- **Date:** 2026-12-27 | **Status:** Accepted (owner decision)
+- **Decision:** `craycrosair/elvyn-android` was created private and made public the same day at the owner's request. This covers source visibility only. It does not grant a licence or approve signing, app distribution or a release.

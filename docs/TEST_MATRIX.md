@@ -30,7 +30,7 @@
 | T-026 | Inference | Long replies stream live and complete when the producer blocks its thread | Host unit + device | 1,000 tokens delivered; first token arrives while generation is still running | **HOST-TESTED (device pending)** | `BlockingProducerStreamTest` (2/2) |
 | T-027 | Security | Deeply nested GGUF metadata is rejected | Host unit | Typed error, no stack overflow | **PASS (host)** | `GgufFuzzTest` (2/2) |
 | T-028 | Security | Database key survives restart; partial envelope is refused | Device | Data readable after reboot | **BLOCKED (device)** | Not run |
-| T-029 | CI | GitHub Actions workflow | CI | All jobs pass | See the Actions tab | `.github/workflows/ci.yml` |
+| T-029 | CI | GitHub Actions workflow | CI | All jobs pass | **BLOCKED (account billing; no step has run)** | `.github/workflows/ci.yml` |
 
 **Current result (2026-12-27, after the audit): 45 of 45 unit tests pass, 0 skipped.** That is the 42 below plus 2 in `BlockingProducerStreamTest` and 1 in `GgufFuzzTest`. The 3 instrumented tests build but were not run.
 

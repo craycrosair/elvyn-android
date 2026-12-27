@@ -1,6 +1,8 @@
 # Claude Handoff
 
-Last updated 2026-12-27, when the repository was created. Commit and CI status: use `git log` and the Actions tab.
+Last updated 2026-12-27, when the repository was created. For the commit, use `git log`.
+
+**CI has never run.** The first run ([52103507911](https://github.com/craycrosair/elvyn-android/actions/runs/52103507911)) was rejected before any step started because of a billing or spending-limit problem on the GitHub account. The owner must fix that under Billing & plans, then use Re-run jobs. Treat the workflow as unproven until a run passes.
 
 **1. Overview.** ELVYN is a local-first Android assistant. See [README](../README.md).
 
@@ -44,7 +46,7 @@ export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/Android/Sdk
 ./gradlew :core:database:connectedDebugAndroidTest   # needs a device
 ```
 
-**15. Safe workflow.** Branch, reproduce, fix, test, update documents, open a pull request. See [DEVELOPMENT_WORKFLOW](DEVELOPMENT_WORKFLOW.md). Keep the repository private. Ask the owner before signing, publishing, changing access or deleting data.
+**15. Safe workflow.** Branch, reproduce, fix, test, update documents, open a pull request. See [DEVELOPMENT_WORKFLOW](DEVELOPMENT_WORKFLOW.md). The repository is public, so check every push for private data. Ask the owner before signing, publishing, changing access or deleting data.
 
 ## Opening task for the next session
 

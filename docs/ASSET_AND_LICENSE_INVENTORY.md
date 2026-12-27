@@ -4,7 +4,7 @@
 
 ## Tracked assets
 
-| Path | Type | Origin | Ownership / licence | Private repo | Attribution |
+| Path | Type | Origin | Ownership / licence | Suitable to track | Attribution |
 |---|---|---|---|---|---|
 | `design-reference/elvyn-design-reference-pack/brand/` | SVG, PNG: icons, mascot, 14 glyphs | The pack's README names the owner's `elvyn-os` repository, commit `a34fedd` | Stated ELVYN-original; no licence file | Yes | None known |
 | `design-reference/…/screenshots/` | 12 PNG renders plus index | Compose Desktop harness | Same. All images were viewed: they show made-up demo data, no personal content | Yes | None |
@@ -26,7 +26,9 @@ No fonts, audio, photos or third-party icon sets are included. The app uses syst
 
 Library licences: [DEPENDENCY_INVENTORY](DEPENDENCY_INVENTORY.md).
 
-## Before publishing or distributing
+## Before distributing the app
+
+The source became public on 2026-12-27 at the owner's request, with items 1 and 2 still open.
 
 1. Owner chooses a project licence.
 2. Owner confirms ownership of the mascot and brand assets.

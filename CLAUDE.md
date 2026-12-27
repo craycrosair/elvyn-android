@@ -6,7 +6,7 @@
 
 ELVYN is a native Android AI assistant that runs open-weight models on the phone. Chats, memory, projects and documents stay on the device, encrypted. The target is a Nothing Phone (2a) Plus. It is an alpha and **has not been verified on that phone**.
 
-App id `com.elvyn.app`, version `0.1.0-alpha1`. The repository is private and has no project licence.
+App id `com.elvyn.app`, version `0.1.0-alpha1`. The repository is **public** (owner decision, 2026-12-27) and has no project licence. Everything pushed is visible to anyone.
 
 ## Stack
 
