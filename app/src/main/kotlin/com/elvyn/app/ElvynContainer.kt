@@ -88,7 +88,7 @@ class ElvynContainer(
     val generationController = GenerationSessionController(
         appScope = appScope,
         coordinator = inferenceCoordinator,
-        repo = repository,
+        store = repository::insertMessage,
         clock = clock,
         ids = idGenerator,
     )

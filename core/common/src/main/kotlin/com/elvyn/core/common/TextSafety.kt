@@ -63,9 +63,23 @@ object TextSafety {
 
     private val FTS_RESERVED = setOf("and", "or", "not", "near")
 
-    /** Rough conservative token estimator when model tokenizer is unavailable. */
+    /**
+     * Estimates how many tokens [text] takes, on the high side, for when the model's tokenizer is out of reach.
+     *
+     * A prompt that is larger than its estimate can be too large for the model, so the weights follow what the
+     * tokenizers of the supported models really do: English words are cheap, digits and symbols often cost a token
+     * each, and Indic scripts cost up to two tokens per character.
+     */
     fun estimateTokens(text: String): Int {
         if (text.isEmpty()) return 0
-        return ((text.length + 3) / 4).coerceAtLeast(1)
+        var quarters = 0L
+        for (c in text) {
+            quarters += when (c) {
+                in 'a'..'z', in 'A'..'Z', ' ', '\n' -> 1
+                in '\u0900'..'\u109F', in '\u1780'..'\u17FF' -> 8
+                else -> 4
+            }
+        }
+        return ((quarters + 3) / 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 }

@@ -3,6 +3,7 @@ package com.elvyn.app
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.Clock
 import com.elvyn.core.common.DocumentCitation
+import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GenerationDiagnostics
 import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.GenerationSettings
@@ -12,7 +13,6 @@ import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.PersistenceReceipt
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.TokenStats
-import com.elvyn.core.database.ElvynDatabaseRepository
 import com.elvyn.core.inference.GenerationEvent
 import com.elvyn.core.inference.InferenceCoordinator
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +34,11 @@ data class ActiveGenerationSnapshot(
     val revision: Long = 0L,
 )
 
+/** Where replies are written. Implemented by the database repository. */
+fun interface ReplyStore {
+    fun save(message: ChatMessage, updateActiveLeaf: Boolean): ElvynResult<*>
+}
+
 /**
  * Process-scoped streaming generation controller owned by ElvynContainer (NOT ViewModel).
  *
@@ -47,7 +52,7 @@ data class ActiveGenerationSnapshot(
 class GenerationSessionController(
     private val appScope: CoroutineScope,
     private val coordinator: InferenceCoordinator,
-    private val repo: ElvynDatabaseRepository,
+    private val store: ReplyStore,
     private val clock: Clock,
     private val ids: IdGenerator,
 ) {
@@ -113,8 +118,8 @@ class GenerationSessionController(
             memoryReceipts = memoryReceipts,
             createdAtMs = startedAt,
         )
-        val placeholderInsert = repo.insertMessage(placeholder)
-        if (placeholderInsert is com.elvyn.core.common.ElvynResult.Err) {
+        val placeholderInsert = store.save(placeholder, updateActiveLeaf = true)
+        if (placeholderInsert is ElvynResult.Err) {
             onFinished(conversationId, "Failed to persist reply placeholder: ${placeholderInsert.error.message}")
             return false
         }
@@ -159,7 +164,7 @@ class GenerationSessionController(
                                 val (aSnap, tSnap) = synchronized(bufLock) {
                                     ansBuf.toString() to thinkBuf.toString().takeIf { it.isNotBlank() }
                                 }
-                                repo.insertMessage(
+                                store.save(
                                     placeholder.copy(
                                         content = aSnap,
                                         thinkingContent = tSnap,
@@ -213,6 +218,15 @@ class GenerationSessionController(
             val (finalAnswer, finalThinking) = synchronized(bufLock) {
                 ansBuf.toString() to thinkBuf.toString().takeIf { it.isNotBlank() }
             }
+            if (finalAnswer.isBlank()) {
+                // Kept out of later prompts: only complete and incomplete replies count as part of the chat.
+                if (finalStatus == MessageStatus.COMPLETE) {
+                    errorMsg = "The model returned an empty reply. Tap Regenerate to try again."
+                } else if (finalStatus == MessageStatus.INCOMPLETE && finalThinking != null) {
+                    errorMsg = "The reply reached its limit while the model was still thinking. Raise the output limit in Settings or tap Regenerate."
+                }
+                if (finalStatus != MessageStatus.CANCELLED) finalStatus = MessageStatus.ERROR
+            }
             val finalMsg = placeholder.copy(
                 content = finalAnswer.ifBlank { errorMsg ?: "(cancelled before output)" },
                 thinkingContent = finalThinking,
@@ -220,7 +234,9 @@ class GenerationSessionController(
                 tokenStats = finalStats,
                 generationDiagnostics = finalDiagnostics,
             )
-            repo.insertMessage(finalMsg)
+            // The placeholder already made this reply the end of the chat. Doing it again would undo a branch picked meanwhile.
+            val saved = store.save(finalMsg, updateActiveLeaf = false)
+            if (saved is ElvynResult.Err) errorMsg = "The reply could not be saved: ${saved.error.message}"
             dirty.set(false)
             _state.value = ActiveGenerationSnapshot(
                 isGenerating = false,

@@ -9,6 +9,7 @@
 - **CI:** passing ([first good run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)). A fresh clone also builds locally with the same commands.
 - **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-002 (Forget), AUD-003 (control-token injection), 004, 005, 006, 030 and 034.
 - **Forget (AUD-002):** "Forget …" now lists matches and deletes what the owner confirms (ADR-018). Host-tested; the card and the delete have not run on a device.
+- **Replies:** Stop, odd characters, prompts that do not fit and empty replies are handled honestly (BUG-043). Host-tested only.
 - **Open and high:** none. The medium findings are next.
 - **Blocked:** device tests need a phone or emulator; signing needs owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).

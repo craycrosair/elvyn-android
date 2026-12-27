@@ -26,9 +26,9 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 |---|---|---|---|
 | AUD-004 | A GGUF file with deeply nested arrays overflowed the stack; `StackOverflowError` is not caught by `catch (Exception)`, so importing a hostile file crashed the app. | Reproduced; `GgufFuzzTest.deeplyNestedArraysAreRejectedInsteadOfOverflowingTheStack` | **FIXED** |
 | AUD-006 | Settings lists used timestamp-based `LazyColumn` keys that can collide within one millisecond and crash, the same failure class as BUG-018. | By reading | **FIXED**, needs UI testing |
-| AUD-007 | One invalid UTF-8 byte in the middle of native output collapses all later text into a single U+FFFD. | By reading | OPEN |
-| AUD-008 | A cancel request that arrives before generation takes the native lock is cleared and lost. Cancelling only the collector during prefill does not stop native work. | By reading | OPEN |
-| AUD-009 | Prompt overflow (native status 4) is reported as a completed, empty answer. | By reading | OPEN |
+| AUD-007 | One invalid UTF-8 byte in the middle of native output collapses all later text into a single U+FFFD. | By reading | **FIXED** on host (`elvyn_reply_test`); needs a device run |
+| AUD-008 | A cancel request that arrives before generation takes the native lock is cleared and lost. Cancelling only the collector during prefill does not stop native work. | By reading | **FIXED** on host (`NativeReplyStreamTest`, `elvyn_reply_test`); needs a device run |
+| AUD-009 | Prompt overflow (native status 4) is reported as a completed, empty answer. | By reading | **FIXED** on host (`NativeReplyStreamTest`, `GenerationSessionControllerTest`, `TokenEstimateTest`); needs a device run |
 | AUD-010 | Regenerate replays the old user turn and the old answer as context. Regenerating the first message appends instead of branching. | By reading | OPEN |
 | AUD-011 | `sendMessage` / `startGeneration` check then act, so a fast double send can store the user message twice. | By reading | OPEN |
 | AUD-012 | Document import reads the whole file before applying the 32 MiB cap, backup import has no cap, and `OutOfMemoryError` / `StackOverflowError` from PDFBox are not caught. | By reading | OPEN |
@@ -45,7 +45,7 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | ID | Finding | State |
 |---|---|---|
 | AUD-020 | `loadModel` stores override settings as defaults even if the load fails. | OPEN |
-| AUD-021 | JNI robustness: a model can leak if an exception occurs between load and assignment, `NewString` results are not null-checked, and status and metrics calls block on the generation mutex. | OPEN |
+| AUD-021 | JNI robustness: a model can leak if an exception occurs between load and assignment, `NewString` results are not null-checked, and status and metrics calls block on the generation mutex. | **FIXED**, compile-verified only: the model is owned from the moment it loads, `NewString` and prompt copies are checked, is-loaded no longer waits for a reply. Metrics still wait, and are only read after one. |
 | AUD-022 | Database: `createProject` performs two inserts without a transaction, FTS triggers delete by an unindexed id, `loadSources` is N+1, and memory search ignores `valid_until_ms`. FTS relies on implicit rowids, so never run `VACUUM`. | OPEN |
 | AUD-023 | Custom downloads without a digest have no completeness or free-space check and can leave `.part` files. The full URL, including any query string, is stored as the source label. Quarantine is never cleaned. | OPEN |
 | AUD-024 | Memory: supersede plus commit is not one transaction, import keeps `COMMITTED` and pinned status, and "I prefer / I hate / I live in" is committed as identity without review. | OPEN |
@@ -55,7 +55,7 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-028 | `IncrementalMarkdownState.update` returns only frozen blocks if called twice with identical text. The caller's `remember` currently hides this. | OPEN |
 | AUD-029 | PDFs with only an empty user password are reported as encrypted. | OPEN |
 | AUD-030 | The Gradle distribution had no pinned checksum. | **FIXED**: `distributionSha256Sum` added |
-| AUD-031 | A failed smoke test writes no residency record. | OPEN |
+| AUD-031 | A failed smoke test writes no residency record. | **FIXED** on host (`InferenceCoreTest`) |
 
 ### Informational
 
@@ -111,6 +111,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/res/xml/backup_rules.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
 | `app/src/main/res/xml/data_extraction_rules.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
 | `app/src/test/kotlin/com/elvyn/app/MarkdownParserTest.kt` | :app | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `app/src/test/kotlin/com/elvyn/app/GenerationSessionControllerTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-009 | Added | Host tests |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
@@ -124,8 +125,9 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/common/src/main/kotlin/com/elvyn/core/common/ElvynResult.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/common/src/main/kotlin/com/elvyn/core/common/OfflinePolicy.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/common/src/main/kotlin/com/elvyn/core/common/PlatformAbstractions.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
-| `core/common/src/main/kotlin/com/elvyn/core/common/TextSafety.kt` | :core:common | FIXED | AUD-003 | Closing tags escaped in any case | Host tests |
+| `core/common/src/main/kotlin/com/elvyn/core/common/TextSafety.kt` | :core:common | FIXED | AUD-003, 009 | Closing tags escaped in any case; token estimate follows real counts | Host tests |
 | `core/common/src/test/kotlin/com/elvyn/core/common/CommonCoreTest.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/common/src/test/kotlin/com/elvyn/core/common/TokenEstimateTest.kt` | :core:common | REVIEWED_NO_ISSUES | AUD-009 | Added | Host tests |
 | `core/database/build.gradle.kts` | :core:database | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/database/consumer-rules.pro` | :core:database | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/database/src/androidTest/kotlin/com/elvyn/core/database/SqlCipherInstrumentedTest.kt` | :core:database | NEEDS_TESTING | - | None | Builds; not run since 3rd test was added |
@@ -149,18 +151,22 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/inference/build.gradle.kts` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/inference/consumer-rules.pro` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/inference/src/main/cpp/CMakeLists.txt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
-| `core/inference/src/main/cpp/elvyn_llama.cpp` | :core:inference | FIXED | AUD-003, 007, 008, 021 | AUD-003 fixed; prompt building moved out | Compiles for both ABIs; device pending |
+| `core/inference/src/main/cpp/elvyn_llama.cpp` | :core:inference | FIXED | AUD-003, 007, 008, 009, 021 | Fixed; prompt building, cache and text repair moved out | Compiles for both ABIs; device pending |
 | `core/inference/src/main/cpp/elvyn_prompt.cpp` | :core:inference | FIXED | AUD-003 | Added | Native host test; compiles for both ABIs; device pending |
 | `core/inference/src/main/cpp/elvyn_prompt.h` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
 | `core/inference/src/test/cpp/CMakeLists.txt` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
 | `core/inference/src/test/cpp/elvyn_prompt_test.cpp` | :core:inference | REVIEWED_NO_ISSUES | AUD-003 | Added | Native host test |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/InferenceContract.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
-| `core/inference/src/main/kotlin/com/elvyn/core/inference/LlamaCppEngine.kt` | :core:inference | FIXED | AUD-001, 008, 009, 031 | AUD-001 fixed | Host tests; device pending |
+| `core/inference/src/main/kotlin/com/elvyn/core/inference/LlamaCppEngine.kt` | :core:inference | FIXED | AUD-001, 008, 009, 031 | Fixed | Host tests; device pending |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/StopSequenceFilter.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/ThinkingTagParser.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/inference/src/test/kotlin/com/elvyn/core/inference/BlockingProducerStreamTest.kt` | :core:inference | REVIEWED_NO_ISSUES | AUD-001 | Added | Host tests |
 | `core/inference/src/test/kotlin/com/elvyn/core/inference/InferenceCoreTest.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/inference/src/test/kotlin/com/elvyn/core/inference/ThinkingParserEdgeTest.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/inference/src/main/cpp/elvyn_reply.h` | :core:inference | REVIEWED_NO_ISSUES | AUD-007, 008 | Added | Native host test |
+| `core/inference/src/test/cpp/elvyn_reply_test.cpp` | :core:inference | REVIEWED_NO_ISSUES | AUD-007, 008 | Added | Native host test |
+| `core/inference/src/main/kotlin/com/elvyn/core/inference/NativeReplyStream.kt` | :core:inference | REVIEWED_NO_ISSUES | AUD-007, 008, 009 | Added | Host tests |
+| `core/inference/src/test/kotlin/com/elvyn/core/inference/NativeReplyStreamTest.kt` | :core:inference | REVIEWED_NO_ISSUES | AUD-008, 009 | Added | Host tests |
 | `core/memory/build.gradle.kts` | :core:memory | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryContracts.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryEngine.kt` | :core:memory | FIXED | AUD-002, 024, 032 | AUD-002 fixed | Host tests |

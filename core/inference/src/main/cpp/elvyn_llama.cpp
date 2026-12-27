@@ -8,6 +8,7 @@
 #include <cstring>
 #include <exception>
 #include <mutex>
+#include <new>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -25,6 +26,7 @@
 #include "common.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
+#include "elvyn_reply.h"
 #include "gguf.h"
 #include "llama.h"
 #include "sampling.h"
@@ -47,8 +49,8 @@ constexpr jint STATUS_DECODE_FAILED    = 6;
 constexpr jint STATUS_INVALID_ARG      = 7;
 constexpr jint STATUS_MAX_TOKENS       = 8;
 constexpr jint STATUS_CONTEXT_LIMIT    = 9;
-constexpr jint STATUS_OUTPUT_CORRUPT    = 10;
-constexpr jint STATUS_TIMEOUT           = 11;
+// 10 was used for malformed output, which no longer fails a reply.
+constexpr jint STATUS_TIMEOUT          = 11;
 
 constexpr int kOverflowHeadroom = 8;
 
@@ -105,7 +107,8 @@ CpuTopology detect_cpu_topology() {
 struct ElvynNativeState {
     std::mutex mutex;
     std::atomic<bool> backend_initialized{false};
-    std::atomic<bool> abort_requested{false};
+    elvyn::StopSignal stop_signal;
+    std::atomic<bool> model_loaded{false}; // Readable during a reply, which holds the mutex.
 
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
@@ -171,6 +174,7 @@ struct ElvynNativeState {
     }
 
     void release_model_locked() {
+        model_loaded.store(false);
         release_context_locked();
         chat_templates.reset();
         if (model != nullptr) {
@@ -205,8 +209,8 @@ void elvyn_llama_log_callback(ggml_log_level level, const char *text, void *) {
 }
 
 bool abort_callback(void *data) {
-    auto *flag = static_cast<std::atomic<bool> *>(data);
-    return flag && flag->load(std::memory_order_relaxed);
+    const auto *signal = static_cast<const elvyn::StopSignal *>(data);
+    return signal && signal->stopped();
 }
 
 int64_t read_rss_mb_from_proc(const char *field_name) {
@@ -226,33 +230,6 @@ int64_t read_rss_mb_from_proc(const char *field_name) {
     }
     std::fclose(fp);
     return kb / 1024;
-}
-
-bool is_valid_utf8(const std::string &s) {
-    const auto *bytes = reinterpret_cast<const unsigned char *>(s.data());
-    const size_t n = s.size();
-    size_t i = 0;
-    while (i < n) {
-        unsigned char c = bytes[i];
-        size_t len = 0;
-        if ((c & 0x80) == 0x00) len = 1;
-        else if ((c & 0xE0) == 0xC0) len = 2;
-        else if ((c & 0xF0) == 0xE0) len = 3;
-        else if ((c & 0xF8) == 0xF0) len = 4;
-        else return false;
-        if (i + len > n) return false;
-        for (size_t j = 1; j < len; ++j) {
-            if ((bytes[i + j] & 0xC0) != 0x80) return false;
-        }
-        if (len == 2 && c < 0xC2) return false;
-        if (len == 3 && c == 0xE0 && bytes[i + 1] < 0xA0) return false;
-        if (len == 3 && c == 0xED && bytes[i + 1] >= 0xA0) return false;
-        if (len == 4 && c == 0xF0 && bytes[i + 1] < 0x90) return false;
-        if (len == 4 && c > 0xF4) return false;
-        if (len == 4 && c == 0xF4 && bytes[i + 1] >= 0x90) return false;
-        i += len;
-    }
-    return true;
 }
 
 /**
@@ -422,8 +399,22 @@ int64_t read_gguf_u32_or_i32(struct gguf_context *ctx, const char *key) {
     return -1;
 }
 
+/** Hands text to Kotlin. False when Kotlin wants no more, threw, or there is no memory left for the string. */
+bool emit_text(JNIEnv *env, jobject callback, jmethodID on_token, const std::string &text, std::vector<jchar> &scratch) {
+    jstring jtext = utf8_to_jstring_with_buf(env, text, scratch);
+    const jboolean keep_going = jtext != nullptr ? env->CallBooleanMethod(callback, on_token, jtext) : JNI_FALSE;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        if (jtext != nullptr) env->DeleteLocalRef(jtext);
+        return false;
+    }
+    if (jtext != nullptr) env->DeleteLocalRef(jtext);
+    return keep_going == JNI_TRUE;
+}
+
 jint generate_internal(
         JNIEnv *env,
+        jlong reply_number,
         const std::vector<common_chat_msg> &messages,
         jint max_new_tokens,
         jlong timeout_millis,
@@ -454,7 +445,7 @@ jint generate_internal(
         s.set_last_error("Model is not loaded");
         return STATUS_NOT_LOADED;
     }
-    s.abort_requested.store(false, std::memory_order_relaxed);
+    s.stop_signal.begin(reply_number);
 
     JniLocalRefGuard cb_cls_guard;
     jclass cb_cls = env->GetObjectClass(callback);
@@ -483,9 +474,12 @@ jint generate_internal(
         }
         const int32_t max_prompt = s.n_ctx - kOverflowHeadroom - 16;
         if (static_cast<int32_t>(prompt_tokens.size()) > max_prompt) {
+            s.last_prompt_tokens = static_cast<int32_t>(prompt_tokens.size());
             s.set_last_error("Prompt exceeds active context limit");
             return STATUS_CONTEXT_OVERFLOW;
         }
+
+        if (s.stop_signal.stopped()) return STATUS_CANCELLED; // Nothing was read, so the cache is still right.
 
         // Read only what the previous prompt did not already cover.
         size_t prefill_start = 0;
@@ -503,7 +497,7 @@ jint generate_internal(
         common_batch batch(s.ctx);
         auto next_save = save_points.begin();
         for (size_t i = prefill_start, chunk = 0; i < prompt_tokens.size(); i += chunk) {
-            if (s.abort_requested.load(std::memory_order_relaxed)) {
+            if (s.stop_signal.stopped()) {
                 s.clear_kv_cache_locked();
                 return STATUS_CANCELLED;
             }
@@ -518,10 +512,10 @@ jint generate_internal(
             const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (rc != 0) {
                 s.clear_kv_cache_locked();
-                if (!s.abort_requested.load()) {
+                if (!s.stop_signal.stopped()) {
                     s.set_last_error("Prefill decode failed with llama_process rc=" + std::to_string(rc));
                 }
-                return s.abort_requested.load() ? STATUS_CANCELLED : STATUS_DECODE_FAILED;
+                return s.stop_signal.stopped() ? STATUS_CANCELLED : STATUS_DECODE_FAILED;
             }
             if (next_save != save_points.end() && i + chunk == *next_save) s.prompt_cache.save(s.ctx, *next_save);
         }
@@ -561,7 +555,7 @@ jint generate_internal(
         s.last_effective_budget = budget;
         s.last_available_context = available_budget;
         int32_t generated = 0;
-        std::string utf8_buffer;
+        elvyn::Utf8Stream utf8;
         bool first_token_recorded = false;
         jint exit_code = STATUS_OK;
         const auto t_decode_start = std::chrono::steady_clock::now();
@@ -575,7 +569,7 @@ jint generate_internal(
                 s.set_last_error("Generation time limit reached");
                 break;
             }
-            if (s.abort_requested.load(std::memory_order_relaxed)) {
+            if (s.stop_signal.stopped()) {
                 exit_code = STATUS_CANCELLED;
                 break;
             }
@@ -588,23 +582,14 @@ jint generate_internal(
                 break;
             }
 
-            utf8_buffer += common_token_to_piece(s.ctx, tok);
-            if (is_valid_utf8(utf8_buffer)) {
+            const std::string text = utf8.push(common_token_to_piece(s.ctx, tok));
+            if (!text.empty()) {
                 if (!first_token_recorded) {
                     const auto t_first = std::chrono::steady_clock::now();
                     s.last_ttft_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t_first - t_prefill_start).count();
                     first_token_recorded = true;
                 }
-                jstring jtok = utf8_to_jstring_with_buf(env, utf8_buffer, s.utf16_scratch);
-                jboolean keep_going = env->CallBooleanMethod(callback, on_token, jtok);
-                env->DeleteLocalRef(jtok);
-                utf8_buffer.clear();
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                    exit_code = STATUS_CANCELLED;
-                    break;
-                }
-                if (!keep_going) {
+                if (!emit_text(env, callback, on_token, text, s.utf16_scratch)) {
                     exit_code = STATUS_CANCELLED;
                     break;
                 }
@@ -622,10 +607,10 @@ jint generate_internal(
             const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (rc != 0) {
                 s.clear_kv_cache_locked();
-                if (!s.abort_requested.load()) {
+                if (!s.stop_signal.stopped()) {
                     s.set_last_error("Token decode failed with llama_process rc=" + std::to_string(rc));
                 }
-                exit_code = s.abort_requested.load() ? STATUS_CANCELLED : STATUS_DECODE_FAILED;
+                exit_code = s.stop_signal.stopped() ? STATUS_CANCELLED : STATUS_DECODE_FAILED;
                 break;
             }
             decoded_history.push_back(tok);
@@ -638,25 +623,17 @@ jint generate_internal(
             s.last_ttft_ms = s.last_prompt_eval_ms;
         }
 
-        bool output_corrupt = false;
-        if (!utf8_buffer.empty()) {
-            output_corrupt = true;
-            const std::string replacement = "\xEF\xBF\xBD";
-            jstring jtail = utf8_to_jstring_with_buf(env, replacement, s.utf16_scratch);
-            jboolean keep_going = env->CallBooleanMethod(callback, on_token, jtail);
-            env->DeleteLocalRef(jtail);
-            utf8_buffer.clear();
-            if (env->ExceptionCheck() || !keep_going) {
-                if (env->ExceptionCheck()) env->ExceptionClear();
-                exit_code = STATUS_CANCELLED;
-            }
+        // The reply can end in the middle of a character. That is no reason to fail it.
+        const std::string cut_off = utf8.finish();
+        if (!cut_off.empty() && exit_code == STATUS_OK && !emit_text(env, callback, on_token, cut_off, s.utf16_scratch)) {
+            exit_code = STATUS_CANCELLED;
         }
 
-        if (exit_code == STATUS_OK && !output_corrupt && enable_prefix_cache == JNI_TRUE) {
-            s.prompt_cache.set_tokens(std::move(decoded_history));
-        } else if (exit_code != STATUS_OK || output_corrupt) {
-            // Keep KV cache strictly coherent: reset after cancel/error/timeout/corrupt output.
+        if (exit_code != STATUS_OK) {
+            // Keep KV cache strictly coherent: reset after cancel/error/timeout.
             s.clear_kv_cache_locked();
+        } else if (enable_prefix_cache == JNI_TRUE) {
+            s.prompt_cache.set_tokens(std::move(decoded_history));
         }
 
         LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d snapshots=%zuB prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s",
@@ -664,10 +641,6 @@ jint generate_internal(
              static_cast<long long>(s.last_prompt_eval_ms), s.last_decode_tokens,
              static_cast<long long>(s.last_decode_ms), s.active_kv_type.c_str());
         if (exit_code != STATUS_OK) return exit_code;
-        if (output_corrupt) {
-            s.set_last_error("Trailing malformed UTF-8 was replaced with U+FFFD");
-            return STATUS_OUTPUT_CORRUPT;
-        }
         if (model_end) return STATUS_OK;
         if (context_end || available_budget < requested_budget) return STATUS_CONTEXT_LIMIT;
         return generated >= budget ? STATUS_MAX_TOKENS : STATUS_OK;
@@ -681,6 +654,32 @@ jint generate_internal(
         LOGE("generate_internal threw unknown exception");
         s.set_last_error("Unknown native generation exception");
         return STATUS_DECODE_FAILED;
+    }
+}
+
+/** Copies the prompt out of its Java strings. False when there is no memory left for it. */
+bool read_messages(JNIEnv *env, jobjectArray jroles, jobjectArray jcontents, std::vector<common_chat_msg> &messages) {
+    try {
+        const jsize n = env->GetArrayLength(jroles);
+        messages.reserve(static_cast<size_t>(n));
+        for (jsize i = 0; i < n; ++i) {
+            auto jrole = static_cast<jstring>(env->GetObjectArrayElement(jroles, i));
+            auto jcontent = static_cast<jstring>(env->GetObjectArrayElement(jcontents, i));
+            common_chat_msg m;
+            m.role = jstring_to_utf8_safe(env, jrole);
+            m.content = jstring_to_utf8_safe(env, jcontent);
+            if (jrole) env->DeleteLocalRef(jrole);
+            if (jcontent) env->DeleteLocalRef(jcontent);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                return false;
+            }
+            if (m.role.empty()) m.role = "user";
+            messages.push_back(std::move(m));
+        }
+        return true;
+    } catch (const std::bad_alloc &) {
+        return false;
     }
 }
 
@@ -702,9 +701,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeInit(JNIEnv *, jobject) {
 
 JNIEXPORT jboolean JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeIsModelLoaded(JNIEnv *, jobject) {
-    auto &s = state();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    return (s.model != nullptr && s.ctx != nullptr) ? JNI_TRUE : JNI_FALSE;
+    return state().model_loaded.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL
@@ -831,7 +828,6 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
 
         // Always release previous model/context BEFORE allocating the next (prevents double-peak RAM).
         s.release_model_locked();
-        s.abort_requested.store(false);
 
         std::string path_str = jstring_to_utf8_safe(env, jpath);
         if (path_str.empty()) {
@@ -851,6 +847,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
             s.set_last_error("llama_model_load_from_file returned null (corrupt GGUF or unsupported quantization/architecture)");
             return STATUS_LOAD_FAILED;
         }
+        s.model = model; // Owned from here on, so every failure below frees it.
 
         const int32_t trained_ctx = llama_model_n_ctx_train(model);
         int32_t effective_ctx = requested_ctx > 0 ? requested_ctx : 4096;
@@ -895,16 +892,14 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
             ctx = llama_init_from_model(model, cparams);
         }
         if (!ctx) {
-            llama_model_free(model);
+            s.release_model_locked();
             LOGE("llama_init_from_model failed");
             s.set_last_error("Failed to allocate llama_context (insufficient RAM or incompatible context parameters)");
             return STATUS_CONTEXT_FAILED;
         }
 
-        llama_set_abort_callback(ctx, abort_callback, &s.abort_requested);
-
-        s.model = model;
         s.ctx = ctx;
+        llama_set_abort_callback(ctx, abort_callback, &s.stop_signal);
         try {
             s.chat_templates = common_chat_templates_init(model, "");
         } catch (const std::exception &e) {
@@ -923,6 +918,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         s.active_kv_type = using_q8_kv ? "Q8_0" : "F16";
         s.loaded_path = path_str;
         s.prompt_cache.clear(nullptr);
+        s.model_loaded.store(true);
 
         const auto t1 = std::chrono::steady_clock::now();
         s.last_load_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
@@ -944,48 +940,15 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
 }
 
 JNIEXPORT void JNICALL
-Java_com_elvyn_core_inference_LlamaNativeBridge_nativeRequestCancel(JNIEnv *, jobject) {
-    state().abort_requested.store(true, std::memory_order_relaxed);
-}
-
-JNIEXPORT jint JNICALL
-Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerate(
-        JNIEnv *env,
-        jobject,
-        jstring jsystem_prompt,
-        jstring juser_prompt,
-        jint max_new_tokens,
-        jlong timeout_millis,
-        jfloat temperature,
-        jfloat top_p,
-        jint top_k,
-        jfloat repeat_penalty,
-        jint seed,
-        jboolean enable_thinking,
-        jboolean enable_prefix_cache,
-        jobject callback
-) {
-    if (!juser_prompt || !callback) return STATUS_INVALID_ARG;
-    std::vector<common_chat_msg> msgs;
-    const std::string sys = jstring_to_utf8_safe(env, jsystem_prompt);
-    const std::string usr = jstring_to_utf8_safe(env, juser_prompt);
-    if (!sys.empty()) {
-        common_chat_msg m;
-        m.role = "system";
-        m.content = sys;
-        msgs.push_back(std::move(m));
-    }
-    common_chat_msg u;
-    u.role = "user";
-    u.content = usr;
-    msgs.push_back(std::move(u));
-    return generate_internal(env, msgs, max_new_tokens, timeout_millis, temperature, top_p, top_k, repeat_penalty, seed, enable_thinking, enable_prefix_cache, callback);
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeStopThrough(JNIEnv *, jobject, jlong reply_number) {
+    state().stop_signal.stop_through(reply_number);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerateMessages(
         JNIEnv *env,
         jobject,
+        jlong reply_number,
         jobjectArray jroles,
         jobjectArray jcontents,
         jint max_new_tokens,
@@ -1001,23 +964,14 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerateMessages(
 ) {
     if (!jroles || !jcontents || !callback) return STATUS_INVALID_ARG;
     const jsize n_roles = env->GetArrayLength(jroles);
-    const jsize n_contents = env->GetArrayLength(jcontents);
-    if (n_roles <= 0 || n_roles != n_contents) return STATUS_INVALID_ARG;
+    if (n_roles <= 0 || n_roles != env->GetArrayLength(jcontents)) return STATUS_INVALID_ARG;
 
     std::vector<common_chat_msg> msgs;
-    msgs.reserve(static_cast<size_t>(n_roles));
-    for (jsize i = 0; i < n_roles; ++i) {
-        auto jrole = static_cast<jstring>(env->GetObjectArrayElement(jroles, i));
-        auto jcontent = static_cast<jstring>(env->GetObjectArrayElement(jcontents, i));
-        common_chat_msg m;
-        m.role = jstring_to_utf8_safe(env, jrole);
-        m.content = jstring_to_utf8_safe(env, jcontent);
-        if (jrole) env->DeleteLocalRef(jrole);
-        if (jcontent) env->DeleteLocalRef(jcontent);
-        if (m.role.empty()) m.role = "user";
-        msgs.push_back(std::move(m));
+    if (!read_messages(env, jroles, jcontents, msgs)) {
+        state().set_last_error("Not enough memory to read the prompt");
+        return STATUS_CONTEXT_FAILED;
     }
-    return generate_internal(env, msgs, max_new_tokens, timeout_millis, temperature, top_p, top_k, repeat_penalty, seed, enable_thinking, enable_prefix_cache, callback);
+    return generate_internal(env, reply_number, msgs, max_new_tokens, timeout_millis, temperature, top_p, top_k, repeat_penalty, seed, enable_thinking, enable_prefix_cache, callback);
 }
 
 JNIEXPORT jstring JNICALL
@@ -1053,7 +1007,6 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGetLastMetricsJson(JNIEnv 
 JNIEXPORT void JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeUnload(JNIEnv *, jobject) {
     auto &s = state();
-    s.abort_requested.store(true, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(s.mutex);
     s.release_model_locked();
     LOGI("Unloaded model and freed native context");
@@ -1062,7 +1015,6 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeUnload(JNIEnv *, jobject) 
 JNIEXPORT void JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeShutdown(JNIEnv *, jobject) {
     auto &s = state();
-    s.abort_requested.store(true, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(s.mutex);
     s.release_model_locked();
     if (s.backend_initialized.load()) {

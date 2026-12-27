@@ -11,11 +11,11 @@ Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), 
 
 ## Boundary
 
-`LlamaNativeBridge` declares 15 native methods: init, shutdown, load, unload, is-loaded, inspect, two generate calls, cancel, last error, metrics, current and peak RSS, topology, and system info. Native state is one process-wide object behind a mutex. No native pointer is exposed to Kotlin.
+`LlamaNativeBridge` declares 14 native methods: init, shutdown, load, unload, is-loaded, inspect, generate, stop, last error, metrics, current and peak RSS, topology, and system info. Native state is one process-wide object behind a mutex. No native pointer is exposed to Kotlin.
 
-Strings cross JNI as UTF-16 with explicit conversion, because JNI's modified UTF-8 breaks on emoji. Tokens are buffered until they form complete UTF-8.
+Strings cross JNI as UTF-16 with explicit conversion, because JNI's modified UTF-8 breaks on emoji. Tokens are buffered until they form complete UTF-8, and bytes that never can become U+FFFD (`elvyn_reply.h`).
 
-Native status codes: 0 ok, 1 not loaded, 2 load failed, 3 context failed, 4 prompt overflow, 5 cancelled, 6 decode failed, 7 invalid argument, 8 max tokens, 9 context limit, 10 corrupt output, 11 timeout.
+Native status codes: 0 ok, 1 not loaded, 2 load failed, 3 context failed, 4 prompt overflow, 5 cancelled, 6 decode failed, 7 invalid argument, 8 max tokens, 9 context limit, 11 timeout (10 is no longer used).
 
 ## Threading: read before changing
 
@@ -35,7 +35,7 @@ sequenceDiagram
 
 - There is one native thread. A coroutine `Mutex` allows one generation at a time.
 - Generation **blocks** that thread. Only the producer may run on it; the collector must run elsewhere. Putting `flowOn(dispatcher)` around the collector caused AUD-001, where long replies hung. `BlockingProducerStreamTest` guards this, so keep its fake engine blocking.
-- `cancelGeneration()` sets an atomic flag that both the decode loop and llama.cpp's abort callback check. It works from any thread. Known gaps: AUD-008.
+- Every reply gets a number when its stream is created. `cancelGeneration()` stops all numbers given out so far, so it also reaches a reply that has not started, and never a later one. The decode loop and llama.cpp's abort callback check it. It works from any thread. Cancelling the collecting coroutine stops that one reply.
 - The load-time smoke test does collect on the native thread. It is safe only because it asks for 8 tokens, below the 64-event buffer. Do not raise that number without changing the structure.
 
 ## Generation
@@ -54,7 +54,7 @@ The cache is still cleared after a stop, timeout or error, so the message after 
 
 ## Open issues
 
-AUD-007 (invalid UTF-8), AUD-008 (lost cancel), AUD-009 (overflow shown as an empty reply), AUD-021 (JNI robustness). See [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
+AUD-007, 008, 009 and 021 are fixed and need a device run. See [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
 
 ## Host test
 
