@@ -8,23 +8,19 @@ jobs:
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    strategy:
-      matrix:
-        include:
-          - { name: app, march: armv8.2-a+dotprod+fp16, kleidi: ON }
-          - { name: i8mm, march: armv8.2-a+dotprod+fp16+i8mm, kleidi: ON }
-          - { name: nokleidi, march: armv8.2-a+dotprod+fp16, kleidi: OFF }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: ./scripts/bootstrap_native.sh
       - run: |
           sudo apt-get install -y clang lld ninja-build > /dev/null
-          cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=${{ matrix.march }} -DGGML_CPU_KLEIDIAI=${{ matrix.kleidi }} > /dev/null
-          cmake --build /tmp/b --target llama-bench llama-server llama-quantize | tail -1
-          mkdir /tmp/out; cp /tmp/b/bin/llama-{bench,server,quantize} /tmp/out; strip /tmp/out/*; ls -l /tmp/out
+          C=third_party/llama.cpp/ggml/src/ggml-cpu; cp probe/elvyn_ternary* $C/
+          printf '#include "elvyn_ternary.cpp"\n#include "elvyn_ternary_buffer.cpp"\n' >> $C/ggml-cpu.cpp
+          cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
+          cmake --build /tmp/b --target llama-bench llama-server | tail -1
+          mkdir /tmp/out; cp /tmp/b/bin/llama-{bench,server} /tmp/out; strip /tmp/out/*
       - uses: actions/upload-artifact@v4
-        with: { name: "bin-${{ matrix.name }}", path: /tmp/out, retention-days: 1 }
+        with: { name: "bin-app", path: /tmp/out, retention-days: 1 }
   curve:
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -32,22 +28,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bin: [app, i8mm, nokleidi]
         model:
-          - { n: q4b, u: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf }
-          - { n: gr3b, u: ibm-granite/granite-4.1-3b-GGUF/resolve/main/granite-4.1-3b-Q4_K_M.gguf }
           - { n: tern4b-q2, u: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf }
+          - { n: tern4b-ptq1, u: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-PTQ1_0.gguf }
+          - { n: tern9b-ptq1, u: prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-PTQ1_0.gguf }
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: "bin-${{ matrix.bin }}", path: /tmp/bin }
+        with: { name: "bin-app", path: /tmp/bin }
       - run: |
           chmod +x /tmp/bin/*; curl -sfL --retry 3 -o /tmp/m.gguf https://huggingface.co/${{ matrix.model.u }}; ls -l /tmp/m.gguf
           B="/tmp/bin/llama-bench -m /tmp/m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 2 -o jsonl"
           for t in 1 2 4; do
-            $B -t $t -p 0 -n 48 2>>/tmp/e; 
-            for u in 1 2 3 4 5 6 8 12 16; do [ $t = 1 ] && [ $u != 4 ] && continue; $B -t $t -p $((u*12)) -n 0 -b $u -ub $u 2>>/tmp/e; done
+            $B -t $t -p 0 -n 48 2>>/tmp/e;
+            for u in 1 2 3 4 5 8 16; do [ $t = 1 ] && [ $u != 4 ] && continue; $B -t $t -p $((u*12)) -n 0 -b $u -ub $u 2>>/tmp/e; done
             $B -t $t -p 256 -n 0 -b 256 -ub 128 2>>/tmp/e
-          done | jq -r '"RESULT ${{ matrix.bin }} ${{ matrix.model.n }} t=\(.n_threads) ub=\(.n_ubatch) p=\(.n_prompt) n=\(.n_gen) \(.avg_ts*100|round/100) tok/s"' || tail -20 /tmp/e
+          done | jq -r '"RESULT elvyn ${{ matrix.model.n }} t=\(.n_threads) ub=\(.n_ubatch) p=\(.n_prompt) n=\(.n_gen) \(.avg_ts*100|round/100) tok/s"' || tail -20 /tmp/e
   spec:
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -56,20 +51,8 @@ jobs:
       fail-fast: false
       matrix:
         cfg:
-          - { n: q4b-plain, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: "", a: "" }
-          - { n: q4b-mtp1, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: "", a: "--spec-type draft-mtp --spec-draft-n-max 1" }
-          - { n: q4b-mtp3, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: "", a: "--spec-type draft-mtp --spec-draft-n-max 3" }
-          - { n: q4b-mtp5, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: "", a: "--spec-type draft-mtp --spec-draft-n-max 5" }
-          - { n: q4b-dflash7, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: oneiron-dev/Qwen3.5-4B-DFlash2-GGUF/resolve/main/qwen3.5-4b-dflash2-Q4_K_M.gguf, a: "--spec-type draft-dflash2 --spec-draft-n-max 7" }
-          - { n: q4b-dflash3, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: oneiron-dev/Qwen3.5-4B-DFlash2-GGUF/resolve/main/qwen3.5-4b-dflash2-Q4_K_M.gguf, a: "--spec-type draft-dflash2 --spec-draft-n-max 3" }
-          - { n: q4b-ngram, m: unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf, d: "", a: "--spec-type ngram-map-k --spec-ngram-map-k-size-n 4 --spec-ngram-map-k-size-m 7" }
-          - { n: unc-plain, m: hletrd/Qwen3.5-4B-Uncensored-GGUF/resolve/main/Qwen3.5-4B-Uncensored-Q4_K_M.gguf, d: "", a: "" }
-          - { n: unc-side3, m: hletrd/Qwen3.5-4B-Uncensored-GGUF/resolve/main/Qwen3.5-4B-Uncensored-Q4_K_M.gguf, d: ttindall/Qwen3.5-4B-MTP-Sidecar-GGUF/resolve/main/Qwen3.5-4B-MTP-sidecar-Q8_0.gguf, a: "--spec-type draft-mtp --spec-draft-n-max 3" }
-          - { n: gr-plain, m: ibm-granite/granite-4.1-3b-GGUF/resolve/main/granite-4.1-3b-Q4_K_M.gguf, d: "", a: "" }
-          - { n: gr-350m3, m: ibm-granite/granite-4.1-3b-GGUF/resolve/main/granite-4.1-3b-Q4_K_M.gguf, d: ibm-granite/granite-4.0-350m-GGUF/resolve/main/granite-4.0-350m-Q4_0.gguf, a: "--spec-type draft-simple --spec-draft-n-max 3" }
-          - { n: gr-ngram, m: ibm-granite/granite-4.1-3b-GGUF/resolve/main/granite-4.1-3b-Q4_K_M.gguf, d: "", a: "--spec-type ngram-map-k --spec-ngram-map-k-size-n 4 --spec-ngram-map-k-size-m 7" }
-          - { n: tern-plain, m: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf, d: "", a: "" }
-          - { n: tern-side3, m: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf, d: ttindall/Qwen3.5-4B-MTP-Sidecar-GGUF/resolve/main/Qwen3.5-4B-MTP-sidecar-Q8_0.gguf, a: "--spec-type draft-mtp --spec-draft-n-max 3" }
+          - { n: tern-new, m: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf, d: "", a: "" }
+          - { n: tern-new-side3, m: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf, d: ttindall/Qwen3.5-4B-MTP-Sidecar-GGUF/resolve/main/Qwen3.5-4B-MTP-sidecar-Q8_0.gguf, a: "--spec-type draft-mtp --spec-draft-n-max 3" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -79,4 +62,12 @@ jobs:
           chmod +x /tmp/bin/*; curl -sfL --retry 3 -o /tmp/m.gguf https://huggingface.co/${{ matrix.cfg.m }}
           D=""; if [ -n "${{ matrix.cfg.d }}" ]; then curl -sfL --retry 3 -o /tmp/d.gguf https://huggingface.co/${{ matrix.cfg.d }}; D="-md /tmp/d.gguf"; fi
           python3 probe/run.py ${{ matrix.cfg.n }} 200 -v -m /tmp/m.gguf -t 4 $D ${{ matrix.cfg.a }}
-          grep -i "kleidi\|spec\|draft\|n_rs_seq" /tmp/server.log | head -30
+          grep -i "TERNARY\|kleidi\|spec\|draft" /tmp/server.log | head -30
+  info:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - run: |
+          for r in prism-ml/Ternary-Bonsai-2-4B-gguf prism-ml/Ternary-Bonsai-2-2B-gguf AtomicChat/Ternary-Bonsai-2-4B-Uncensored-LoRA-GGUF; do
+            echo "RESULT == $r"; curl -sL "https://huggingface.co/api/models/$r?blobs=true" | jq -r '"RESULT license " + ((.cardData.license // "?")|tostring)+" rev "+.sha, (.siblings[]? | select(.rfilename|endswith(".gguf")) | "RESULT \(.rfilename) \(.size) \(.lfs.sha256)")'
+          done
