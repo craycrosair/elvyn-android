@@ -171,3 +171,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Fix | `MainActivity.kt`, `ChatScreen.kt`, `ProjectsAndMemoryScreens.kt`, `MarkdownRenderer.kt`, `MainViewModel.kt` | - | See BUG-047. |
 | Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 128 tests, 0 failed (126 before). |
 | Device | `adb` not available | - | No phone run. The emulator workflow opens Memory, presses Back and watches a reply grow. |
+
+## 2026-12-27 — Open-Source Licences (AUD-019)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Texts | Licence files in the pinned llama.cpp, the PDFBox 2.0.27 jar, the Bouncy Castle jar, SQLCipher's licence page and the Unicode licence in the JDK | 0 | 12 entries, 35 KB, about 9 KB in the APK. |
+| Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 130 tests, 0 failed (128 before). |
+| Device | `adb` not available | - | The screen has not been opened on a device. |

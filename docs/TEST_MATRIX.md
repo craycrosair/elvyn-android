@@ -48,7 +48,9 @@
 | T-044 | Files | Backups are verified after writing; reads stop at their limit | Host unit + device | Only an exact copy counts; an endless stream uses about 1 MB for a 1 MB limit | **HOST-TESTED (device pending)** | `SafeFilesTest` |
 | T-045 | UI | Back, and a reply that moves on screen while it is written | Emulator, driven by taps | Back returns to the chat; two pictures of a running reply differ | **IN CI** | `scripts/emulator_self_test.sh`, `NavigationTest` |
 
-**Current result (2026-12-27, screens): 128 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
+**Current result (2026-12-27, licences): 130 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
+
+**Earlier (2026-12-27, screens): 128 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
 
 **Earlier (2026-12-27, files and downloads): 126 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
 
