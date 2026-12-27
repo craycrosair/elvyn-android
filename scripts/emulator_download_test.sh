@@ -71,17 +71,20 @@ look() { # name: what a screen reader would see
     for _ in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -q "dumped to" && break; sleep 1; done
     adb exec-out cat /sdcard/ui.xml > "$OUT/$1.xml"
 }
-tap() { # screen that was just written, text to tap, in any case
+tap() { # screen that was just written, text to tap in any case, text that the right one of several is closest to
     local at
-    at=$(python3 - "$OUT/$1.xml" "$2" <<'PY'
+    at=$(python3 - "$OUT/$1.xml" "$2" "${3:-}" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
-for node in ET.parse(sys.argv[1]).iter("node"):
-    if sys.argv[2].lower() in (node.get("text", "").lower(), node.get("content-desc", "").lower()):
-        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
-        print((x1 + x2) // 2, (y1 + y2) // 2)
-        break
-else:
-    sys.exit(f"'{sys.argv[2]}' is not on the screen")
+screen, wanted, near = sys.argv[1:]
+nodes = []
+for node in ET.parse(screen).iter("node"):
+    x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+    nodes.append(((node.get("text", "").lower(), node.get("content-desc", "").lower()), (x1 + x2) // 2, (y1 + y2) // 2))
+found = [(x, y) for words, x, y in nodes if wanted.lower() in words]
+marks = [y for words, x, y in nodes if near and near.lower() in words[0]]
+if not found or (near and not marks):
+    sys.exit(f"'{wanted}' is not on the screen")
+print(*min(found, key=lambda at: abs(at[1] - marks[0]) if marks else 0))
 PY
     ) || return 1
     # shellcheck disable=SC2086
@@ -189,9 +192,9 @@ if [ "$sdk" -lt 34 ]; then online disable; fi
 adb shell cmd statusbar expand-notifications; sleep 3
 picture shade; look shade
 if ! tap shade "Cancel"; then
-    # A single notification may be folded.
-    tap shade "Downloading a model" || tap shade "Expand" || true
-    adb shell cmd statusbar expand-notifications; sleep 1; look shade; if ! tap shade "Cancel"; then
+    # Folded below the notifications of Android itself.
+    tap shade "Expand" "Qwen3.5-2B" || true
+    picture shade; look shade; if ! tap shade "Cancel"; then
         fail "no Cancel in the notification"
         grep -oE '(text|content-desc)="[^"]+"' "$OUT/shade.xml" | head -40
         explain
