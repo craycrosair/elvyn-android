@@ -16,7 +16,7 @@ try:
         r=json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:9931/v1/chat/completions",json.dumps(body).encode(),{"Content-Type":"application/json"}),timeout=900))
         x=r["timings"]; k=tot.setdefault(kind,[0,0,0,0,0,0]); 
         for i,v in enumerate([x["predicted_n"],x["predicted_ms"],x.get("draft_n",0),x.get("draft_n_accepted",0),x["prompt_n"],x["prompt_ms"]]): k[i]+=v
-        if len(sys.argv)>3 and sys.argv[3]=="-v": print(kind,q[:40],"->",r["choices"][0]["message"]["content"][:300].replace("\n"," / "))
+        if len(sys.argv)>3 and sys.argv[3]=="-v": print("TEXT",label,kind,q[:40],"->",(r["choices"][0]["message"].get("content") or "")[:700].replace("\n"," / "))
     a=[sum(v[i] for v in tot.values()) for i in range(6)]
     f=lambda k:f"{1000*k[0]/k[1]:.2f} tok/s acc {k[3]}/{k[2]} steps {k[0]-k[3]} tok/step {k[0]/max(1,k[0]-k[3]):.2f}"
     rss=[l for l in open(f"/proc/{p.pid}/status") if l.startswith("VmHWM")][0].split()[1]

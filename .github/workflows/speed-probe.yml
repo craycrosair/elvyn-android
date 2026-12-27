@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  perf:
+  build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -13,11 +13,39 @@ jobs:
         with: { persist-credentials: false }
       - run: ./scripts/bootstrap_native.sh
       - run: |
-          (curl -sfL --retry 3 -o /tmp/tern.gguf https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf; curl -sfL --retry 3 -o /tmp/q4.gguf https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf) &
-          sudo apt-get update -qq; sudo apt-get install -y clang lld ninja-build linux-tools-common linux-tools-$(uname -r) > /dev/null
-          C=third_party/llama.cpp/ggml/src/ggml-cpu; cp probe/elvyn_ternary* $C/
-          printf '#include "elvyn_ternary.cpp"\n#include "elvyn_ternary_buffer.cpp"\n' >> $C/ggml-cpu.cpp
+          sudo apt-get install -y clang lld ninja-build > /dev/null
           cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
-          cmake --build /tmp/b --target llama-bench | tail -1; wait
+          cmake --build /tmp/b --target llama-bench llama-server | tail -1
+          mkdir /tmp/out; cp /tmp/b/bin/llama-{bench,server} /tmp/out; strip /tmp/out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: "bin-app", path: /tmp/out, retention-days: 1 }
+  info:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
       - run: |
-          for m in tern q4; do for t in 1 2 4; do echo "RESULT == $m t=$t"; /tmp/b/bin/llama-bench -m /tmp/$m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 2 -t $t -p 256 -n 32 -b 256 -ub 128 2>&1 | grep "tg32\|pp256" | sed 's/^/RESULT /'; done; done
+          for r in Aleph-Alpha/Bienenelfe-Mini-GGUF Me-Daniel/Bienenelfe-Mini-GGUF inclusionAI/Ling-3.0-tiny-GGUF inclusionAI/Ling-3.0-tiny unsloth/Ling-3.0-tiny-GGUF bartowski/inclusionAI_Ling-3.0-tiny-GGUF mradermacher/Ling-3.0-tiny-Uncensored-i1-GGUF mradermacher/Ling-3.0-tiny-Uncensored-GGUF alexwkleung/Ling-3.0-tiny-Abliterated-GGUF youtonghy/Ling-3.0-tiny-abliterated-GGUF trohrbaugh/Ling-3.0-tiny-heretic-v3 keinebenutzer/Bienenelfe-Mini-FREI unsloth/granite-4.0-h-tiny-GGUF; do
+            echo "RESULT == $r"; curl -sL "https://huggingface.co/api/models/$r?blobs=true" | jq -r '"RESULT license " + ((.cardData.license // "?")|tostring)+" base "+((.cardData.base_model // "?")|tostring)+" dl "+((.downloads//0)|tostring)+" rev "+(.sha//"none"), (.siblings[]? | select(.rfilename|endswith(".gguf")) | "RESULT \(.rfilename) \(.size) \(.lfs.sha256)")'
+          done
+  moe:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+          - { n: bienen-iq3m, m: Me-Daniel/Bienenelfe-Mini-GGUF/resolve/main/Bienenelfe-Mini-5.4G-IQ3_M.gguf }
+          - { n: bienen-iq4xs, m: Me-Daniel/Bienenelfe-Mini-GGUF/resolve/main/Bienenelfe-Mini-6.5G-IQ4_XS.gguf }
+          - { n: ling-iq3xxs, m: Me-Daniel/Ling-3.0-tiny-3GB-GGUF/resolve/main/Ling-3.0-tiny-IQ3_XXS-refined.gguf }
+          - { n: ling-q4km, m: "mradermacher/Ling-3.0-tiny-Uncensored-GGUF/resolve/main/Ling-3.0-tiny-Uncensored.Q4_K_M.gguf" }
+          - { n: granite-tiny, m: unsloth/granite-4.0-h-tiny-GGUF/resolve/main/granite-4.0-h-tiny-Q4_K_M.gguf }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: bin-app, path: /tmp/bin }
+      - run: |
+          chmod +x /tmp/bin/*; curl -sfL --retry 3 -o /tmp/m.gguf https://huggingface.co/${{ matrix.cfg.m }}; ls -l /tmp/m.gguf
+          for nr in 0 1; do for t in 1 2 4; do /tmp/bin/llama-bench -m /tmp/m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 2 -t $t -p 256 -n 48 -b 256 -ub 128 --repack $nr -o jsonl 2>>/tmp/e | jq -r '"RESULT ${{ matrix.cfg.n }} repack='$nr' t=\(.n_threads) p=\(.n_prompt) n=\(.n_gen) \(.avg_ts*100|round/100) tok/s"'; done; done; tail -5 /tmp/e
+          python3 probe/run.py ${{ matrix.cfg.n }} 250 -v -m /tmp/m.gguf -t 4
