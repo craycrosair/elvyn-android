@@ -1,0 +1,23 @@
+name: Speed probe
+on:
+  push:
+    branches: [feature/reply-speed-probe]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - run: |
+          lscpu; free -g; df -h /; grep -m1 Features /proc/cpuinfo
+          for r in unsloth/Qwen3.5-4B-MTP-GGUF ttindall/Qwen3.5-4B-MTP-Sidecar-GGUF oneiron-dev/Qwen3.5-4B-DFlash2-GGUF \
+            hletrd/Qwen3.5-4B-Uncensored-GGUF unsloth/Qwen3.5-0.8B-GGUF unsloth/Qwen3.5-2B-MTP-GGUF ibm-granite/granite-4.0-350m-GGUF \
+            ibm-granite/granite-4.0-h-350m-GGUF ibm-granite/granite-4.0-1b-GGUF prism-ml/Bonsai-4B-gguf prism-ml/Bonsai-8B-gguf prism-ml/Ternary-Bonsai-4B-gguf \
+            prism-ml/Ternary-Bonsai-8B-gguf prism-ml/Ternary-Bonsai-2-9B-gguf LiquidAI/LFM2.5-8B-A1B-GGUF ibm-granite/granite-4.0-h-tiny-GGUF; do
+            echo "== $r"; curl -sL "https://huggingface.co/api/models/$r?blobs=true" | jq -r '"license " + ((.cardData.license // "?")|tostring), (.siblings[]? | select(.rfilename|endswith(".gguf")) | "\(.rfilename) \(.size) \(.lfs.sha256)")'
+          done
+          for q in "granite-4.1 dflash" "granite-4.1 eagle3" "granite-4.1 dspark" "granite 4.1 350m" "granite-4.1 draft" "Bonsai uncensored" "Bonsai-2 gguf" "Ternary-Bonsai-2" "Qwen3.5-4B mtp uncensored" "Qwen3.5-4B d2t" "Qwen3.5-4B dspark"; do
+            echo "?? $q"; curl -sG "https://huggingface.co/api/models" --data-urlencode "search=$q" --data-urlencode limit=25 | jq -r '.[]|"\(.id) \(.downloads)"'
+          done
+          echo "?? author ibm-granite 4.1"; curl -s "https://huggingface.co/api/models?author=ibm-granite&search=granite-4&limit=100" | jq -r '.[].id'
