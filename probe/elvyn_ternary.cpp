@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 #if defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
 #include <arm_neon.h>
@@ -110,6 +109,24 @@ inline void add_input(int32x4_t (&acc)[kCount][2], const uint8x16_t (&w)[2][4], 
     }
 }
 
+/** The rounding of Q8_0. Returns the scale, in full precision. */
+inline float round_inputs(const float *x, int8_t *rounded) {
+    float32x4_t v[8];
+    for (int i = 0; i < 8; ++i) v[i] = vld1q_f32(x + 4 * i);
+    float32x4_t peaks = vabsq_f32(v[0]);
+    for (int i = 1; i < 8; ++i) peaks = vmaxq_f32(peaks, vabsq_f32(v[i]));
+    const float scale = vmaxvq_f32(peaks) / 127.0f;
+    const float inverse = scale != 0.0f ? 1.0f / scale : 0.0f;
+    int16x8_t w[4];
+    for (int i = 0; i < 4; ++i) {
+        w[i] = vcombine_s16(vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(v[2 * i], inverse))),
+                            vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(v[2 * i + 1], inverse))));
+    }
+    vst1q_s8(rounded, vcombine_s8(vqmovn_s16(w[0]), vqmovn_s16(w[1])));
+    vst1q_s8(rounded + 16, vcombine_s8(vqmovn_s16(w[2]), vqmovn_s16(w[3])));
+    return scale;
+}
+
 /** Eight rows and one input. Here the four columns that belong together sit in one lane of the input's register. */
 inline void add_single(int32x4_t (&acc)[2], const uint8x16_t (&w)[2][4], int8x16_t y) {
     for (int half = 0; half < 2; ++half) {
@@ -171,6 +188,16 @@ void multiply_rows(const PackedWeights<kScales> *w, const PreparedInputs *y, int
 }
 
 #else
+
+/** The rounding of Q8_0. Returns the scale, in full precision. */
+inline float round_inputs(const float *x, int8_t *rounded) {
+    float peak = 0.0f;
+    for (int j = 0; j < kInputColumns; ++j) peak = std::max(peak, std::fabs(x[j]));
+    const float scale = peak / 127.0f;
+    const float inverse = scale != 0.0f ? 1.0f / scale : 0.0f;
+    for (int j = 0; j < kInputColumns; ++j) rounded[j] = static_cast<int8_t>(std::round(x[j] * inverse));
+    return scale;
+}
 
 template <int kScales, int kCount>
 void multiply_rows(const PackedWeights<kScales> *w, const PreparedInputs *y, int64_t n_blocks, float *out, size_t stride) {
@@ -260,16 +287,12 @@ void ternary_prepare(const float *inputs, size_t input_stride, int64_t n_columns
         for (int i = 0; i < count; ++i) {
             const float *x = inputs + (group * kInputs + i) * input_stride + b * kColumns;
             for (int k = 0; k < kInputBlocks; ++k, x += kInputColumns) {
-                // The same rounding as Q8_0, but with the scale in full precision.
-                float peak = 0.0f;
-                for (int j = 0; j < kInputColumns; ++j) peak = std::max(peak, std::fabs(x[j]));
-                const float scale = peak / 127.0f;
-                const float inverse = scale != 0.0f ? 1.0f / scale : 0.0f;
+                int8_t rounded[kInputColumns];
+                const float scale = round_inputs(x, rounded);
                 int32_t sum = 0;
                 for (int j = 0; j < kInputColumns; ++j) {
-                    const auto value = static_cast<int8_t>(std::round(x[j] * inverse));
-                    out->values[(k * kInputColumns + j) / 4][i][j % 4] = value;
-                    sum += value;
+                    out->values[(k * kInputColumns + j) / 4][i][j % 4] = rounded[j];
+                    sum += rounded[j];
                 }
                 out->scale[k][i] = scale;
                 out->sum[k][i] = sum;

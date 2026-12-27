@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  perf:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -13,61 +13,14 @@ jobs:
         with: { persist-credentials: false }
       - run: ./scripts/bootstrap_native.sh
       - run: |
-          sudo apt-get install -y clang lld ninja-build > /dev/null
+          (curl -sfL --retry 3 -o /tmp/tern.gguf https://huggingface.co/prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf; curl -sfL --retry 3 -o /tmp/q4.gguf https://huggingface.co/unsloth/Qwen3.5-4B-MTP-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf) &
+          sudo apt-get update -qq; sudo apt-get install -y clang lld ninja-build linux-tools-common linux-tools-$(uname -r) > /dev/null
           C=third_party/llama.cpp/ggml/src/ggml-cpu; cp probe/elvyn_ternary* $C/
           printf '#include "elvyn_ternary.cpp"\n#include "elvyn_ternary_buffer.cpp"\n' >> $C/ggml-cpu.cpp
+          python3 probe/opprof.py $C/ggml-cpu.c
           cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
-          cmake --build /tmp/b --target llama-bench llama-server | tail -1
-          mkdir /tmp/out; cp /tmp/b/bin/llama-{bench,server} /tmp/out; strip /tmp/out/*
-      - uses: actions/upload-artifact@v4
-        with: { name: "bin-app", path: /tmp/out, retention-days: 1 }
-  curve:
-    needs: build
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        model:
-          - { n: tern4b-q2, u: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf }
-          - { n: tern4b-ptq1, u: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-PTQ1_0.gguf }
-          - { n: tern9b-ptq1, u: prism-ml/Ternary-Bonsai-2-9B-gguf/resolve/main/Ternary-Bonsai-2-9B-PTQ1_0.gguf }
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: "bin-app", path: /tmp/bin }
+          cmake --build /tmp/b --target llama-bench | tail -1; wait
       - run: |
-          chmod +x /tmp/bin/*; curl -sfL --retry 3 -o /tmp/m.gguf https://huggingface.co/${{ matrix.model.u }}; ls -l /tmp/m.gguf
-          B="/tmp/bin/llama-bench -m /tmp/m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 2 -o jsonl"
-          for t in 1 2 4; do
-            $B -t $t -p 0 -n 48 2>>/tmp/e;
-            for u in 1 2 3 4 5 8 16; do [ $t = 1 ] && [ $u != 4 ] && continue; $B -t $t -p $((u*12)) -n 0 -b $u -ub $u 2>>/tmp/e; done
-            $B -t $t -p 256 -n 0 -b 256 -ub 128 2>>/tmp/e
-          done | jq -r '"RESULT elvyn ${{ matrix.model.n }} t=\(.n_threads) ub=\(.n_ubatch) p=\(.n_prompt) n=\(.n_gen) \(.avg_ts*100|round/100) tok/s"' || tail -20 /tmp/e
-  spec:
-    needs: build
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        cfg:
-          - { n: tern-new, m: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf, d: "", a: "" }
-          - { n: tern-new-side3, m: prism-ml/Ternary-Bonsai-2-4B-gguf/resolve/main/Ternary-Bonsai-2-4B-Q2_0.gguf, d: ttindall/Qwen3.5-4B-MTP-Sidecar-GGUF/resolve/main/Qwen3.5-4B-MTP-sidecar-Q8_0.gguf, a: "--spec-type draft-mtp --spec-draft-n-max 3" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
-        with: { name: bin-app, path: /tmp/bin }
-      - run: |
-          chmod +x /tmp/bin/*; curl -sfL --retry 3 -o /tmp/m.gguf https://huggingface.co/${{ matrix.cfg.m }}
-          D=""; if [ -n "${{ matrix.cfg.d }}" ]; then curl -sfL --retry 3 -o /tmp/d.gguf https://huggingface.co/${{ matrix.cfg.d }}; D="-md /tmp/d.gguf"; fi
-          python3 probe/run.py ${{ matrix.cfg.n }} 200 -v -m /tmp/m.gguf -t 4 $D ${{ matrix.cfg.a }}
-          grep -i "TERNARY\|kleidi\|spec\|draft" /tmp/server.log | head -30
-  info:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - run: |
-          for r in prism-ml/Ternary-Bonsai-2-4B-gguf prism-ml/Ternary-Bonsai-2-2B-gguf AtomicChat/Ternary-Bonsai-2-4B-Uncensored-LoRA-GGUF; do
-            echo "RESULT == $r"; curl -sL "https://huggingface.co/api/models/$r?blobs=true" | jq -r '"RESULT license " + ((.cardData.license // "?")|tostring)+" rev "+.sha, (.siblings[]? | select(.rfilename|endswith(".gguf")) | "RESULT \(.rfilename) \(.size) \(.lfs.sha256)")'
-          done
+          for m in tern q4; do for t in 1 2 4; do echo "RESULT == $m t=$t"; /tmp/b/bin/llama-bench -m /tmp/$m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 1 -t $t -p 0 -n 32 2>&1 | grep "OPPROF\|tg32" | sed 's/^/RESULT /'; done; done
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 > /dev/null
+          for m in tern q4; do perf record -F 499 -e cpu-clock -o /tmp/p.$m /tmp/b/bin/llama-bench -m /tmp/$m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 3 --no-warmup -t 4 -p 0 -n 64 > /dev/null 2>&1; echo "RESULT perf $m"; perf report -i /tmp/p.$m --stdio --no-children 2>/dev/null | grep -v "^#" | head -25 | sed 's/^/RESULT /'; done
