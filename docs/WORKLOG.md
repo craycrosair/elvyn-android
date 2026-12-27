@@ -137,3 +137,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Native host tests | `./scripts/native_host_tests.sh` | 0 | 3 of 3 pass. |
 | Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 90 tests, 0 failed (74 before). |
 | Device | `adb` not available | - | No device tests run. |
+
+## 2026-12-27 — Chat Turns (AUD-010, 011, 020, 027)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Fix | `ChatTurnPlanner.kt`, `GenerationSessionController.kt`, `MainViewModel.kt`, `WorkModes.kt` | - | See BUG-044. |
+| Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 97 tests, 0 failed (90 before). |
+| Device | `adb` not available | - | No device tests run. |

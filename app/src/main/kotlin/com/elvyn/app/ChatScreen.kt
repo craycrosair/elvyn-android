@@ -696,7 +696,7 @@ fun ChatScreen(
     state.modeDownloadRequest?.let { entry ->
         ModelDownloadDialog(
             entry = entry,
-            reason = "This chat's mode needs a model that isn't on this phone yet. Your message is kept as a draft.",
+            reason = "This chat's mode needs a model that isn't on this phone yet. Your message is kept.",
             onConfirm = { onDownloadCatalog(entry); onDismissModeDownload() },
             onDismiss = onDismissModeDownload,
         )

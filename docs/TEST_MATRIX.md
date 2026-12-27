@@ -40,8 +40,12 @@
 | T-036 | Performance | The beginning of the prompt stays the same between messages | Host unit | Per-message data sits in the newest message, still fenced; history moves in steps and fits the budget | **PASS (host)** | `AgentCoreTest` (2 new cases) |
 | T-037 | Replies | Stop reaches a reply that has not started and no later one; cancelling the reader stops native work before the first word | Host unit + native + device | Native work never starts for a stopped reply; the next reply runs | **HOST-TESTED (device pending)** | `NativeReplyStreamTest`, `elvyn_reply_test` |
 | T-038 | Replies | A prompt that does not fit, an empty reply and a failed save are errors with a reason | Host unit + device | Never stored as a complete message; partial text is kept | **HOST-TESTED (device pending)** | `GenerationSessionControllerTest`, `TokenEstimateTest` |
+| T-039 | Chat | Regenerate answers the stored question again without the old turn in the prompt | Host unit + device | Same question message; history ends before it; stopped replies count as far as they got | **HOST-TESTED (device pending)** | `ChatTurnPlannerTest` |
+| T-040 | Chat | Only one message can be prepared or answered at a time | Host unit + device | 8 simultaneous claims give 1; nothing is written after shutdown waited | **HOST-TESTED (device pending)** | `GenerationSessionControllerTest` |
 
-**Current result (2026-12-27, reply engine fixes): 90 unit tests, 0 failed, and 3 native host tests pass on a development machine.** The unit tests ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
+**Current result (2026-12-27, chat turns): 97 unit tests, 0 failed, on a development machine.** They ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
+
+**Earlier (2026-12-27, reply engine fixes): 90 unit tests, 0 failed, and 3 native host tests pass on a development machine.** The unit tests ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
 
 **Earlier (2026-12-27, faster reply start): the unit test task passes with 56 tests in the source and none ignored, and both native host tests pass ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52118699901)).** The 2 new ones are in `AgentCoreTest`.
 

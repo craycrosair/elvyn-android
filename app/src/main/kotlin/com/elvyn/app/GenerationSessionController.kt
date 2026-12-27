@@ -3,6 +3,7 @@ package com.elvyn.app
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.Clock
 import com.elvyn.core.common.DocumentCitation
+import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GenerationDiagnostics
 import com.elvyn.core.common.GenerationFinishReason
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 data class ActiveGenerationSnapshot(
     val isGenerating: Boolean = false,
@@ -67,6 +69,26 @@ class GenerationSessionController(
     @Volatile
     private var activeJob: Job? = null
 
+    /** The turn that is being prepared or answered. Only one can exist, whoever asks and from whichever thread. */
+    private val turnLock = Any()
+    private val currentTurn = AtomicReference<TurnSlot?>(null)
+
+    /** Permission to answer one message. Give it back with [releaseTurn] when no reply was started. */
+    class TurnSlot internal constructor() {
+        internal val started = AtomicBoolean(false)
+    }
+
+    /**
+     * Claims the next reply before anything is saved. Null while another message is being prepared or answered, so a
+     * double tap cannot store the message twice (AUD-011).
+     */
+    fun claimTurn(): TurnSlot? = TurnSlot().takeIf { currentTurn.compareAndSet(null, it) }
+
+    /** Safe to call always: it does nothing once the reply has started, because the reply gives the slot back itself. */
+    fun releaseTurn(slot: TurnSlot) {
+        if (!slot.started.get()) currentTurn.compareAndSet(slot, null)
+    }
+
     fun hasDirtyFrame(): Boolean = dirty.get()
 
     /** Returns current accumulated live text without mutating the dirty flag (for re-attaching UI). */
@@ -84,7 +106,9 @@ class GenerationSessionController(
         }
     }
 
+    /** The result arrives through [state]: the snapshot after this reply is not generating and holds its error, if any. */
     fun startGeneration(
+        slot: TurnSlot,
         conversationId: String,
         projectId: String?,
         parentUserMessageId: String,
@@ -93,9 +117,10 @@ class GenerationSessionController(
         settings: GenerationSettings,
         citations: List<DocumentCitation>,
         memoryReceipts: List<PersistenceReceipt>,
-        onFinished: (conversationId: String, errorBanner: String?) -> Unit,
-    ): Boolean {
-        if (activeJob?.isActive == true) return false
+    ): ElvynResult<Unit> = synchronized(turnLock) {
+        if (currentTurn.get() !== slot || !slot.started.compareAndSet(false, true)) {
+            return@synchronized ElvynResult.Err(ElvynError.Conflict("This reply was cancelled before it started."))
+        }
         val placeholderId = ids.newId("msg")
         val startedAt = clock.nowMs()
 
@@ -118,12 +143,14 @@ class GenerationSessionController(
             memoryReceipts = memoryReceipts,
             createdAtMs = startedAt,
         )
-        val placeholderInsert = store.save(placeholder, updateActiveLeaf = true)
+        val placeholderInsert = save(placeholder, updateActiveLeaf = true)
         if (placeholderInsert is ElvynResult.Err) {
-            onFinished(conversationId, "Failed to persist reply placeholder: ${placeholderInsert.error.message}")
-            return false
+            currentTurn.compareAndSet(slot, null)
+            return@synchronized ElvynResult.Err(ElvynError.DatabaseError("The reply could not be stored: ${placeholderInsert.error.message}"))
         }
 
+        // Made before the Stop button appears: Stop covers replies from the moment their stream exists.
+        val stream = coordinator.generateStreamMessages(turns, settings)
         _state.value = ActiveGenerationSnapshot(
             isGenerating = true,
             conversationId = conversationId,
@@ -145,10 +172,7 @@ class GenerationSessionController(
             val checkpointIntervalMs = 1_500L
 
             try {
-                coordinator.generateStreamMessages(
-                    turns = turns,
-                    settings = settings,
-                ).collect { ev ->
+                stream.collect { ev ->
                     when (ev) {
                         GenerationEvent.PrefillStarted -> Unit
                         is GenerationEvent.Token -> {
@@ -164,7 +188,7 @@ class GenerationSessionController(
                                 val (aSnap, tSnap) = synchronized(bufLock) {
                                     ansBuf.toString() to thinkBuf.toString().takeIf { it.isNotBlank() }
                                 }
-                                store.save(
+                                save(
                                     placeholder.copy(
                                         content = aSnap,
                                         thinkingContent = tSnap,
@@ -228,16 +252,17 @@ class GenerationSessionController(
                 if (finalStatus != MessageStatus.CANCELLED) finalStatus = MessageStatus.ERROR
             }
             val finalMsg = placeholder.copy(
-                content = finalAnswer.ifBlank { errorMsg ?: "(cancelled before output)" },
+                content = finalAnswer.ifBlank { errorMsg ?: ChatTurnPlanner.CANCELLED_BEFORE_OUTPUT },
                 thinkingContent = finalThinking,
                 status = finalStatus,
                 tokenStats = finalStats,
                 generationDiagnostics = finalDiagnostics,
             )
             // The placeholder already made this reply the end of the chat. Doing it again would undo a branch picked meanwhile.
-            val saved = store.save(finalMsg, updateActiveLeaf = false)
+            val saved = save(finalMsg, updateActiveLeaf = false)
             if (saved is ElvynResult.Err) errorMsg = "The reply could not be saved: ${saved.error.message}"
             dirty.set(false)
+            currentTurn.compareAndSet(slot, null)
             _state.value = ActiveGenerationSnapshot(
                 isGenerating = false,
                 conversationId = null,
@@ -248,9 +273,15 @@ class GenerationSessionController(
                 errorMessage = errorMsg,
                 revision = clock.nowMs(),
             )
-            onFinished(conversationId, errorMsg)
         }
-        return true
+        ElvynResult.Ok(Unit)
+    }
+
+    /** A failed write must not leave the chat stuck in "generating". */
+    private fun save(message: ChatMessage, updateActiveLeaf: Boolean): ElvynResult<*> = try {
+        store.save(message, updateActiveLeaf)
+    } catch (e: Exception) {
+        ElvynResult.Err(ElvynError.DatabaseError(e.message ?: "Database write failed.", e))
     }
 
     fun cancelGeneration() {
@@ -262,6 +293,10 @@ class GenerationSessionController(
      * callers close SQLCipher or checkpoint WAL (prevents post-close database writes).
      */
     suspend fun cancelAndAwait() {
+        // A message that is still being prepared loses its claim, so it cannot start a reply after this returns.
+        synchronized(turnLock) {
+            currentTurn.get()?.let(::releaseTurn)
+        }
         coordinator.cancelGeneration()
         val job = activeJob
         if (job != null && job.isActive) {

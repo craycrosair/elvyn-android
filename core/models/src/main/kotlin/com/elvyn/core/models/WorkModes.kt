@@ -46,17 +46,20 @@ object WorkModes {
 
     /** Settings for a new chat in [mode]. Everything not listed here follows the user's own defaults. */
     fun settingsFor(mode: WorkMode?, defaults: GenerationSettings): GenerationSettings {
-        if (mode == null) return defaults.copy(workMode = null)
-        return defaults.copy(
+        if (mode == null) return withReplyTime(defaults.copy(workMode = null))
+        return withReplyTime(defaults).copy(
             workMode = mode,
             temperature = when (mode) {
                 WorkMode.EVERYDAY -> defaults.temperature
                 WorkMode.CODING -> 0.2f
                 WorkMode.PENTEST -> 0.4f
             },
-            timeoutMillis = maxOf(defaults.timeoutMillis, MIN_TIMEOUT_MILLIS),
         )
     }
+
+    /** Every reply gets enough time, also in chats that were made before modes existed and stored the old two minutes. */
+    fun withReplyTime(settings: GenerationSettings): GenerationSettings =
+        settings.copy(timeoutMillis = maxOf(settings.timeoutMillis, MIN_TIMEOUT_MILLIS))
 
     /**
      * The user's own choice wins while it is installed. Otherwise the default model is used, recognised by its catalog

@@ -89,3 +89,8 @@
 - **Why:** Qwen3.5 read the whole chat again for every message, so the wait before the first word grew with the chat. Retrieved memories in the system prompt caused the same on every model whenever they changed.
 - **Cost:** two snapshots in RAM, 105 MB together for Qwen3.5-4B, on top of the 2.7 GB model. Granite needs none. `scripts/check_mode_models.sh` prints the size.
 - **Rejected:** another Everyday model (the owner chose this one), and saving snapshots to storage (writes private data to disk for little gain).
+
+### ADR-021 — One Answer At A Time, Ten Minutes For Every Chat
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending). Extends ADR-019.
+- **Decision:** A message claims the next reply before anything is stored. Regenerate adds a second answer under the same question instead of storing the question again. Every chat gets the ten minutes that ADR-019 gave to modes, because a 4B model is just as slow without one. Text of a reply the user stopped counts as part of the chat.
+- **Consequences:** The old answer stays in the database beside the new one and is not shown. A message in a project's chat always belongs to that project, also when the chat was opened from the overview.

@@ -1,0 +1,49 @@
+package com.elvyn.app
+
+import com.elvyn.core.common.ChatMessage
+import com.elvyn.core.common.MessageRole
+import com.elvyn.core.common.MessageStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** AUD-010: regenerating sent the old question and the old answer along with the question asked again. */
+class ChatTurnPlannerTest {
+    private fun message(id: String, role: MessageRole, content: String, status: MessageStatus = MessageStatus.COMPLETE) =
+        ChatMessage(id = id, conversationId = "c", projectId = null, parentMessageId = null, role = role, content = content, status = status, createdAtMs = 0L)
+
+    private val first = message("u1", MessageRole.USER, "first question")
+    private val firstAnswer = message("a1", MessageRole.ASSISTANT, "first answer")
+    private val second = message("u2", MessageRole.USER, "second question")
+    private val secondAnswer = message("a2", MessageRole.ASSISTANT, "second answer")
+
+    @Test
+    fun regeneratingLeavesTheOldQuestionAndAnswerOutOfTheHistory() {
+        val plan = ChatTurnPlanner.regenerate(listOf(first, firstAnswer, second, secondAnswer))!!
+        assertEquals("The new answer hangs under the question that is already stored", second, plan.question)
+        assertEquals(listOf(first, firstAnswer), plan.before)
+    }
+
+    @Test
+    fun regeneratingTheFirstMessageStartsFromAnEmptyChat() {
+        val plan = ChatTurnPlanner.regenerate(listOf(first, firstAnswer))!!
+        assertEquals(first, plan.question)
+        assertEquals(emptyList<ChatMessage>(), plan.before)
+        assertNull(ChatTurnPlanner.regenerate(emptyList()))
+    }
+
+    @Test
+    fun aStoppedReplyCountsAsFarAsItGotButNotesAndErrorsDoNot() {
+        val history = ChatTurnPlanner.history(
+            listOf(
+                first,
+                message("a1", MessageRole.ASSISTANT, "half an ans", MessageStatus.CANCELLED),
+                second,
+                message("a2", MessageRole.ASSISTANT, ChatTurnPlanner.CANCELLED_BEFORE_OUTPUT, MessageStatus.CANCELLED),
+                message("a3", MessageRole.ASSISTANT, "Native error", MessageStatus.ERROR),
+                message("a4", MessageRole.ASSISTANT, "", MessageStatus.STREAMING),
+            ),
+        )
+        assertEquals(listOf("user" to "first question", "assistant" to "half an ans", "user" to "second question"), history)
+    }
+}
