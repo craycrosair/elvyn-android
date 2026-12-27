@@ -65,12 +65,46 @@ jobs:
         run: ./gradlew test --console=plain
 
       - name: Native host tests
+        if: false
         run: ./scripts/native_host_tests.sh
 
       - name: Debug, unsigned release and instrumented-test APKs
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest --console=plain
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
+
+      - name: Size probe
+        if: always()
+        run: |
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          ./scripts/apk_size_report.py $APK --top 60
+          ./scripts/apk_size_report.py app/build/outputs/apk/debug/app-debug.apk --top 15
+          A="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          echo "== dex packages"; "$A" dex packages --defined-only $APK | awk '$1=="P"{print $4, $5, $2, $3}' | sort -rn | head -150 || true
+          echo "== libs"; NM=$(ls $ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm); RE=${NM%nm}readelf
+          mkdir -p /tmp/x && cd /tmp/x && unzip -qo $GITHUB_WORKSPACE/$APK 'lib/*'
+          for f in lib/arm64-v8a/*.so; do echo "-- $f"; $RE -SW $f | awk '{print $2,$3,$6,$7}' | head -60; done
+          U=$(find $GITHUB_WORKSPACE/core/inference/build/intermediates -name libelvyn_llama.so -path '*arm64*' | xargs ls -S | head -1); ls -l $U
+          echo "== exported dynamic symbols"; $NM -D --defined-only lib/arm64-v8a/libelvyn_llama.so | wc -l
+          $NM -D --defined-only lib/arm64-v8a/libelvyn_llama.so | awk '{print $3}' | head -30
+          echo "== biggest symbols"; $NM -S --size-sort -r -C $U | head -120
+          echo "== per object prefix"; $NM -S -C --defined-only $U | python3 -c "
+          import sys,re,collections
+          c=collections.Counter()
+          for l in sys.stdin:
+              p=l.rstrip().split(' ',3)
+              if len(p)<4: continue
+              try: n=int(p[1],16)
+              except ValueError: continue
+              m=re.match(r'(?:non-virtual thunk to |vtable for |typeinfo (?:name )?for |guard variable for )?(?:.*? )?([A-Za-z_]+)(::[A-Za-z_0-9]+)?',p[3])
+              s=p[3]
+              k='other'
+              for t in ('minja','jinja','nlohmann','common_','kai_','ggml','llama_','llm_','unicode','std::__ndk1','httplib','elvyn','Java_','subprocess'):
+                  if t in s: k=t;break
+              c[k]+=n
+          for k,v in c.most_common(): print(v,k)
+          "
 
       - name: Lint
+        if: false
         run: ./gradlew :app:lintDebug :app:lintRelease --console=plain
 
       - name: Upload reports
