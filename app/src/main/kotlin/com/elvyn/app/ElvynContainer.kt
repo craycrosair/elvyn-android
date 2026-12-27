@@ -106,6 +106,7 @@ class ElvynContainer(
             decision: DecisionRecord?,
         ) = repository.upsertMemoryWithProvenance(memory, sources, reason, relation, decision)
 
+        override fun saveAll(changes: List<Pair<MemoryRecord, String>>) = repository.upsertMemories(changes)
         override fun getMemory(id: String) = repository.getMemory(id)
         override fun findActiveByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?) =
             repository.findActiveMemoriesByEntityKey(entityKey, scope, projectId)
@@ -352,7 +353,7 @@ class ElvynContainer(
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val id = args["memoryId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                return repository.deleteMemoryHard(id).map { receipt ->
+                return memoryEngine.deleteFromProject(id, projectId).map { receipt ->
                     json.encodeToString(receipt) to null
                 }
             }

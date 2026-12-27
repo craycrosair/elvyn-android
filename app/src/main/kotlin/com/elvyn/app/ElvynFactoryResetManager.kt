@@ -43,7 +43,7 @@ class ElvynFactoryResetManager(
         inferenceCoordinator: InferenceCoordinator,
         repository: ElvynDatabaseRepository?,
         modelStorage: ModelStorageManager,
-        cancelTransfers: () -> Unit,
+        cancelTransfers: suspend () -> Boolean,
         cancelGeneration: suspend () -> Unit,
         stopOwnedServices: () -> Unit,
     ): FactoryResetReport {
@@ -53,8 +53,13 @@ class ElvynFactoryResetManager(
         // 1. Cancel active generation and downloads
         try {
             cancelGeneration()
-            cancelTransfers()
-            steps += FactoryResetStepResult("Cancel active generation & downloads", true, "Stop signals dispatched.")
+            // A transfer that still runs would write its file again after the storage was wiped (AUD-015).
+            val stopped = cancelTransfers()
+            steps += FactoryResetStepResult(
+                "Cancel active generation & downloads",
+                stopped,
+                if (stopped) "Generation and transfers stopped." else "A transfer did not stop in time and may leave a file behind.",
+            )
         } catch (e: Exception) {
             steps += FactoryResetStepResult("Cancel active generation & downloads", false, e.message ?: "Failed")
         }

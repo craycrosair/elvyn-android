@@ -39,7 +39,7 @@ class ElvynDatabaseHelper(
     override fun onCreate(db: SQLiteDatabase) {
         db.beginTransaction()
         try {
-            for (stmt in ElvynSchema.V1_STATEMENTS) {
+            for (stmt in ElvynSchema.V1_STATEMENTS + ElvynSchema.V2_TO_V3_MIGRATION) {
                 db.execSQL(stmt)
             }
             // Persist Strict Offline Mode = true on fresh install.
@@ -65,6 +65,10 @@ class ElvynDatabaseHelper(
                 for (stmt in ElvynSchema.V1_TO_V2_MESSAGES_MIGRATION) db.execSQL(stmt)
                 version = 2
             }
+            if (version == 2 && newVersion >= 3) {
+                for (stmt in ElvynSchema.V2_TO_V3_MIGRATION) db.execSQL(stmt)
+                version = 3
+            }
             if (version != newVersion) {
                 throw IllegalStateException("Unsupported schema upgrade from $oldVersion to $newVersion")
             }
@@ -81,8 +85,22 @@ class ElvynDatabaseHelper(
     }
 
     private val passphraseRef: ByteArray = passphrase
+    private var closedForGood = false
 
-    override fun close() {
+    /**
+     * Never opens the file again after [close]. The key is wiped by then, so a late read during a factory reset would
+     * create a new database with an all-zero key, and the next start could not open it (AUD-015).
+     */
+    override val writableDatabase: SQLiteDatabase
+        get() = synchronized(this) {
+            check(!closedForGood) { "The database is closed." }
+            super.writableDatabase
+        }
+
+    override val readableDatabase: SQLiteDatabase get() = writableDatabase
+
+    override fun close() = synchronized(this) {
+        closedForGood = true
         super.close()
         passphraseRef.fill(0)
     }

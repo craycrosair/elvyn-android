@@ -70,7 +70,7 @@ class ToolPolicyExecutor(
         val tier = handler.definition.riskTier
         if (tier.requiresExplicitApprovalByDefault) {
             val approved = explicitApprovalId != null && persistence.listApprovals(ApprovalStatus.APPROVED)
-                .any { it.id == explicitApprovalId && it.idempotencyKey == request.idempotencyKey }
+                .any { it.id == explicitApprovalId && it.covers(request) }
             if (!approved) {
                 val approval = ApprovalRequest(
                     id = idGenerator.newId("apr"),
@@ -82,6 +82,7 @@ class ToolPolicyExecutor(
                     idempotencyKey = request.idempotencyKey,
                     status = ApprovalStatus.PENDING,
                     createdAtMs = clock.nowMs(),
+                    projectId = request.projectId,
                 )
                 persistence.saveApproval(approval)
                 return ElvynResult.Err(
@@ -110,6 +111,11 @@ class ToolPolicyExecutor(
         persistence.saveReceipt(receipt)
         return ElvynResult.Ok(receipt)
     }
+
+    /** The owner approved one exact step. Another tool, other arguments or another project need a new approval (AUD-013). */
+    private fun ApprovalRequest.covers(request: ToolCallRequest): Boolean =
+        idempotencyKey == request.idempotencyKey && toolName == request.toolName &&
+            argumentsJson == request.argumentsJson && projectId == request.projectId
 
     companion object {
         fun calculatorTool(): ToolHandler = object : ToolHandler {

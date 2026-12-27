@@ -145,3 +145,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Fix | `ChatTurnPlanner.kt`, `GenerationSessionController.kt`, `MainViewModel.kt`, `WorkModes.kt` | - | See BUG-044. |
 | Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 97 tests, 0 failed (90 before). |
 | Device | `adb` not available | - | No device tests run. |
+
+## 2026-12-27 — Stored Data (AUD-013, 015, 022, 024, 036)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Fix | `ElvynSchema.kt`, `ElvynDatabaseHelper.kt`, `ElvynDatabaseRepository.kt`, `MemoryEngine.kt`, `ToolPolicyExecutor.kt`, `ElvynFactoryResetManager.kt`, `MainViewModel.kt`, `TextSafety.kt` | - | See BUG-045 and ADR-022. |
+| Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 115 tests, 0 failed (97 before). |
+| Measurement | Old and new triggers on host SQLite, 20,000 messages | 0 | Autosave of a reply 9.8 ms to 0.15 ms; deleting a chat of 100 messages 1.7 s to 2 ms. Host numbers, not a phone. |
+| Device | `adb` not available | - | No device tests run. The factory reset flow itself has no test here. |

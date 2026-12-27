@@ -2,11 +2,12 @@ package com.elvyn.core.database
 
 /**
  * Canonical versioned SQLCipher + FTS5 schema DDL.
+ * [V1_STATEMENTS] holds the tables, already with the version 2 columns. Later versions are added as migrations only.
  * Kept pure Kotlin so schema integrity and invariants can also be unit-tested on host JVM.
  */
 object ElvynSchema {
     const val DATABASE_NAME = "elvyn_encrypted.db"
-    const val SCHEMA_VERSION = 2
+    const val SCHEMA_VERSION = 3
 
     val V1_STATEMENTS: List<String> = listOf(
         // 1. App settings (Strict Offline Mode persisted default = true)
@@ -490,5 +491,40 @@ object ElvynSchema {
         "CREATE TRIGGER IF NOT EXISTS trg_messages_ai AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid, content, message_id, conversation_id, project_id) VALUES (new.rowid, new.content, new.id, new.conversation_id, COALESCE(new.project_id, '')); END",
         "CREATE TRIGGER IF NOT EXISTS trg_messages_ad AFTER DELETE ON messages BEGIN DELETE FROM messages_fts WHERE message_id = old.id; END",
         "CREATE TRIGGER IF NOT EXISTS trg_messages_au AFTER UPDATE OF content ON messages BEGIN DELETE FROM messages_fts WHERE message_id = old.id; INSERT INTO messages_fts(rowid, content, message_id, conversation_id, project_id) VALUES (new.rowid, new.content, new.id, new.conversation_id, COALESCE(new.project_id, '')); END",
+    )
+
+    /**
+     * Runs on new installs too, right after [V1_STATEMENTS], so both ways end with the same schema.
+     *
+     * - Search rows are removed by rowid. Finding them by an unindexed id read the whole search table, and a reply does
+     *   that every 1.5 seconds while it is written. The insert triggers have always given both rows the same rowid.
+     * - Child tables get the indexes that deletes and lookups need.
+     * - An approval remembers its project (AUD-013). Open requests from before have none, so they expire.
+     */
+    val V2_TO_V3_MIGRATION: List<String> = listOf(
+        "DROP TRIGGER IF EXISTS trg_messages_ad",
+        "CREATE TRIGGER trg_messages_ad AFTER DELETE ON messages BEGIN DELETE FROM messages_fts WHERE rowid = old.rowid; END",
+        "DROP TRIGGER IF EXISTS trg_messages_au",
+        "CREATE TRIGGER trg_messages_au AFTER UPDATE OF content ON messages WHEN old.content IS NOT new.content BEGIN DELETE FROM messages_fts WHERE rowid = old.rowid; INSERT INTO messages_fts(rowid, content, message_id, conversation_id, project_id) VALUES (new.rowid, new.content, new.id, new.conversation_id, COALESCE(new.project_id, '')); END",
+        "DROP TRIGGER IF EXISTS trg_memories_ad",
+        "CREATE TRIGGER trg_memories_ad AFTER DELETE ON memories BEGIN DELETE FROM memories_fts WHERE rowid = old.rowid; END",
+        "DROP TRIGGER IF EXISTS trg_memories_au",
+        "CREATE TRIGGER trg_memories_au AFTER UPDATE OF content, entity_key ON memories WHEN old.content IS NOT new.content OR old.entity_key IS NOT new.entity_key BEGIN DELETE FROM memories_fts WHERE rowid = old.rowid; INSERT INTO memories_fts(rowid, content, entity_key, memory_id, scope, project_id) VALUES (new.rowid, new.content, new.entity_key, new.id, new.scope, COALESCE(new.project_id, '')); END",
+        "DROP TRIGGER IF EXISTS trg_doc_chunks_ad",
+        "CREATE TRIGGER trg_doc_chunks_ad AFTER DELETE ON document_chunks BEGIN DELETE FROM document_chunks_fts WHERE rowid = old.rowid; END",
+        "CREATE INDEX IF NOT EXISTS idx_messages_parent ON messages(parent_message_id)",
+        "CREATE INDEX IF NOT EXISTS idx_memories_project ON memories(project_id)",
+        "CREATE INDEX IF NOT EXISTS idx_memory_sources_memory ON memory_sources(memory_id)",
+        "CREATE INDEX IF NOT EXISTS idx_memory_revisions_memory ON memory_revisions(memory_id, revision DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_memory_relations_from ON memory_relations(from_memory_id)",
+        "CREATE INDEX IF NOT EXISTS idx_memory_relations_to ON memory_relations(to_memory_id)",
+        "CREATE INDEX IF NOT EXISTS idx_decisions_memory ON decisions(memory_id)",
+        "CREATE INDEX IF NOT EXISTS idx_decisions_project ON decisions(project_id, decided_at_ms DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_doc_chunks_project ON document_chunks(project_id)",
+        "CREATE INDEX IF NOT EXISTS idx_project_instructions_project ON project_instructions(project_id, revision)",
+        "CREATE INDEX IF NOT EXISTS idx_agent_tasks_project ON agent_tasks(project_id)",
+        "CREATE INDEX IF NOT EXISTS idx_agent_steps_task ON agent_steps(task_id, step_index)",
+        "ALTER TABLE approval_requests ADD COLUMN project_id TEXT",
+        "UPDATE approval_requests SET status = 'EXPIRED' WHERE status = 'PENDING'",
     )
 }

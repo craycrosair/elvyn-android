@@ -567,6 +567,8 @@ data class ApprovalRequest(
     val status: ApprovalStatus,
     val createdAtMs: Long,
     val decidedAtMs: Long? = null,
+    /** The project the request was made in. An approval runs there, whatever is open when the owner approves. */
+    val projectId: String? = null,
 )
 
 @Serializable

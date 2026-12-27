@@ -90,6 +90,38 @@ class AgentCoreTest {
         assertEquals(1, execCount)
     }
 
+    /** AUD-013: the approval used to run in whichever project was open when the owner tapped Approve. */
+    @Test
+    fun anApprovalCoversOnlyTheStepAndProjectItWasGivenFor() = runTest {
+        val persist = MemoryPersistence()
+        val ranIn = mutableListOf<String?>()
+        val tool = object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "delete_memory",
+                description = "Delete a memory record permanently.",
+                riskTier = RiskTier.DESTRUCTIVE_LOCAL_WRITE,
+                parameters = listOf(ToolParameterSpec("memoryId", "string", true, "Memory ID")),
+            )
+
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                ranIn += projectId
+                return ElvynResult.Ok("{}" to null)
+            }
+        }
+        val executor = ToolPolicyExecutor(persist, mapOf("delete_memory" to tool))
+        val asked = ToolCallRequest("c1", null, "key", "delete_memory", """{"memoryId":"mem_1"}""", "atlas")
+        val id = (executor.invoke(asked).errorOrNull() as ElvynError.ApprovalRequired).approvalId
+        val approval = persist.approvals.single()
+        assertEquals("atlas", approval.projectId)
+        persist.saveApproval(approval.copy(status = ApprovalStatus.APPROVED))
+
+        for (other in listOf(asked.copy(projectId = "beacon"), asked.copy(projectId = null), asked.copy(argumentsJson = """{"memoryId":"mem_2"}"""))) {
+            assertTrue("$other", executor.invoke(other, explicitApprovalId = id).errorOrNull() is ElvynError.ApprovalRequired)
+        }
+        assertTrue(executor.invoke(asked, explicitApprovalId = id).isOk)
+        assertEquals(listOf<String?>("atlas"), ranIn)
+    }
+
     @Test
     fun contextAssemblerLoadsSkillsProgressivelyAndFencesUntrustedData() {
         val skills = BuiltInSkills.selectRelevant("Please summarize this PDF document")

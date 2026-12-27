@@ -81,7 +81,7 @@ class ElvynDatabaseRepository(
 
     // --- Projects ---
 
-    fun createProject(project: Project): ElvynResult<PersistenceReceipt> = dbCall {
+    fun createProject(project: Project): ElvynResult<PersistenceReceipt> = dbTx {
         val cv = ContentValues().apply {
             put("id", project.id)
             put("name", project.name.trim())
@@ -228,7 +228,8 @@ class ElvynDatabaseRepository(
         }
         for ((id, content) in ids) {
             val cv = ContentValues().apply {
-                put("status", MessageStatus.INCOMPLETE.name)
+                // A note about an empty reply is not part of the chat, and only an error is kept out of later prompts.
+                put("status", if (content.isBlank()) MessageStatus.ERROR.name else MessageStatus.INCOMPLETE.name)
                 if (content.isBlank()) {
                     put("content", "(Interrupted before output completed.)")
                 }
@@ -340,7 +341,7 @@ class ElvynDatabaseRepository(
         val (sql, args) = if (projectId != null) {
             """
             SELECT m.* FROM messages_fts f
-            JOIN messages m ON m.id = f.message_id
+            JOIN messages m ON m.rowid = f.rowid
             WHERE messages_fts MATCH ? AND m.project_id = ?
             ORDER BY bm25(messages_fts)
             LIMIT ?
@@ -348,7 +349,7 @@ class ElvynDatabaseRepository(
         } else {
             """
             SELECT m.* FROM messages_fts f
-            JOIN messages m ON m.id = f.message_id
+            JOIN messages m ON m.rowid = f.rowid
             WHERE messages_fts MATCH ?
             ORDER BY bm25(messages_fts)
             LIMIT ?
@@ -365,7 +366,20 @@ class ElvynDatabaseRepository(
         reason: String,
         relation: MemoryRelation? = null,
         decision: DecisionRecord? = null,
-    ): ElvynResult<PersistenceReceipt> = dbTx {
+    ): ElvynResult<PersistenceReceipt> = dbTx { writeMemory(memory, sources, reason, relation, decision) }
+
+    /** Stores every change or none of them. Each pair is a memory and the reason for its new revision. */
+    fun upsertMemories(changes: List<Pair<MemoryRecord, String>>): ElvynResult<List<PersistenceReceipt>> = dbTx {
+        changes.map { (memory, reason) -> writeMemory(memory, emptyList(), reason, null, null) }
+    }
+
+    private fun writeMemory(
+        memory: MemoryRecord,
+        sources: List<MemorySource>,
+        reason: String,
+        relation: MemoryRelation?,
+        decision: DecisionRecord?,
+    ): PersistenceReceipt {
         if (memory.scope == MemoryScope.PROJECT && memory.projectId.isNullOrBlank()) {
             throw IllegalArgumentException("PROJECT scope memory requires non-null projectId")
         }
@@ -446,7 +460,7 @@ class ElvynDatabaseRepository(
             db.insertWithOnConflict("decisions", null, dcv, SQLiteDatabase.CONFLICT_REPLACE)
         }
 
-        PersistenceReceipt("MEMORY", memory.id, memory.revision, memory.status.name, memory.updatedAtMs)
+        return PersistenceReceipt("MEMORY", memory.id, memory.revision, memory.status.name, memory.updatedAtMs)
     }
 
     /**
@@ -476,35 +490,28 @@ class ElvynDatabaseRepository(
         val sql = """
             SELECT m.*, (-bm25(memories_fts)) AS fts_score
             FROM memories_fts f
-            JOIN memories m ON m.id = f.memory_id
+            JOIN memories m ON m.rowid = f.rowid
             WHERE memories_fts MATCH ?
               AND m.status = 'COMMITTED'
+              AND (m.valid_until_ms IS NULL OR m.valid_until_ms > ?)
               AND $scopeClause
             ORDER BY (m.pinned * 5.0 + m.importance * 2.0 + (-bm25(memories_fts))) DESC
             LIMIT ?
         """.trimIndent()
 
-        val args = arrayOf(safeFts) + scopeArgs + arrayOf(limit.toString())
-        return db.rawQuery(sql, args).use { c ->
-            buildList {
-                while (c.moveToNext()) {
-                    val rec = c.toMemory(loadSources(c.getString(c.getColumnIndexOrThrow("id"))))
-                    val score = c.getDouble(c.getColumnIndexOrThrow("fts_score"))
-                    add(MemoryRetrievalHit(rec, score, "FTS5"))
-                }
-            }
+        val args = arrayOf(safeFts, clock.nowMs().toString()) + scopeArgs + arrayOf(limit.toString())
+        val scores = mutableListOf<Double>()
+        val records = db.rawQuery(sql, args).use { c ->
+            c.toMemories { scores += c.getDouble(c.getColumnIndexOrThrow("fts_score")) }
         }
+        return records.mapIndexed { i, record -> MemoryRetrievalHit(record, scores[i], "FTS5") }
     }
 
     fun listPinnedIdentityMemories(): List<MemoryRecord> =
         db.rawQuery(
-            "SELECT * FROM memories WHERE scope = 'GLOBAL' AND layer = 'IDENTITY' AND status = 'COMMITTED' AND pinned = 1 ORDER BY importance DESC, updated_at_ms DESC",
-            emptyArray(),
-        ).use { c ->
-            buildList {
-                while (c.moveToNext()) add(c.toMemory(loadSources(c.getString(c.getColumnIndexOrThrow("id")))))
-            }
-        }
+            "SELECT * FROM memories WHERE scope = 'GLOBAL' AND layer = 'IDENTITY' AND status = 'COMMITTED' AND pinned = 1 AND (valid_until_ms IS NULL OR valid_until_ms > ?) ORDER BY importance DESC, updated_at_ms DESC",
+            arrayOf(clock.nowMs().toString()),
+        ).use { c -> c.toMemories() }
 
     fun listMemories(
         layer: MemoryLayer? = null,
@@ -533,16 +540,12 @@ class ElvynDatabaseRepository(
             }
         }
         val where = if (clauses.isEmpty()) "" else "WHERE " + clauses.joinToString(" AND ")
-        return db.rawQuery("SELECT * FROM memories $where ORDER BY pinned DESC, updated_at_ms DESC", args.toTypedArray()).use { c ->
-            buildList {
-                while (c.moveToNext()) add(c.toMemory(loadSources(c.getString(c.getColumnIndexOrThrow("id")))))
-            }
-        }
+        return db.rawQuery("SELECT * FROM memories $where ORDER BY pinned DESC, updated_at_ms DESC", args.toTypedArray()).use { c -> c.toMemories() }
     }
 
     fun getMemory(id: String): MemoryRecord? =
         db.rawQuery("SELECT * FROM memories WHERE id = ?", arrayOf(id)).use { c ->
-            if (c.moveToFirst()) c.toMemory(loadSources(id)) else null
+            c.toMemories().firstOrNull()
         }
 
     fun findActiveMemoriesByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?): List<MemoryRecord> {
@@ -551,9 +554,7 @@ class ElvynDatabaseRepository(
         } else {
             "SELECT * FROM memories WHERE entity_key = ? AND scope = 'GLOBAL' AND status IN ('COMMITTED','PENDING_REVIEW')" to arrayOf(entityKey)
         }
-        return db.rawQuery(sql, args).use { c ->
-            buildList { while (c.moveToNext()) add(c.toMemory(loadSources(c.getString(c.getColumnIndexOrThrow("id"))))) }
-        }
+        return db.rawQuery(sql, args).use { c -> c.toMemories() }
     }
 
     fun listMemoryRevisions(memoryId: String): List<MemoryRevision> =
@@ -724,7 +725,7 @@ class ElvynDatabaseRepository(
             SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content,
                    d.display_name, (-bm25(document_chunks_fts)) AS score
             FROM document_chunks_fts f
-            JOIN document_chunks c ON c.id = f.chunk_id
+            JOIN document_chunks c ON c.rowid = f.rowid
             JOIN documents d ON d.id = c.document_id
             WHERE document_chunks_fts MATCH ? AND c.project_id = ?
             ORDER BY bm25(document_chunks_fts)
@@ -735,7 +736,7 @@ class ElvynDatabaseRepository(
             SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content,
                    d.display_name, (-bm25(document_chunks_fts)) AS score
             FROM document_chunks_fts f
-            JOIN document_chunks c ON c.id = f.chunk_id
+            JOIN document_chunks c ON c.rowid = f.rowid
             JOIN documents d ON d.id = c.document_id
             WHERE document_chunks_fts MATCH ? AND c.project_id IS NULL
             ORDER BY bm25(document_chunks_fts)
@@ -958,9 +959,19 @@ class ElvynDatabaseRepository(
             put("idempotency_key", req.idempotencyKey)
             put("status", req.status.name)
             put("created_at_ms", req.createdAtMs)
+            if (req.projectId != null) put("project_id", req.projectId) else putNull("project_id")
             if (req.decidedAtMs != null) put("decided_at_ms", req.decidedAtMs) else putNull("decided_at_ms")
         }
         db.insertWithOnConflict("approval_requests", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Records the owner's answer once. False when the request was already answered or has expired. */
+    fun decideApproval(id: String, status: ApprovalStatus, decidedAtMs: Long): Boolean {
+        val cv = ContentValues().apply {
+            put("status", status.name)
+            put("decided_at_ms", decidedAtMs)
+        }
+        return db.update("approval_requests", cv, "id = ? AND status = 'PENDING'", arrayOf(id)) == 1
     }
 
     fun listApprovals(status: ApprovalStatus? = null): List<ApprovalRequest> {
@@ -984,6 +995,7 @@ class ElvynDatabaseRepository(
                             status = ApprovalStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
                             createdAtMs = c.getLong(c.getColumnIndexOrThrow("created_at_ms")),
                             decidedAtMs = if (c.isNull(c.getColumnIndexOrThrow("decided_at_ms"))) null else c.getLong(c.getColumnIndexOrThrow("decided_at_ms")),
+                            projectId = c.nullableString("project_id"),
                         ),
                     )
                 }
@@ -1074,23 +1086,38 @@ class ElvynDatabaseRepository(
 
     // --- Helpers ---
 
-    private fun loadSources(memoryId: String): List<MemorySource> =
-        db.rawQuery("SELECT * FROM memory_sources WHERE memory_id = ?", arrayOf(memoryId)).use { c ->
-            buildList {
-                while (c.moveToNext()) {
-                    add(
-                        MemorySource(
-                            id = c.getString(c.getColumnIndexOrThrow("id")),
-                            memoryId = memoryId,
-                            sourceType = c.getString(c.getColumnIndexOrThrow("source_type")),
-                            sourceId = c.getString(c.getColumnIndexOrThrow("source_id")),
-                            excerpt = c.getString(c.getColumnIndexOrThrow("excerpt")),
-                            createdAtMs = c.getLong(c.getColumnIndexOrThrow("created_at_ms")),
-                        ),
-                    )
-                }
+    /** Reads every row, then all their sources together instead of one query per memory. */
+    private fun Cursor.toMemories(onRow: () -> Unit = {}): List<MemoryRecord> {
+        val records = buildList {
+            while (moveToNext()) {
+                add(toMemory(emptyList()))
+                onRow()
             }
         }
+        val sources = loadSources(records.map { it.id })
+        return records.map { it.copy(sources = sources[it.id].orEmpty()) }
+    }
+
+    private fun loadSources(memoryIds: List<String>): Map<String, List<MemorySource>> =
+        memoryIds.chunked(MAX_QUERY_ARGUMENTS).flatMap { ids ->
+            val marks = ids.joinToString(",") { "?" }
+            db.rawQuery("SELECT * FROM memory_sources WHERE memory_id IN ($marks) ORDER BY rowid", ids.toTypedArray()).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        add(
+                            MemorySource(
+                                id = c.getString(c.getColumnIndexOrThrow("id")),
+                                memoryId = c.getString(c.getColumnIndexOrThrow("memory_id")),
+                                sourceType = c.getString(c.getColumnIndexOrThrow("source_type")),
+                                sourceId = c.getString(c.getColumnIndexOrThrow("source_id")),
+                                excerpt = c.getString(c.getColumnIndexOrThrow("excerpt")),
+                                createdAtMs = c.getLong(c.getColumnIndexOrThrow("created_at_ms")),
+                            ),
+                        )
+                    }
+                }
+            }
+        }.groupBy { it.memoryId }
 
     private fun Cursor.nullableString(col: String): String? {
         val idx = getColumnIndexOrThrow(col)
@@ -1252,5 +1279,10 @@ class ElvynDatabaseRepository(
         } finally {
             db.endTransaction()
         }
+    }
+
+    private companion object {
+        /** SQLite before 3.32 accepts 999 bound values in one statement. */
+        const val MAX_QUERY_ARGUMENTS = 900
     }
 }
