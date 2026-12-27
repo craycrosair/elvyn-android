@@ -60,9 +60,9 @@ AUD-007, 008, 009 and 021 are fixed and need a device run. See [CODE_AUDIT_MATRI
 
 ## Host test
 
-`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp` and `elvyn_prompt_cache.cpp` for the computer. The first is checked with real vocabularies and templates from the llama.cpp checkout, the second with tiny random models of a plain and a Qwen3.5 type. It needs no Android SDK or model weights, and CI runs it.
+`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp`, `elvyn_prompt_cache.cpp`, `elvyn_cpu.cpp` and the fast maths library for the computer. CI runs it on x86 and on ARM. The first is checked with real vocabularies and templates from the llama.cpp checkout, the second with tiny random models of a plain and a Qwen3.5 type. It needs no Android SDK or model weights.
 
-`scripts/check_mode_models.sh` does the same with the real mode models, including a second question. It downloads about 7.6 GB.
+`scripts/check_mode_models.sh` does the same with the real mode models, including a second question. It downloads about 7.6 GB. CI runs it on an ARM computer, so it uses the same maths as a phone.
 
 ## Upgrading llama.cpp
 
