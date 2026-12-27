@@ -17,7 +17,7 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | ID | Finding | Evidence | State |
 |---|---|---|---|
 | AUD-002 | Approving a "Forget …" suggestion saves and pins that sentence as an identity memory and deletes nothing. Only the `forget.` entity-key prefix survives to approval; the `explicitForget` flag is not stored. `MemoryEngine.approvePending`, `Tier0DeterministicExtractor`. | Reproduced with a temporary probe test (since removed) | **OPEN**: needs a decision on how a forget request selects its targets |
-| AUD-003 | Chat-template control tokens can be injected. The formatted prompt is tokenised with `parse_special = true` (`elvyn_llama.cpp:517`), and `TextSafety.fenceUntrustedData` escapes only its own closing tags, case-sensitively. A document containing `<\|im_end\|>` can end the user turn. | By reading | **OPEN** |
+| AUD-003 | Chat-template control tokens could be injected. The whole prompt was tokenised with control tokens on, so `<\|im_end\|>` in a document, memory, earlier message or question ended the turn. `TextSafety.fenceUntrustedData` also missed closing tags in other cases and in the source name. | Reproduced: `elvyn_prompt_test` (44 injection checks failed before, 0 after) and `CommonCoreTest.fencedDataCannotCloseItsOwnBlock` | **FIXED** on host; needs a device run with a real model |
 | AUD-005 | `KeystoreKeyManager.getOrCreateDatabaseKey` ignored a failed write and generated a new key when only half of the stored envelope existed. Either case makes the encrypted database permanently unreadable. | By reading | **FIXED**, compile-verified only; needs device testing |
 
 ### Medium
@@ -114,7 +114,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
-| `core/agent/src/main/kotlin/com/elvyn/core/agent/SkillsAndContext.kt` | :core:agent | REVIEWED_WITH_FINDINGS | AUD-003 | None | Host tests |
+| `core/agent/src/main/kotlin/com/elvyn/core/agent/SkillsAndContext.kt` | :core:agent | REVIEWED_NO_ISSUES | AUD-003 | None needed; fixed in `:core:inference` and `:core:common` | Host tests |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/ToolPolicyExecutor.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/ToolValidation.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/agent/src/test/kotlin/com/elvyn/core/agent/AgentCoreTest.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests |
@@ -124,7 +124,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/common/src/main/kotlin/com/elvyn/core/common/ElvynResult.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/common/src/main/kotlin/com/elvyn/core/common/OfflinePolicy.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/common/src/main/kotlin/com/elvyn/core/common/PlatformAbstractions.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
-| `core/common/src/main/kotlin/com/elvyn/core/common/TextSafety.kt` | :core:common | REVIEWED_WITH_FINDINGS | AUD-003 | None | Host tests |
+| `core/common/src/main/kotlin/com/elvyn/core/common/TextSafety.kt` | :core:common | FIXED | AUD-003 | Closing tags escaped in any case | Host tests |
 | `core/common/src/test/kotlin/com/elvyn/core/common/CommonCoreTest.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/database/build.gradle.kts` | :core:database | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/database/consumer-rules.pro` | :core:database | REVIEWED_NO_ISSUES | - | None | Build |
@@ -149,7 +149,11 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/inference/build.gradle.kts` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/inference/consumer-rules.pro` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/inference/src/main/cpp/CMakeLists.txt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
-| `core/inference/src/main/cpp/elvyn_llama.cpp` | :core:inference | REVIEWED_WITH_FINDINGS | AUD-003, 007, 008, 021 | None | Compiles for both ABIs; device pending |
+| `core/inference/src/main/cpp/elvyn_llama.cpp` | :core:inference | FIXED | AUD-003, 007, 008, 021 | AUD-003 fixed; prompt building moved out | Compiles for both ABIs; device pending |
+| `core/inference/src/main/cpp/elvyn_prompt.cpp` | :core:inference | FIXED | AUD-003 | Added | Native host test; compiles for both ABIs; device pending |
+| `core/inference/src/main/cpp/elvyn_prompt.h` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
+| `core/inference/src/test/cpp/CMakeLists.txt` | :core:inference | REVIEWED_NO_ISSUES | - | Added | Native host test |
+| `core/inference/src/test/cpp/elvyn_prompt_test.cpp` | :core:inference | REVIEWED_NO_ISSUES | AUD-003 | Added | Native host test |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/InferenceContract.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/LlamaCppEngine.kt` | :core:inference | FIXED | AUD-001, 008, 009, 031 | AUD-001 fixed | Host tests; device pending |
 | `core/inference/src/main/kotlin/com/elvyn/core/inference/StopSequenceFilter.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
@@ -287,6 +291,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `prompts/REVIEW.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
 | `scripts/benchmark_device.sh` | Repo | NEEDS_TESTING | - | None | Needs a device |
 | `scripts/bootstrap_native.sh` | Repo | REVIEWED_NO_ISSUES | - | Added | Run with and without an existing checkout |
+| `scripts/native_host_tests.sh` | Repo | REVIEWED_NO_ISSUES | - | Added | Run locally and in CI |
 | `scripts/static_checks.sh` | Repo | REVIEWED_NO_ISSUES | - | Added | Run locally |
 | `settings.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `third_party/llama.cpp.pin` | Repo | REVIEWED_NO_ISSUES | - | None | Read |

@@ -26,6 +26,7 @@ export ANDROID_HOME=/path/to/Android/Sdk     # or set sdk.dir in local.propertie
 | Purpose | Command | Output |
 |---|---|---|
 | Unit tests | `./gradlew test` | `*/build/reports/tests/` |
+| Native host tests | `./scripts/native_host_tests.sh` | terminal |
 | Debug APK | `./gradlew :app:assembleDebug` | `app/build/outputs/apk/debug/app-debug.apk` |
 | Unsigned release APK | `./gradlew :app:assembleRelease` | `app/build/outputs/apk/release/app-release-unsigned.apk` |
 | Instrumented test APK | `./gradlew :core:database:assembleDebugAndroidTest` | `core/database/build/outputs/apk/androidTest/debug/` |

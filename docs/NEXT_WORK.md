@@ -14,7 +14,7 @@ Everything below depends on this. Use a test install with no real data.
 ## 2. Fix the high-severity findings (no device needed)
 
 1. **AUD-002 Forget.** First agree with the owner how a request picks memories to delete; showing the matches and asking for confirmation is the suggested design.
-2. **AUD-003 Control-token injection.** Tokenise template text and user or document text separately, or neutralise control tokens. Test with hostile documents.
+2. **AUD-003 Control-token injection.** Fixed on host. Still to do on a device: load a real model, import a document containing `<|im_end|>`, and check that a question about it is answered normally.
 
 ## 3. Fix medium findings that lose data or mislead
 

@@ -1,6 +1,6 @@
 # Native Inference
 
-Source: `core/inference/src/main/cpp/elvyn_llama.cpp`, `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
+Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
 
 ## Runtime
 
@@ -40,12 +40,20 @@ sequenceDiagram
 
 ## Generation
 
-Prompts use the model's own chat template through Jinja. The longest token prefix shared with the previous prompt is kept in the KV cache. `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
+Prompts use the model's own chat template through Jinja, then llama.cpp's built-in templates, then ChatML.
+
+**Control tokens come only from the template.** `render_prompt` returns the prompt in parts, each marked as template text or message text. `tokenize_prompt` recognises control tokens in template text only, so `<|im_end|>` in a document stays ordinary text (AUD-003). Never join the parts before tokenising. This covers tokens the model file marks as control; llama.cpp always recognises tokens marked as user-defined.
+
+The longest token prefix shared with the previous prompt is kept in the KV cache. `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
 
 ## Open issues
 
-AUD-003 (control-token injection), AUD-007 (invalid UTF-8), AUD-008 (lost cancel), AUD-009 (overflow shown as an empty reply), AUD-021 (JNI robustness). See [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
+AUD-007 (invalid UTF-8), AUD-008 (lost cancel), AUD-009 (overflow shown as an empty reply), AUD-021 (JNI robustness). See [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
+
+## Host test
+
+`scripts/native_host_tests.sh` builds `elvyn_prompt.cpp` for the computer and checks it with real vocabularies and templates from the llama.cpp checkout. It needs no Android SDK or model weights, and CI runs it.
 
 ## Upgrading llama.cpp
 
-Change the pin and ADR-002 together, delete the local checkout yourself, run the bootstrap script, rebuild both ABIs, check the 15 exports and 16 KB alignment, then test a real model on a device.
+Change the pin and ADR-002 together, delete the local checkout yourself, run the bootstrap script and the host test, rebuild both ABIs, check the 15 exports and 16 KB alignment, then test a real model on a device.

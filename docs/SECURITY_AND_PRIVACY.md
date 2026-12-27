@@ -26,7 +26,7 @@ If the Keystore key or its envelope is lost, the database cannot be recovered ex
 
 Model output, documents, memories, tool results and GGUF files are untrusted. Tool arguments are checked against a strict schema, and `ToolPolicyExecutor` requires approval for destructive tools. There is no shell, raw SQL or free filesystem tool.
 
-**Prompt fencing is not a security boundary.** Fenced text can still carry chat-template control tokens (AUD-003). The boundary is tool policy in Kotlin.
+**Prompt fencing is not a security boundary.** Untrusted text can no longer create chat-template control tokens (AUD-003), but a model may still follow instructions it reads in it. The boundary is tool policy in Kotlin.
 
 ## Deletion
 
@@ -34,4 +34,4 @@ Factory reset closes the database, wipes app-owned storage and destroys the key.
 
 ## Open issues
 
-AUD-003, AUD-012, AUD-013, AUD-014, AUD-015, AUD-017, AUD-018, AUD-025, AUD-026.
+AUD-012, AUD-013, AUD-014, AUD-015, AUD-017, AUD-018, AUD-025, AUD-026.

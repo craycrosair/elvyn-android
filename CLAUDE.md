@@ -33,6 +33,7 @@ Kotlin 2.2.10, AGP 9.3.1, Gradle 9.5.0, Compose BOM 2025.12.01, SDK 36 (min 28),
 export JAVA_HOME=/path/to/jdk-21
 ./scripts/bootstrap_native.sh          # once per clone; the build fails without it
 ./gradlew test                         # unit tests
+./scripts/native_host_tests.sh         # prompt tokenising, on the computer
 ./gradlew :core:inference:testDebugUnitTest --tests '*BlockingProducerStreamTest'
 ./gradlew :app:assembleDebug           # add -Pelvyn.abis=x86_64 for a faster build
 ./gradlew :app:assembleRelease         # unsigned
@@ -44,6 +45,7 @@ export JAVA_HOME=/path/to/jdk-21
 ## Rules that are easy to break
 
 - **Inference threading.** Native generation blocks its single thread for the whole reply. Never collect the stream on that thread (AUD-001). See [NATIVE_INFERENCE](docs/NATIVE_INFERENCE.md).
+- **Prompt tokens.** Tokenise prompt parts separately. Joining them lets document text become control tokens (AUD-003).
 - **Database writes.** Use `upsertById`, not `INSERT OR REPLACE`, which cascades deletes. Never run `VACUUM`. Migrations must keep `rowid`, or search breaks. See [DATABASE_AND_MEMORY](docs/DATABASE_AND_MEMORY.md).
 - **Database key.** Never overwrite or regenerate a stored key envelope. That makes the user's data unreadable.
 - **Network.** Only `OfflineNetworkGate` may open a connection, and only model downloads use it.

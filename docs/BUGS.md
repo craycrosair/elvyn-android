@@ -42,7 +42,7 @@
 | BUG-038 | High | `:core:security` | AUD-005. A failed or half-written key envelope could be replaced by a new key, losing the database. | Refuse to replace a partial envelope; check `commit()` | Compiles only; no test possible on host | Fixed, **device test required** |
 | BUG-039 | Medium | `:app` Settings | AUD-006. Timestamp-based `LazyColumn` keys could collide and crash. | Custom keys removed | Compiles only | Fixed, UI test required |
 | BUG-040 | High | `:core:memory` | AUD-002. Approving a "Forget …" item stores and pins it, deleting nothing. | None yet; needs a design decision | Reproduced on host | **Open** |
-| BUG-041 | High | `:core:inference` / `:core:common` | AUD-003. Untrusted text can contain chat-template control tokens. | None yet | By reading | **Open** |
+| BUG-041 | High | `:core:inference` / `:core:common` | AUD-003. The template engine marks message text, but the app joined the prompt and tokenised it all with control tokens on, so `<\|im_end\|>` in untrusted text ended the turn. Fence tags could also be closed with another case or from the source name. | Prompt parts are tokenised separately; control tokens are recognised only in template text, on the Jinja, non-Jinja and ChatML paths. Fence escaping ignores case and inner whitespace and covers the source name. | `elvyn_prompt_test` failed before (44 checks), passes after (123); `CommonCoreTest` case failed before in CI, passes after | Fixed (host); device pending |
 
 Other open findings, medium and low: [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
 
