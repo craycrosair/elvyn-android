@@ -21,7 +21,8 @@ object ExportCrypto {
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
     private const val KEY_BITS = 256
-    private const val DEFAULT_ITERATIONS = 120_000
+    /** The OWASP recommendation for PBKDF2 with SHA-256. Older backups say 120,000 in their header and still open. */
+    private const val DEFAULT_ITERATIONS = 600_000
     private const val MIN_ITERATIONS = 50_000
     private const val MAX_ITERATIONS = 1_000_000
     private const val TRANSFORMATION = "AES/GCM/NoPadding"

@@ -154,3 +154,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 115 tests, 0 failed (97 before). |
 | Measurement | Old and new triggers on host SQLite, 20,000 messages | 0 | Autosave of a reply 9.8 ms to 0.15 ms; deleting a chat of 100 messages 1.7 s to 2 ms. Host numbers, not a phone. |
 | Device | `adb` not available | - | No device tests run. The factory reset flow itself has no test here. |
+
+## 2026-12-27 — Files, Backups and Downloads (AUD-012, 017, 023, 026, 029)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Fix | `ResumableDownload.kt`, `ModelStorageManager.kt`, `ElvynStorageLayout.kt`, `LocalDocumentParser.kt`, `SafeFiles.kt`, `ExportCrypto.kt`, `OfflineNetworkGate.kt`, `MainViewModel.kt` | - | See BUG-046. |
+| Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 126 tests, 0 failed (115 before). |
+| PDF check | The PDF library on the host with the self-test files | 0 | `owner-locked.pdf` opens and allows copying text; `password.pdf` is refused. |
+| Device | `adb` not available | - | No device tests run. No real download from Hugging Face was made with this code yet; the emulator self-test does one. |

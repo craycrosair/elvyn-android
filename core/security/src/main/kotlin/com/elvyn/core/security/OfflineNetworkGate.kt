@@ -57,8 +57,8 @@ class OfflineNetworkGate(private val offlinePolicy: OfflinePolicy) {
         val redir = redirectHost.lowercase()
         if (redir == orig) return true
         if (orig == "huggingface.co" || orig.endsWith(".huggingface.co")) {
-            return redir.endsWith(".hf.co") || redir == "hf.co" ||
-                redir.endsWith(".huggingface.co") || redir.endsWith(".cloudfront.net")
+            // Only names Hugging Face owns. Anyone can rent a cloudfront.net address (AUD-026).
+            return redir.endsWith(".hf.co") || redir == "hf.co" || redir.endsWith(".huggingface.co")
         }
         return false
     }

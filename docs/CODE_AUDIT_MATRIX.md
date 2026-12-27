@@ -31,12 +31,12 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-009 | Prompt overflow (native status 4) is reported as a completed, empty answer. | By reading | **FIXED** on host (`NativeReplyStreamTest`, `GenerationSessionControllerTest`, `TokenEstimateTest`); needs a device run |
 | AUD-010 | Regenerate replays the old user turn and the old answer as context. Regenerating the first message appends instead of branching. | By reading | **FIXED** on host (`ChatTurnPlannerTest`): the new answer hangs under the stored question and the old turn stays out of the prompt; needs a device run |
 | AUD-011 | `sendMessage` / `startGeneration` check then act, so a fast double send can store the user message twice. | By reading | **FIXED** on host (`GenerationSessionControllerTest`): a message claims its reply before anything is stored; needs a device run |
-| AUD-012 | Document import reads the whole file before applying the 32 MiB cap, backup import has no cap, and `OutOfMemoryError` / `StackOverflowError` from PDFBox are not caught. | By reading | OPEN |
+| AUD-012 | Document import reads the whole file before applying the 32 MiB cap, backup import has no cap, and `OutOfMemoryError` / `StackOverflowError` from PDFBox are not caught. | By reading | **FIXED** on host (`SafeFilesTest`, `DocumentParserTest`): files are read up to their limit and no further, and both errors become a message. PDF text stops at 4 million characters, with a note. |
 | AUD-013 | Approving an agent tool runs it against the project that is active now, not the project that requested it. `delete_memory` ignores project scope. | By reading | **FIXED** on host (`AgentCoreTest`, `MemorySafetyTest`): a request remembers its project and the approval covers only that step, its arguments and that project. Requests left open by an older version expire. |
 | AUD-014 | In Global scope `searchMessages(projectId = null)` applies no filter, so the UI search and the `search_conversations` tool return messages from every project. | By reading | OPEN: confirm the intended policy |
 | AUD-015 | If factory reset is not fully clean, the app keeps a container whose database is closed. A refresh already in flight can also reopen it after the key was zeroed. | By reading | **FIXED**; the closed-database part has an instrumented test: a closed helper never opens the file again, the screen lets go of the old container before the reset, transfers are waited for, and the app starts fresh even after a reset with warnings. |
 | AUD-016 | There is no back handling and the route is not saveable, so system Back from any screen leaves the app. | By reading | OPEN |
-| AUD-017 | Encrypted export reports success when `openOutputStream` returns null, so a user may believe a backup exists. | By reading | OPEN |
+| AUD-017 | Encrypted export reports success when `openOutputStream` returns null, so a user may believe a backup exists. | By reading | **FIXED** on host (`SafeFilesTest`): a backup is read back and compared before it counts as written. |
 | AUD-018 | Deleting a project sets `project_id` to null on its conversations and messages, which moves private project content into Global scope. | By reading | OPEN: confirm the intended policy |
 | AUD-019 | APK packaging excludes `META-INF/LICENSE*` and `NOTICE*`, and the app has no attribution screen. | By reading | OPEN: required before distribution |
 
@@ -47,13 +47,13 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-020 | `loadModel` stores override settings as defaults even if the load fails. | **FIXED**, compile-verified only: settings become the defaults after a successful load, never when restoring |
 | AUD-021 | JNI robustness: a model can leak if an exception occurs between load and assignment, `NewString` results are not null-checked, and status and metrics calls block on the generation mutex. | **FIXED**, compile-verified only: the model is owned from the moment it loads, `NewString` and prompt copies are checked, is-loaded no longer waits for a reply. Metrics still wait, and are only read after one. |
 | AUD-022 | Database: `createProject` performs two inserts without a transaction, FTS triggers delete by an unindexed id, `loadSources` is N+1, and memory search ignores `valid_until_ms`. FTS relies on implicit rowids, so never run `VACUUM`. | **FIXED** on host (`SchemaMigrationTest`): schema version 3 (ADR-022). |
-| AUD-023 | Custom downloads without a digest have no completeness or free-space check and can leave `.part` files. The full URL, including any query string, is stored as the source label. Quarantine is never cleaned. | OPEN |
+| AUD-023 | Custom downloads without a digest have no completeness or free-space check and can leave `.part` files. The full URL, including any query string, is stored as the source label. Quarantine is never cleaned. | **FIXED** on host (`ResumableDownloadTest`): a download must be complete and fit, continues only when the file provably did not change, and unusable files are deleted at startup. Links are stored without query or sign-in data. |
 | AUD-024 | Memory: supersede plus commit is not one transaction, import keeps `COMMITTED` and pinned status, and "I prefer / I hate / I live in" is committed as identity without review. | **FIXED** on host (`MemorySafetyTest`): approve and supersede are one transaction, and an import keeps newer versions and reports what it left out. Left as they are because they are the owner's choice: "I prefer …" is saved without review, and imported memories stay pinned. |
 | AUD-025 | UI privacy: export passphrase is shown in plain text, conversation delete has no confirmation, copied text is not marked sensitive, and `FLAG_SECURE` is not set. | OPEN |
-| AUD-026 | PBKDF2 default is 120,000 iterations, and the redirect allowlist accepts any `*.cloudfront.net` host. | OPEN |
+| AUD-026 | PBKDF2 default is 120,000 iterations, and the redirect allowlist accepts any `*.cloudfront.net` host. | **FIXED** on host (`SecurityCoreTest`): 600,000 iterations for new backups, older ones still open; `cloudfront.net` is off the redirect list. |
 | AUD-027 | Composer drafts are saved with one unordered coroutine per keystroke, so an older draft can win. | **FIXED**, compile-verified only: one conflated writer |
 | AUD-028 | `IncrementalMarkdownState.update` returns only frozen blocks if called twice with identical text. The caller's `remember` currently hides this. | OPEN |
-| AUD-029 | PDFs with only an empty user password are reported as encrypted. | OPEN |
+| AUD-029 | PDFs with only an empty user password are reported as encrypted. | **FIXED**: a PDF that opens without a password is read unless its author locked the text. The file check ran on the host; the text needs Android and is in the emulator self-test. |
 | AUD-030 | The Gradle distribution had no pinned checksum. | **FIXED**: `distributionSha256Sum` added |
 | AUD-031 | A failed smoke test writes no residency record. | **FIXED** on host (`InferenceCoreTest`) |
 | AUD-036 | Only the letters a to z counted as words in memory, and vowel signs were cut out of search queries. In Malayalam or Hindi a second memory was dropped as a copy of the first, most words were not found in chats and documents, and Forget could treat two different words as the same. Found while fixing AUD-024. | **FIXED** on host (`MemorySafetyTest`, `SchemaMigrationTest`) |
@@ -95,7 +95,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/kotlin/com/elvyn/app/GenerationSessionController.kt` | :app | FIXED | AUD-008, 009, 011 | Fixed | Host tests; device pending |
 | `app/src/main/kotlin/com/elvyn/app/LibraryAndAgentScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/MainActivity.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-016 | None | Compiles |
-| `app/src/main/kotlin/com/elvyn/app/MainViewModel.kt` | :app | FIXED | AUD-010, 011, 012, 013, 015, 017, 020, 027 | All but AUD-012 and 017 fixed | Compiles; no UI test |
+| `app/src/main/kotlin/com/elvyn/app/MainViewModel.kt` | :app | FIXED | AUD-010, 011, 012, 013, 015, 017, 020, 023, 027 | Fixed | Compiles; no UI test |
 | `app/src/main/kotlin/com/elvyn/app/MarkdownRenderer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-028 | None | Host tests |
 | `app/src/main/kotlin/com/elvyn/app/OnboardingScreen.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/ProjectsAndMemoryScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
@@ -117,6 +117,8 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/test/kotlin/com/elvyn/app/ChatTurnPlannerTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-010 | Added | Host tests |
 | `app/src/main/kotlin/com/elvyn/app/SaveMessages.kt` | :app | REVIEWED_NO_ISSUES | AUD-024 | Added | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/SaveMessagesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-024 | Added | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/SafeFiles.kt` | :app | REVIEWED_NO_ISSUES | AUD-012, 017 | Added | Host tests |
+| `app/src/test/kotlin/com/elvyn/app/SafeFilesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-012, 017 | Added | Host tests |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
@@ -152,7 +154,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/mascot/MascotPath.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `core/documents/build.gradle.kts` | :core:documents | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/documents/consumer-rules.pro` | :core:documents | REVIEWED_NO_ISSUES | - | None | Build |
-| `core/documents/src/main/kotlin/com/elvyn/core/documents/LocalDocumentParser.kt` | :core:documents | REVIEWED_WITH_FINDINGS | AUD-012, 029 | None | Host tests |
+| `core/documents/src/main/kotlin/com/elvyn/core/documents/LocalDocumentParser.kt` | :core:documents | FIXED | AUD-012, 029 | Fixed | Host tests; PDF text needs Android |
 | `core/documents/src/test/kotlin/com/elvyn/core/documents/DocumentParserTest.kt` | :core:documents | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/inference/build.gradle.kts` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/inference/consumer-rules.pro` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
@@ -190,16 +192,18 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/models/src/main/kotlin/com/elvyn/core/models/ElvynStorageLayout.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests / build |
 | `core/models/src/main/kotlin/com/elvyn/core/models/GgufMetadataParser.kt` | :core:models | FIXED | AUD-004 | Depth limit | Host tests |
 | `core/models/src/main/kotlin/com/elvyn/core/models/ModelCatalog.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests / build |
-| `core/models/src/main/kotlin/com/elvyn/core/models/ModelStorageManager.kt` | :core:models | REVIEWED_WITH_FINDINGS | AUD-023 | None | Host tests cover parsing only |
+| `core/models/src/main/kotlin/com/elvyn/core/models/ModelStorageManager.kt` | :core:models | FIXED | AUD-023 | Fixed | Host tests cover the download |
 | `core/models/src/test/kotlin/com/elvyn/core/models/GgufFuzzTest.kt` | :core:models | REVIEWED_NO_ISSUES | AUD-004 | Test added | Host tests |
 | `core/models/src/test/kotlin/com/elvyn/core/models/GgufMetadataParserTest.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/models/src/test/kotlin/com/elvyn/core/models/ModelCatalogTest.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/models/src/test/kotlin/com/elvyn/core/models/StorageLayoutTest.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/models/src/main/kotlin/com/elvyn/core/models/ResumableDownload.kt` | :core:models | REVIEWED_NO_ISSUES | AUD-023 | Added | Host tests |
+| `core/models/src/test/kotlin/com/elvyn/core/models/ResumableDownloadTest.kt` | :core:models | REVIEWED_NO_ISSUES | AUD-023 | Added | Host tests |
 | `core/security/build.gradle.kts` | :core:security | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/security/consumer-rules.pro` | :core:security | REVIEWED_NO_ISSUES | - | None | Build |
-| `core/security/src/main/kotlin/com/elvyn/core/security/ExportCrypto.kt` | :core:security | REVIEWED_WITH_FINDINGS | AUD-026 | None | Host tests |
+| `core/security/src/main/kotlin/com/elvyn/core/security/ExportCrypto.kt` | :core:security | FIXED | AUD-026 | Fixed | Host tests |
 | `core/security/src/main/kotlin/com/elvyn/core/security/KeystoreKeyManager.kt` | :core:security | NEEDS_TESTING | AUD-005 | Fail closed | Compiles; device pending |
-| `core/security/src/main/kotlin/com/elvyn/core/security/OfflineNetworkGate.kt` | :core:security | REVIEWED_WITH_FINDINGS | AUD-026 | None | Host tests; packet capture pending |
+| `core/security/src/main/kotlin/com/elvyn/core/security/OfflineNetworkGate.kt` | :core:security | FIXED | AUD-026 | Fixed | Host tests; packet capture pending |
 | `core/security/src/test/kotlin/com/elvyn/core/security/SecurityCoreTest.kt` | :core:security | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/security/src/test/kotlin/com/elvyn/core/security/SecurityHardeningTest.kt` | :core:security | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `design-reference/elvyn-design-reference-pack/README.md` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
