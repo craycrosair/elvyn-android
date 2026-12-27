@@ -30,6 +30,8 @@ run_phase() { # name, seconds
     if ! grep -q "DONE phase=$1 failures=0" "$OUT/$1.txt"; then
         echo "phase $1 did not pass after $waited s"
         grep -E "FATAL EXCEPTION|AndroidRuntime|libc    :|DEBUG   :" -A25 "$OUT/logcat-$1.txt" | head -120 || true
+        echo "-- what the engine and the PDF library said"
+        grep -E "ElvynLlama|PdfBox" "$OUT/logcat-$1.txt" | cut -c1-240 | tail -60 || true
         return 1
     fi
 }
