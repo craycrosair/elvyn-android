@@ -109,6 +109,7 @@ class SelfTestActivity : ComponentActivity() {
     }
 
     private suspend fun replies() {
+        var firstPrompt = 0
         step("a long reply appears while it is being written") {
             send("Write a long story about a lighthouse keeper. Use many paragraphs.")
             val lengths = mutableSetOf<Int>()
@@ -118,13 +119,15 @@ class SelfTestActivity : ComponentActivity() {
             check(reply.status == MessageStatus.COMPLETE || reply.status == MessageStatus.INCOMPLETE) { "${reply.status}: ${reply.content}" }
             val tokens = reply.tokenStats?.decodeTokens ?: 0
             check(tokens > 70) { "$tokens tokens: ${reply.content}" }
-            "$tokens tokens, ${lengths.size} updates"
+            firstPrompt = reply.tokenStats!!.promptTokens
+            "$tokens tokens, ${lengths.size} updates, ${reply.tokenStats}"
         }
-        step("the next message reads only what is new") {
+        step("the next message does not read the first one again") {
             send("Give the keeper a name. Answer in one sentence.")
             await(300) { !it.isGenerating }
             val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
-            check(stats.prefixReusedTokens > stats.promptTokens / 2) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+            // The template drops the empty thinking block from past replies, so everything before the reply can be kept.
+            check(stats.prefixReusedTokens + 20 >= firstPrompt) { "reused ${stats.prefixReusedTokens}, the first prompt had $firstPrompt" }
             "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens"
         }
         step("Stop ends a reply that is being written and keeps its text") {
