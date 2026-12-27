@@ -245,3 +245,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | `elvyn_speed_tuner`, `elvyn_cores`, heat and memory limits, Speed Check | 0 | ADR-027. |
 | Host tests | `elvyn_speed_tuner_test`, `elvyn_cores_test`, `elvyn_prompt_cache_test` | 0 | All pass on x86. |
 | Models | Five models that use a part of themselves per word, same server and prompts | 0 | Ling 3.0 Tiny writes about 2.6 times as fast as the Everyday model. Added to the catalog (ADR-029). |
+
+## 2026-12-27 — Downloads In The Background (BUG-054)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Report | Owner, first run on the phone | - | A model download fails when the app is left. |
+| Tests | Unit tests outside the Android build | 0 | 149, 0 failed (138 before). |
+| Emulators | `scripts/emulator_download_test.sh` in CI | 0 | Passed on Android 9, 13, 14 and 16 with commit `a8b55d4`: the 1.9 GB file went on in every step and matched its digest. Before the second job, Android 14 did not continue after a killed process. |
+| Device | `adb` not available | - | The fix has not run on the phone. |

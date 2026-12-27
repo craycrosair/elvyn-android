@@ -107,6 +107,22 @@ class ModelTransfersTest {
         assertEquals("Resuming twice runs once", 2, attempts.get())
     }
 
+    /** Android 14 takes a new job for a running download only while the app is on screen. */
+    @Test
+    fun openingTheAppAsksAndroidAgainToKeepARunningDownload() {
+        val transfers = transfers { _, show -> show(at(100)); awaitCancellation() }
+        transfers.onAppVisible()
+        assertEquals("Nothing to keep", 0, kept.get())
+        transfers.startDownload(request)
+        eventually { transfers.state.value?.progress != null }
+        transfers.onAppVisible()
+        assertEquals(2, kept.get())
+        assertEquals("It is not started twice", 1, attempts.get())
+        transfers.pauseForSystem(connectionLost = true)
+        transfers.onAppVisible()
+        eventually { attempts.get() == 2 }
+    }
+
     @Test
     fun cancelEndsItForGood() {
         val transfers = transfers { _, show -> show(at(100)); awaitCancellation() }

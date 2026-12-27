@@ -94,7 +94,7 @@ jobs:
           if-no-files-found: ignore
           path: build/emulator-self-test/
 
-  # Android's rules for work in the background differ most between these versions (ADR-027).
+  # Android's rules for work in the background differ most between these versions (ADR-031).
   downloads:
     needs: test-app
     runs-on: ubuntu-latest

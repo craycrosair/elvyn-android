@@ -10,9 +10,10 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 2. **Processor:** Settings shows `KleidiAI=true`. With each mode's model loaded, run **Settings → Speed Check** twice, once cool and once after ten minutes of replies, and copy the results: they show the old way next to every choice of cores.
 3. **Work modes (T-033, T-034):** download the three models and send a message in each mode.
 4. **Forget (ADR-018)** and a document that contains `<|im_end|>` (AUD-003).
-5. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
-6. **Keys (AUD-005):** reboot and open the app again.
-7. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
+5. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe ELVYN away. Done when it finishes and the notification showed it.
+6. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
+7. **Keys (AUD-005):** reboot and open the app again.
+8. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
 
 ## 2. Offline packet capture
 

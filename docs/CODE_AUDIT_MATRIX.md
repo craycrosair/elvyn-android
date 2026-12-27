@@ -123,6 +123,8 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/kotlin/com/elvyn/app/LicensesScreen.kt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests for the content |
 | `app/src/main/assets/licenses.txt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/LicensesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/ModelTransfers.kt` | :app | FIXED | BUG-054 | New: one transfer at a time, outside any screen | `ModelTransfersTest` |
+| `app/src/main/kotlin/com/elvyn/app/TransferServices.kt` | :app | FIXED | BUG-054 | New: job, service and notification | Emulator run on four Android versions |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |

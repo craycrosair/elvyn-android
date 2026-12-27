@@ -9,7 +9,10 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin
 LOG="${RUNNER_TEMP:-/tmp}/emulator.log"
 
 yes | sdkmanager --licenses > /dev/null || true
-sdkmanager "platform-tools" "emulator" "$IMAGE" > /dev/null
+for try in 1 2 3; do # A download of a system image can break off.
+    if sdkmanager "platform-tools" "emulator" "$IMAGE" > /dev/null; then break; fi
+    if [ "$try" = 3 ]; then exit 1; fi
+done
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 mkdir -p "$ANDROID_AVD_HOME"

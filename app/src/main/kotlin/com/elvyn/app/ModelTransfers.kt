@@ -58,6 +58,7 @@ data class TransferOutcome(val message: String, val isError: Boolean)
 
 /** Tells Android that a transfer runs, so the app is neither frozen nor cut off from the network in the background. */
 interface TransferKeeper {
+    /** Also called again for a transfer that runs, when the app comes back to the screen. */
     fun keep(transfer: ModelTransfer)
     fun release()
 }
@@ -121,6 +122,12 @@ class ModelTransfers(
     fun resume() = synchronized(lock) {
         val left = request
         if (left != null && runner == null) begin(left)
+    }
+
+    /** The app is on screen. Only now does Android accept a new job for a download that runs without one. */
+    fun onAppVisible() = synchronized(lock) {
+        val now = _state.value
+        if (now != null && request != null && runner != null) keeper.keep(now) else resume()
     }
 
     /** Android asked for the work to stop. The download is kept for [resume], which Android calls itself after a lost connection. */

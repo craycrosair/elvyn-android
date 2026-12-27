@@ -2,13 +2,14 @@
 
 ## Current (2026-12-27, after the clean-up)
 
-- **Verdict:** ready for testing on the phone, not release-ready. No revision has run on the target phone yet.
+- **Verdict:** ready for testing on the phone, not release-ready. A first test version (`5a06c36`) runs on the target phone; the checks in [NEXT_WORK](NEXT_WORK.md) are open.
 - **Audit:** 36 findings. All high and medium ones are fixed with tests.
-- **Tests:** 138 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
+- **Tests:** 149 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
 - **Size:** the unsigned release for phones is one APK of its own (ADR-023). See [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md) for the size by part.
 - **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message reads only its own words, because the last reply is read while nobody waits (ADR-025). After Stop too, nothing old is read again.
 - **Speed and safety:** the engine now measures which cores are fastest while it writes, slows down when the phone is hot and loads without its fast copy when memory is short (ADR-027). What was tried and left out is in ADR-028. On an ARM server the kept threads alone write 3 to 15 percent faster. No phone number exists yet; the Speed Check in Settings makes one.
 - **Database:** schema version 3 (ADR-022). Upgrading is tested with real SQLCipher files on the emulator.
+- **Downloads:** go on when the app is left, closed or killed (ADR-031, T-057). The owner found the defect in the first run on the phone (BUG-054); the fix has not run there.
 - **Blocked:** speed, heat, memory and layout on the phone; signing and publishing need owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 

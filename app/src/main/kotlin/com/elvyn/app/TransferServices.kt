@@ -25,15 +25,15 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the app working while a model transfer runs and nothing of it is on screen (ADR-027).
+ * Keeps the app working while a model transfer runs and nothing of it is on screen (ADR-031).
  *
  * Android 14 and later have a kind of job for downloads that a user started: it has no time limit, and Android starts it
  * again after a lost connection or a killed process. Older versions, and imports of local files, use a foreground
@@ -51,17 +51,27 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun scheduleJob(): Boolean = try {
         // Scheduling the same job again would stop the one that runs.
-        DownloadJobService.isRunning || scheduler.schedule(
-            JobInfo.Builder(JOB_ID, ComponentName(context, DownloadJobService::class.java))
+        DownloadJobService.isRunning || (scheduler.schedule(
+            jobInfo(JOB_ID)
                 .setUserInitiated(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                // How soon Android starts it again after a killed process. Its default doubles from 30 s each time.
-                .setBackoffCriteria(RESTART_AFTER_MS, JobInfo.BACKOFF_POLICY_LINEAR)
                 .build(),
-        ) == JobScheduler.RESULT_SUCCESS
+        ) == JobScheduler.RESULT_SUCCESS).also { if (it) scheduler.schedule(spareJob()) }
     } catch (_: RuntimeException) {
         false
     }
+
+    /**
+     * After the process of a running job was killed, Android 14 keeps the job as ready but does not start it again. This
+     * ordinary job looks now and then. It ends at once while the other one runs, and otherwise does its work, for the ten
+     * minutes or so that Android gives it each time.
+     */
+    private fun spareJob() = jobInfo(SPARE_JOB_ID)
+        .setMinimumLatency(LOOK_AFTER_MS)
+        .setBackoffCriteria(LOOK_AFTER_MS, JobInfo.BACKOFF_POLICY_LINEAR)
+        .build()
+
+    private fun jobInfo(id: Int) = JobInfo.Builder(id, ComponentName(context, DownloadJobService::class.java))
 
     private fun startService(isDownload: Boolean) {
         try {
@@ -74,44 +84,66 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
     override fun release() {
         // The service sees for itself that nothing is left. Stopping it before its first line ran would end the app.
         scheduler.cancel(JOB_ID)
+        scheduler.cancel(SPARE_JOB_ID)
     }
 
-    private companion object {
+    companion object {
         const val JOB_ID = 1
-
-        /** The shortest Android allows. */
-        const val RESTART_AFTER_MS = 10_000L
+        const val SPARE_JOB_ID = 2
+        private const val LOOK_AFTER_MS = 60_000L
     }
 }
 
-/** For downloads on Android 14 and later. */
+/** For downloads on Android 14 and later: the job the user started, and the one that steps in for it. */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class DownloadJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val work = mutableMapOf<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        isRunning = true
-        val notes = TransferNotifications(this)
-        fun show(transfer: ModelTransfer?) =
-            setNotification(params, TransferNotifications.RUNNING_ID, notes.running(transfer), JOB_END_NOTIFICATION_POLICY_REMOVE)
-        show(null)
-        scope.launch {
+        if (params.jobId == AndroidTransferKeeper.SPARE_JOB_ID) {
+            // Gone when the download is over, and when the user stopped the app in the list of active apps.
+            if (getSystemService(JobScheduler::class.java).getPendingJob(AndroidTransferKeeper.JOB_ID) == null) return false
+            if (isRunning || getSystemService(ConnectivityManager::class.java).activeNetwork == null) {
+                jobFinished(params, true)
+                return true
+            }
+        } else {
+            isRunning = true
+            show(params, null)
+        }
+        work[params.jobId] = scope.launch {
             // Android may have started a new process only for this.
             val transfers = elvyn.awaitContainer()?.transfers
             transfers?.resume()
-            transfers?.untilStopped(::show)
-            isRunning = false
+            transfers?.untilStopped { show(params, it) }
+            ended(params)
             // A paused download is tried again by Android after a while.
             jobFinished(params, transfers?.state?.value != null)
         }
         return true
     }
 
+    private fun show(params: JobParameters, transfer: ModelTransfer?) = setNotification(
+        params, TransferNotifications.RUNNING_ID, TransferNotifications(this).running(transfer), JOB_END_NOTIFICATION_POLICY_REMOVE,
+    )
+
+    private fun ended(params: JobParameters) {
+        work.remove(params.jobId)
+        if (params.jobId == AndroidTransferKeeper.JOB_ID) isRunning = false
+    }
+
+    /** From Wi-Fi to mobile data, for example. The connection breaks, and the download continues on a new one. */
+    override fun onNetworkChanged(params: JobParameters) = Unit
+
     override fun onStopJob(params: JobParameters): Boolean {
-        isRunning = false
-        scope.coroutineContext.cancelChildren()
+        work[params.jobId]?.cancel()
+        ended(params)
         if (params.stopReason == JobParameters.STOP_REASON_CANCELLED_BY_APP) return false
-        elvyn.container?.transfers?.pauseForSystem(connectionLost = params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY)
+        if (work.isEmpty()) {
+            val connectionLost = params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY
+            elvyn.container?.transfers?.pauseForSystem(connectionLost)
+        }
         return true
     }
 
@@ -121,6 +153,7 @@ class DownloadJobService : JobService() {
     }
 
     companion object {
+        /** Whether the job that the user started runs now. */
         @Volatile
         var isRunning = false
             private set
@@ -130,6 +163,7 @@ class DownloadJobService : JobService() {
 /** For downloads before Android 14 and for imports of local files. */
 class TransferService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var watching: Job? = null
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "elvyn:transfer").apply { setReferenceCounted(false) }
     }
@@ -149,7 +183,8 @@ class TransferService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        scope.launch {
+        watching?.cancel()
+        watching = scope.launch {
             val transfers = elvyn.awaitContainer()?.transfers
             transfers?.resume()
             transfers?.untilStopped { transfer ->
@@ -189,13 +224,13 @@ private val Service.elvyn get() = application as ElvynApplication
 private suspend fun ElvynApplication.awaitContainer(): ElvynContainer? =
     (containerState.first { it !is ContainerInitState.Initializing } as? ContainerInitState.Ready)?.container
 
-/** Returns when nothing runs any more. Once a second is enough for a notification. */
+/** Returns when nothing runs any more. Every two seconds is enough for a notification. */
 private suspend fun ModelTransfers.untilStopped(show: (ModelTransfer) -> Unit) {
     while (true) {
         val now = state.value
         if (now == null || now.phase == ModelTransfer.Phase.PAUSED) return
         show(now)
-        delay(1_000L)
+        delay(2_000L)
         state.first { it != now }
     }
 }
