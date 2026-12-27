@@ -34,7 +34,7 @@ notes() { adb shell dumpsys notification --noredact | grep -A60 "NotificationRec
 seen() { notes | grep -oE "android.text=String \([0-9]+ of [0-9]+ MiB" | grep -oE "[0-9]+" | head -1 || true; }
 finished() { notes | grep -q "Downloaded '"; }
 checking() { notes | grep -q "Checking the file"; }
-adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r'; }
+adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r' || true; }
 
 moves() { # what happened, seconds, least MiB that must be there already
     local start="" now="" least="${3:-0}" from=$SECONDS
@@ -45,7 +45,7 @@ moves() { # what happened, seconds, least MiB that must be there already
             start=$now
             [ "$start" -ge "$least" ] || { fail "$1: it started over, at $start MiB after $least"; return; }
         fi
-        if [ -n "$start" ] && [ "$now" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB (seen after $((SECONDS - from)) s)"; return; fi
+        if [ -n "$start" ] && [ "${now:-0}" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB (seen after $((SECONDS - from)) s)"; return; fi
         sleep 1
     done
     fail "$1: no progress in $2 s (${start:-nothing} to ${now:-nothing} MiB)"
@@ -53,11 +53,16 @@ moves() { # what happened, seconds, least MiB that must be there already
 }
 
 explain() { # what Android knows about the app
-    echo "-- process $(adb shell pidof "$PKG" || echo none)"
+    echo "-- process: $(adb shell pidof "$PKG" || echo none)"
+    echo "-- why earlier processes ended"
+    adb shell dumpsys activity exit-info "$PKG" 2>/dev/null | grep -E "timestamp=|reason=|description=" | cut -c1-240 | head -20 || true
+    echo "-- notifications and services"
     notes | grep -E "android.(title|text)=" || true
     adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" || true
-    adb shell dumpsys jobscheduler "$PKG" 2>&1 | grep -vE "^ *$" | cut -c1-200 | head -90 || true
-    adb logcat -d -t 4000 | grep -E "$PKG|JobScheduler|elvyn" | cut -c1-240 | tail -60 || true
+    echo "-- jobs"
+    adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | sed -n '/^Registered\|^ *Registered\|^Job history\|JOB #/,$p' | grep -E "JOB #|$PKG|constraints|Ready|Backoff|failures|Run time|Enqueue|STOP|START|Pending|Active" | cut -c1-220 | head -60 || true
+    echo "-- log"
+    adb logcat -b main -b system -b crash -d | grep -E "$PKG|AndroidRuntime|ElvynSelfTest|lowmemorykiller" | grep -v WindowManager | cut -c1-260 | tail -50 || true
 }
 
 picture() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -142,7 +147,7 @@ moves "after swiping the app away" 120 "${before:-1}"
 
 echo "== Killed"
 before=$(seen)
-adb shell 'kill -9 $(pidof '"$PKG"')'; sleep 1
+adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
 moves "after the process was killed" 240 "${before:-1}"
 
 echo "== The rest of the file"
@@ -174,7 +179,11 @@ picture shade; look shade
 if ! tap shade "Cancel"; then
     # A single notification may be folded.
     tap shade "Downloading a model" || tap shade "Expand" || true
-    adb shell cmd statusbar expand-notifications; sleep 1; look shade; tap shade "Cancel" || fail "no Cancel in the notification"
+    adb shell cmd statusbar expand-notifications; sleep 1; look shade; if ! tap shade "Cancel"; then
+        fail "no Cancel in the notification"
+        grep -oE '(text|content-desc)="[^"]+"' "$OUT/shade.xml" | head -40
+        explain
+    fi
 fi
 sleep 4
 if notes | grep -qE "Downloading|Waiting"; then fail "the notification is still there"; else pass "Cancel ends the download and its notification"; fi

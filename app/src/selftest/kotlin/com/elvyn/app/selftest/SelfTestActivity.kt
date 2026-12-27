@@ -17,6 +17,9 @@ import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.models.ModelCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -46,7 +49,7 @@ class SelfTestActivity : ComponentActivity() {
                     "download" -> startDownload()
                     "downloaded" -> downloadIsThere()
                     "import" -> startImport()
-                    "nothing" -> step("no transfer is left") { await(20) { it.transfer == null }; state.statusBanner.orEmpty() }
+                    "nothing" -> step("no transfer is left") { await(20) { it.transfer == null }; state.statusBanner ?: state.errorBanner.orEmpty() }
                 }
             }
             Log.i(TAG, "DONE phase=$phase failures=$failures")
@@ -233,6 +236,10 @@ class SelfTestActivity : ComponentActivity() {
     // scripts/emulator_download_test.sh leaves, closes and kills the app between these.
 
     private suspend fun startDownload() = step("a large download starts") {
+        val transfers = container.transfers
+        val scope = (application as ElvynApplication).appScope
+        scope.launch { transfers.state.map { it?.phase }.distinctUntilChanged().collect { Log.i(TAG, "TRANSFER $it") } }
+        scope.launch { transfers.outcome.collect { Log.i(TAG, "OUTCOME $it") } }
         ui {
             if (state.onboardingCompleted == false) vm.completeOnboarding()
             vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(LARGE_MODEL)))
