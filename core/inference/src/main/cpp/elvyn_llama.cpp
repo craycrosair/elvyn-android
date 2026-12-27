@@ -25,9 +25,9 @@
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "elvyn_reply.h"
+#include "elvyn_sampler.h"
 #include "gguf.h"
 #include "llama.h"
-#include "sampling.h"
 
 #define LOG_TAG "ElvynLlama"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -361,15 +361,6 @@ struct GgufContextGuard {
     }
 };
 
-struct SamplerGuard {
-    common_sampler *ptr = nullptr;
-    ~SamplerGuard() {
-        if (ptr != nullptr) {
-            common_sampler_free(ptr);
-        }
-    }
-};
-
 struct JniLocalRefGuard {
     JNIEnv *env = nullptr;
     jobject ref = nullptr;
@@ -563,21 +554,13 @@ jint generate_internal(
         std::vector<llama_token> decoded_history = prompt_tokens;
         decoded_history.reserve(prompt_tokens.size() + std::max(0, std::min<int32_t>(max_new_tokens, 512)));
 
-        common_params_sampling sparams;
-        sparams.temp = temperature;
-        sparams.top_p = top_p;
-        sparams.top_k = top_k;
-        sparams.penalty_repeat = repeat_penalty;
-        if (seed >= 0) {
-            sparams.seed = static_cast<uint32_t>(seed);
-        }
-        SamplerGuard sampler;
-        sampler.ptr = common_sampler_init(s.model, sparams);
-        if (!sampler.ptr) {
-            s.prompt_cache.set_tokens(std::move(decoded_history));
-            s.set_last_error("Failed to initialize sampler");
-            return STATUS_CONTEXT_FAILED;
-        }
+        elvyn::SamplerSettings sampling;
+        sampling.temperature = temperature;
+        sampling.top_p = top_p;
+        sampling.top_k = top_k;
+        sampling.repeat_penalty = repeat_penalty;
+        if (seed >= 0) sampling.seed = static_cast<uint32_t>(seed);
+        elvyn::Sampler sampler(vocab, sampling);
 
         llama_pos cur_pos = static_cast<llama_pos>(prompt_tokens.size());
         const int32_t requested_budget = std::max(1, max_new_tokens);
@@ -616,8 +599,7 @@ jint generate_internal(
                 break;
             }
 
-            const llama_token tok = common_sampler_sample(sampler.ptr, s.ctx, -1);
-            common_sampler_accept(sampler.ptr, tok, true);
+            const llama_token tok = sampler.next(s.ctx);
 
             if (llama_vocab_is_eog(vocab, tok)) {
                 model_end = true;

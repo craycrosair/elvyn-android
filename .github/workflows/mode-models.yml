@@ -10,6 +10,7 @@ on:
       - core/inference/src/main/cpp/elvyn_prompt_cache.cpp
       - core/inference/src/main/cpp/elvyn_cores.cpp
       - core/inference/src/main/cpp/elvyn_cpu.cpp
+      - core/inference/src/main/cpp/elvyn_sampler.cpp
       - core/inference/src/main/cpp/elvyn_speed_tuner.cpp
       - core/inference/src/main/cpp/fast_cpu.cmake
       - core/inference/src/main/cpp/*.map

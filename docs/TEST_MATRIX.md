@@ -54,6 +54,7 @@
 | T-053 | Native | The engine finds the fastest cores, keeps to its limits and never changes the text | Host unit + device | 18 cases of the decision; replies of a plain and a hybrid model are the same on every choice of cores, after a Stop and after a speed check; no new threads for a second reply | **HOST-TESTED (device pending)** | `elvyn_speed_tuner_test`, `elvyn_cores_test` |
 | T-054 | Native / App | A hot phone and a full memory do not crash the app | Host unit + emulator + device | Two threads at "severe"; the reply ends and keeps its text at "critical"; with little free memory a model loads without its fast copy; one that cannot work is refused and the loaded one stays | **HOST-TESTED (device pending)** | `elvyn_cores_test`, `PhoneLimitsTest`, `InferenceCoreTest`, `NativeReplyStreamTest`, `emulator_self_test.sh` |
 | T-055 | App | Speed Check in Settings compares the old way with every choice of cores | Emulator + device | A report with a line for each choice, and the chat goes on | **DEVICE PENDING** | `emulator_self_test.sh` |
+| T-056 | Native | Choosing the next token is the same as llama.cpp's and needs one pass over the scores | Host unit | 300 tokens with each of six settings and a fixed seed are identical | **HOST-TESTED** | `elvyn_sampler_test` |
 
 **Current result (2026-12-27, after the clean-up): 136 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build; the full gate runs in CI. 4 native tests pass on x86 and on ARM.
 

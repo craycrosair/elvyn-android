@@ -138,6 +138,12 @@
 ### ADR-029 — Models That Use A Part Of Themselves For Each Word
 - **Date:** 2026-12-27 | **Status:** Accepted for the catalog; using them in the modes is the owner's choice and still open.
 - **Decision:** Add Ling 3.0 Tiny (inclusionAI's own file) and its version with refusals removed. Each has 7.9B weights, of which 1.3B work on one word. The mode defaults stay as they are.
-- **Why:** The limit in ADR-028 is memory traffic, and only fewer weights per word lower it. On the 4-core ARM server, with the app's maths, settings and 12 prompts of the three modes, 4 threads: Everyday writes 15.9 and reads 47 tokens a second, Coding 20.5 and 60, Pentest 16.2 and 49, Ling Tiny Uncensored 42.3 and 104. These are not phone numbers.
+- **Why:** The limit in ADR-028 is memory traffic, and only fewer weights per word lower it. On the 4-core ARM server, with the app's maths, settings and 12 prompts of the three modes, 4 threads: Everyday writes 15.9 and reads 47 tokens a second, Coding 20.5 and 60, Pentest 16.2 and 49, Ling Tiny 41.3 and 103, Ling Tiny Uncensored 42.3 and 104. With 2 threads Ling Tiny writes 26.7 and Everyday 9.0. These are not phone numbers.
 - **Cost:** 4.8 GB instead of 2.1 to 2.7 GB on storage and in memory. When the phone has too little free memory for the fast copy, the file alone is used (ADR-027), which was 24 percent slower on the server. In OVHaiLLM's comparison Ling Tiny is better than Qwen3.5 4B at code (HumanEval+ 92.0 to 83.4) and instructions (IFBench 57.3 to 49.7), and worse at science questions (GPQA 68.7 to 75.8) and multilingual maths (MGSM 73.7 to 88.8).
 - **Rejected:** Bienenelfe-Mini (as fast, 5.4 GB; its maker says it is solely for research and must not go into products). Granite 4.0 H Tiny (34.8 and 74; follows instructions much worse, IFBench 14.3). Ternary Bonsai 2 4B with maths written for it (23.5 against 15.6 in a plain benchmark, 1.2 GB): a smaller gain for much more code. It stays an option for phones with little memory.
+
+### ADR-030 — An Own Sampler With The Same Choices
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; phone pending).
+- **Decision:** `elvyn::Sampler` applies the repeat penalty to the last 64 tokens directly, finds the best 40 scores in one pass and leaves top-p, min-p, temperature and the draw to llama.cpp.
+- **Why:** llama.cpp v1.2.0 looks up every token of the vocabulary in a hash table to find those 64, for each token it writes. With 250,000 tokens that takes 1.4 ms on an x86 server and one pass takes 0.12 ms. It did not matter at 5 tokens a second and does with a model that writes 25.
+- **Consequences:** The same seed gives the same reply as before. A test compares both for six settings.
