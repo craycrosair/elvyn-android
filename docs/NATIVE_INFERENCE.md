@@ -34,7 +34,7 @@ sequenceDiagram
 ```
 
 - There is one native thread. A coroutine `Mutex` allows one generation at a time.
-- Generation **blocks** that thread. Only the producer may run on it; the collector must run elsewhere. Putting `flowOn(dispatcher)` around the collector caused AUD-001, where long replies hung. `BlockingProducerStreamTest` guards this, so keep its fake engine blocking.
+- Generation **blocks** that thread. Only the producer may run on it; the collector must run elsewhere. Putting `flowOn(dispatcher)` around the collector caused AUD-001, where long replies hung. The engine must hand out `nativeReplyStream` itself: a `flow { emitAll(…) }` around it is collected on the blocked thread too and brings the hang back. `BlockingProducerStreamTest` runs the engine's own stream, so keep its fake native part blocking.
 - Every reply gets a number when its stream is created. `cancelGeneration()` stops all numbers given out so far, so it also reaches a reply that has not started, and never a later one. The decode loop and llama.cpp's abort callback check it. It works from any thread. Cancelling the collecting coroutine stops that one reply.
 - The load-time smoke test does collect on the native thread. It is safe only because it asks for 8 tokens, below the 64-event buffer. Do not raise that number without changing the structure.
 
