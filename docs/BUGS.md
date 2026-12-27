@@ -51,6 +51,7 @@
 | BUG-047 | Medium | `:app` | AUD-016, 025, 028 and one defect found on the way. Back closed the app from every screen. A reply longer than the screen kept growing below its edge, and the view jumped to its first line when it ended. One tap on the bin deleted a chat for good. The backup passphrase was readable on screen. A rotation threw away a half-typed project. | FIXED; emulator run in CI, phone pending |
 | BUG-048 | Medium | `:core:inference` | After Stop or a timeout the engine forgot the whole chat, so the next message read everything again. The maths ran without the instructions that phones have had since about 2018. | FIXED on host and on ARM in CI (ADR-024); phone pending |
 | BUG-049 | Medium | `:core:common` | Memories and documents were searched for every word of a message, so "about" or "the" put unrelated text into the prompt and long questions lost their last words. The model read more, and read its previous answer again for the next message. | FIXED (`CommonCoreTest`); found by the emulator self-test |
+| BUG-053 | Medium | `:core:inference` | ggml started and ended its threads for every token, on whichever cores were free. A hot phone changed nothing, and a model bigger than the free memory was loaded until Android closed the app. | FIXED on host (ADR-027); phone pending |
 
 Other open findings, medium and low: [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
 

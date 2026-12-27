@@ -1,6 +1,6 @@
 # Native Inference
 
-Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
+Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_cores.cpp` (runs the model on kept threads, no JNI), `elvyn_speed_tuner.cpp` (decides which cores, no llama.cpp), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
 
 ## Runtime
 
@@ -38,6 +38,7 @@ sequenceDiagram
 - There is one native thread. A coroutine `Mutex` allows one generation at a time.
 - Generation **blocks** that thread. Only the producer may run on it; the collector must run elsewhere. Putting `flowOn(dispatcher)` around the collector caused AUD-001, where long replies hung. The engine must hand out `nativeReplyStream` itself: a `flow { emitAll(…) }` around it is collected on the blocked thread too and brings the hang back. `BlockingProducerStreamTest` runs the engine's own stream, so keep its fake native part blocking.
 - Every reply gets a number when its stream is created. `cancelGeneration()` stops all numbers given out so far, so it also reaches a reply that has not started, and never a later one. The decode loop and llama.cpp's abort callback check it. It works from any thread. Cancelling the collecting coroutine stops that one reply.
+- Inside a reply that thread works together with a pool of threads from `CoreRunner`, and may be moved to the fast cores for that time. `CoreRunner::Session` puts it back and lets the pool sleep. Every `llama_process` call of the app goes through `CoreRunner::process`.
 - The load-time smoke test does collect on the native thread. It is safe only because it asks for 8 tokens, below the 64-event buffer. Do not raise that number without changing the structure.
 
 ## Generation
@@ -54,7 +55,7 @@ This only helps while the beginning stays the same. `ContextAssembler` therefore
 
 A Stop or a timeout keeps what was read (`set_interrupted`). The token that was being worked on may be half written, so the next prompt always drops it or goes back to a snapshot. Only an error clears everything.
 
-`PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
+`SpeedTuner` finds the fastest cores up to the profile's thread cap, and `ElvynApplication` passes on Android's thermal status (ADR-027). `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
 
 ## Open issues
 
