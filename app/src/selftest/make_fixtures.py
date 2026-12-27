@@ -18,6 +18,12 @@ def cjk(c):
         pdfmetrics.registerFont(UnicodeCIDFont(f)); c.setFont(f,14); c.drawString(72,y,t); y-=30
     c.showPage()
 pdf('cjk.pdf',cjk)
+# reportlab names the Simplified Chinese encoding for its Traditional Chinese font, which no reader can make sense of.
+cjk_path=os.path.join(out,'cjk.pdf')
+with pikepdf.open(cjk_path,allow_overwriting_input=True) as p:
+    for font in p.pages[0].Resources.Font.values():
+        if '/DescendantFonts' in font and str(font.DescendantFonts[0].CIDSystemInfo.Ordering)=='CNS1': font.Encoding=pikepdf.Name('/UniCNS-UCS2-H')
+    p.save(cjk_path,deterministic_id=True)
 def ttf(c):
     pdfmetrics.registerFont(TTFont('DV','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')); c.setFont('DV',12); c.drawString(72,720,'Привет, Ωmega и naïve café'); c.showPage()
 pdf('embedded-font.pdf',ttf)
