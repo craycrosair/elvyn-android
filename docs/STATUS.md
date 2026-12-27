@@ -1,12 +1,12 @@
 # ELVYN Status
 
-## Current (2026-12-27, after the full audit)
+## Current (2026-12-27, after the AUD-003 fix)
 
 - **Verdict:** ready for device testing, not release-ready. Nothing in this revision has run on a device.
-- **Verified on host:** 45/45 unit tests; debug, unsigned release and AndroidTest APKs build; lint 0 errors, 25 warnings per variant.
+- **Verified in CI:** 46/46 unit tests and the native prompt test ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)); debug, unsigned release and AndroidTest APKs build; lint passes with 0 errors (25 warnings per variant at the last local run).
 - **CI:** passing ([first good run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)). A fresh clone also builds locally with the same commands.
-- **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-004, 005, 006, 030 and 034.
-- **Open and high:** AUD-002 ("Forget …" saves instead of deleting) and AUD-003 (control-token injection).
+- **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-003 (control-token injection), 004, 005, 006, 030 and 034.
+- **Open and high:** AUD-002 ("Forget …" saves instead of deleting).
 - **Blocked:** device tests need a phone or emulator; signing needs owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 

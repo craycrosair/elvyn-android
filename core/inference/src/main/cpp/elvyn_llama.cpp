@@ -23,6 +23,7 @@
 
 #include "chat.h"
 #include "common.h"
+#include "elvyn_prompt.h"
 #include "gguf.h"
 #include "llama.h"
 #include "sampling.h"
@@ -410,15 +411,6 @@ int32_t clamp_threads(int32_t requested, const CpuTopology &topo) {
     return std::max(1, std::min(requested, max_safe));
 }
 
-std::string format_messages_fallback(const std::vector<common_chat_msg> &messages) {
-    std::ostringstream oss;
-    for (const auto &m : messages) {
-        oss << "<|im_start|>" << m.role << "\n" << m.content << "<|im_end|>\n";
-    }
-    oss << "<|im_start|>assistant\n";
-    return oss.str();
-}
-
 std::string read_gguf_str(struct gguf_context *ctx, const char *key) {
     int64_t idx = gguf_find_key(ctx, key);
     if (idx < 0) return "";
@@ -481,40 +473,15 @@ jint generate_internal(
     }
 
     try {
-        std::string formatted_prompt;
-        if (s.chat_templates && common_chat_templates_was_explicit(s.chat_templates.get())) {
-            common_chat_templates_inputs inputs;
-            inputs.messages = messages;
-            inputs.add_generation_prompt = true;
-            inputs.use_jinja = true;
-            inputs.enable_thinking = (enable_thinking == JNI_TRUE);
-            try {
-                formatted_prompt = common_chat_templates_apply(s.chat_templates.get(), inputs).prompt.str();
-            } catch (const std::exception &e) {
-                LOGW("Jinja chat template failed (%s); retrying non-Jinja template detection", e.what());
-                try {
-                    inputs.use_jinja = false;
-                    formatted_prompt = common_chat_templates_apply(s.chat_templates.get(), inputs).prompt.str();
-                } catch (const std::exception &e2) {
-                    LOGW("Non-Jinja chat template failed (%s); using ChatML fallback", e2.what());
-                    formatted_prompt = format_messages_fallback(messages);
-                }
-            }
-        } else {
-            formatted_prompt = format_messages_fallback(messages);
+        std::vector<std::string> template_warnings;
+        const common_chat_prompt prompt = elvyn::render_prompt(
+                s.chat_templates.get(), messages, enable_thinking == JNI_TRUE, &template_warnings);
+        for (const auto &w : template_warnings) {
+            LOGW("%s", w.c_str());
         }
 
         const llama_vocab *vocab = llama_model_get_vocab(s.model);
-        bool add_special = true;
-        const llama_token bos_tok = llama_vocab_bos(vocab);
-        if (bos_tok != LLAMA_TOKEN_NULL) {
-            const std::string bos_piece = common_token_to_piece(vocab, bos_tok, true);
-            if (!bos_piece.empty() && formatted_prompt.rfind(bos_piece, 0) == 0) {
-                add_special = false;
-            }
-        }
-
-        auto prompt_tokens = common_tokenize(s.ctx, formatted_prompt, add_special, true);
+        const std::vector<llama_token> prompt_tokens = elvyn::tokenize_prompt(vocab, prompt);
         if (prompt_tokens.empty()) {
             s.set_last_error("Tokenized prompt is empty");
             return STATUS_INVALID_ARG;

@@ -7,7 +7,7 @@ flowchart TD
   UI["Compose screens + MainViewModel (:app)"] --> C["ElvynContainer (manual DI, one per process)"]
   C --> GEN["GenerationSessionController"]
   GEN --> INF[":core:inference InferenceCoordinator"]
-  INF --> JNI["LlamaNativeBridge (JNI)"] --> CPP["elvyn_llama.cpp"] --> LL["llama.cpp v1.2.0"]
+  INF --> JNI["LlamaNativeBridge (JNI)"] --> CPP["elvyn_llama.cpp + elvyn_prompt.cpp"] --> LL["llama.cpp v1.2.0"]
   C --> MEM[":core:memory MemoryEngine"]
   C --> AG[":core:agent ToolPolicyExecutor, AgentTaskRunner, ContextAssembler"]
   C --> DOC[":core:documents LocalDocumentParser"]

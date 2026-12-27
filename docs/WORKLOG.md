@@ -78,3 +78,17 @@
 | Publish | `git push` to `craycrosair/elvyn-android` | 0 | Initial commit `655f02f`. Created private, then made public at the owner's request. |
 | Fresh clone | Same full gate in a new clone | 0 | 10m 52s; 45/45 tests; APKs and lint pass. An earlier attempt failed because it filled the RAM-backed `/tmp`. APK hashes differ from the main checkout, so builds are not reproducible across paths. |
 | CI | GitHub Actions run 52105740177 | 0 | Both jobs passed. |
+
+## 2026-12-27 — AUD-003 Control-Token Injection
+
+No Android SDK was available in this environment, so app builds and unit tests ran in GitHub Actions. The native host test ran locally and in CI.
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Baseline | CI on `0c9f9a0` | 0 | Unit tests step passed; the source holds 45 tests, none ignored. |
+| Reproduction | `elvyn_prompt_test` on the original prompt code | 1 | 44 injection checks failed: hostile text added control tokens on every template and fallback. |
+| Reproduction | CI run 52110828614 on `abd4c77` | 1 | `fencedDataCannotCloseItsOwnBlock` failed as expected. |
+| Fix | `elvyn_prompt.cpp`, `TextSafety.kt` | - | Prompt parts tokenised separately; fence escaping widened (BUG-041, ADR-017). |
+| Native host test | `./scripts/native_host_tests.sh` | 0 | 123 checks passed. |
+| Full gate | CI run 52111037638 on `01541db` | 0 | 46/46 unit tests, native host test, three APKs and lint. |
+| Device | `adb` not available | - | No device tests run. |

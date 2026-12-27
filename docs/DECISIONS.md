@@ -64,3 +64,8 @@
 ### ADR-016 — Public Source Repository
 - **Date:** 2026-12-27 | **Status:** Accepted (owner decision)
 - **Decision:** `craycrosair/elvyn-android` was created private and made public the same day at the owner's request. This covers source visibility only. It does not grant a licence or approve signing, app distribution or a release.
+
+### ADR-017 — Control Tokens Only From Template Text
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending)
+- **Decision:** Tokenise the rendered prompt part by part, using the marks llama.cpp's template engine keeps, and recognise control tokens only in template text. llama.cpp's own server does the same. Rejected: removing or rewriting control-token text, which would alter documents that legitimately discuss it and needs a list per model.
+- **Consequences:** A control token typed by the user, or placed in project instructions or a custom system prompt, is now ordinary text. Tokens can split differently where template and message text meet (seen with SmolLM3), with the same text and turns. On the non-Jinja fallback, spaces at the edges of a message are kept where a built-in template would trim them.

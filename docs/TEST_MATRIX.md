@@ -31,8 +31,12 @@
 | T-027 | Security | Deeply nested GGUF metadata is rejected | Host unit | Typed error, no stack overflow | **PASS (host)** | `GgufFuzzTest` (2/2) |
 | T-028 | Security | Database key survives restart; partial envelope is refused | Device | Data readable after reboot | **BLOCKED (device)** | Not run |
 | T-029 | CI | GitHub Actions workflow | CI | All jobs pass | **PASS** ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)) | `.github/workflows/ci.yml` |
+| T-030 | Security | Text in messages never becomes a control token | Host native | Same turn structure with hostile and plain text, for system, history and question, on 7 templates and 4 fallback cases | **HOST-TESTED (device pending)** | `scripts/native_host_tests.sh`: `elvyn_prompt_test`, 123 checks with the vocabulary-only files in the pinned llama.cpp |
+| T-031 | Security | Fenced data cannot close its own block | Host unit | One closing tag whatever the case, spacing or source name | **PASS (host)** | `CommonCoreTest` (5/5) |
 
-**Current result (2026-12-27, after the audit): 45 of 45 unit tests pass, 0 skipped.** That is the 42 below plus 2 in `BlockingProducerStreamTest` and 1 in `GgufFuzzTest`. The 3 instrumented tests build but were not run.
+**Current result (2026-12-27, after AUD-003): 46 of 46 unit tests pass, 0 skipped, and the native host test passes ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)).** The new unit test is in `CommonCoreTest`. The 3 instrumented tests build but were not run.
+
+**After the audit (2026-12-27): 45 of 45.** That is the 42 below plus 2 in `BlockingProducerStreamTest` and 1 in `GgufFuzzTest`.
 
 **Before the audit (2026-12-27 release gate):**
 - **JVM unit tests (`42 / 42 passed`, `fail=0 err=0 skip=0`):** `:app` (`MarkdownParserTest`: 5), `:core:agent` (`AgentCoreTest`: 3, `AgentFuzzAndResumeTest`: 2), `:core:common` (`CommonCoreTest`: 4), `:core:database` (`SchemaContractTest`: 1), `:core:documents` (`DocumentParserTest`: 2), `:core:inference` (`InferenceCoreTest`: 9, `ThinkingParserEdgeTest`: 1), `:core:memory` (`MemoryBenchmarkEvalTest`: 1, `MemoryEvaluationTest`: 1), `:core:models` (`GgufFuzzTest`: 1, `GgufMetadataParserTest`: 2, `ModelCatalogTest`: 2, `StorageLayoutTest`: 4), and `:core:security` (`SecurityCoreTest`: 2, `SecurityHardeningTest`: 2).

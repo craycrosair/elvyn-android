@@ -64,6 +64,9 @@ jobs:
       - name: Unit tests
         run: ./gradlew test --console=plain
 
+      - name: Native host tests
+        run: ./scripts/native_host_tests.sh
+
       - name: Debug, unsigned release and instrumented-test APKs
         run: ./gradlew :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest --console=plain
 
