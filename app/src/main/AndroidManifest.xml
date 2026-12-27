@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- INTERNET is strictly gated at app level by OfflinePolicy + OfflineNetworkGate.
          No inference, memory, document, or agent path can access the network.
@@ -39,7 +40,8 @@
         <service
             android:name=".DownloadJobService"
             android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
         <service
             android:name=".TransferService"
             android:exported="false"

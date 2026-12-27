@@ -17,7 +17,8 @@ pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; result=1; }
 
 phase() { # name, seconds
-    adb shell am start -W -n "$PKG/com.elvyn.app.selftest.SelfTestActivity" --es phase "$1" > /dev/null
+    # The flags (new task, clear task) make a new activity where one is already open. The process stays.
+    adb shell am start -W -f 0x10008000 -n "$PKG/com.elvyn.app.selftest.SelfTestActivity" --es phase "$1" > /dev/null
     for _ in $(seq "$2"); do
         if adb logcat -d -s "$TAG:*" | grep -q "DONE phase=$1"; then break; fi
         sleep 1
@@ -48,9 +49,16 @@ moves() { # what happened, seconds, least MiB that must be there already
         if [ -n "$start" ] && [ "$now" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB"; return; fi
         sleep 1
     done
-    notes > "$OUT/notifications-failed.txt"
-    adb shell dumpsys jobscheduler "$PKG" > "$OUT/jobs-failed.txt" 2>&1 || true
     fail "$1: no progress in $2 s (${start:-nothing} to ${now:-nothing} MiB)"
+    explain
+}
+
+explain() { # what Android knows about the app
+    echo "-- process $(adb shell pidof "$PKG" || echo none)"
+    notes | grep -E "android.(title|text)=" || true
+    adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" || true
+    adb shell dumpsys jobscheduler "$PKG" 2>&1 | grep -vE "^ *$" | cut -c1-200 | head -90 || true
+    adb logcat -d -t 4000 | grep -E "$PKG|JobScheduler|elvyn" | cut -c1-240 | tail -60 || true
 }
 
 picture() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -78,7 +86,12 @@ PY
 online() { adb shell svc wifi "$1"; adb shell svc data "$1"; }
 
 echo "== Android API $sdk"
-adb root > /dev/null; adb wait-for-device
+for _ in $(seq 20); do # Newer images are not ready for this right after they started.
+    adb root > /dev/null 2>&1 || true
+    if [ "$(timeout 10 adb shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then break; fi
+    sleep 3
+done
+adb shell id -u > /dev/null
 adb logcat -G 8M || true
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
@@ -104,6 +117,7 @@ if [ -n "$now" ] && [ "$now" -lt 700 ]; then pass "Android counts the app as wor
 echo "== Locked, and asleep"
 adb shell input keyevent KEYCODE_SLEEP
 adb shell dumpsys battery unplug > /dev/null
+adb shell dumpsys deviceidle enable > /dev/null || true
 adb shell dumpsys deviceidle force-idle || true
 sleep 10
 moves "while the phone sleeps" 30
@@ -112,8 +126,10 @@ adb shell dumpsys battery reset > /dev/null
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
 
 echo "== No connection"
-online disable; sleep 20
-before=$(seen); notes > "$OUT/notifications-offline.txt"
+online disable; sleep 10
+early=$(seen); sleep 10; before=$(seen)
+notes > "$OUT/notifications-offline.txt"
+if [ "$early" = "$before" ]; then pass "without a connection nothing arrives (${before:-no notification})"; else fail "the connection was not cut ($early to $before MiB)"; fi
 online enable
 moves "after 20 s without a connection" 120 "${before:-1}"
 
@@ -132,8 +148,8 @@ moves "after the process was killed" 240 "${before:-1}"
 
 echo "== The rest of the file"
 adb emu network speed full || true
-for _ in $(seq 180); do if finished; then break; fi; sleep 5; done
-if finished; then pass "it finished with the app closed"; else fail "it did not finish"; notes; fi
+for _ in $(seq 96); do if finished; then break; fi; sleep 5; done
+if finished; then pass "it finished with the app closed"; else fail "it did not finish"; explain; fi
 adb shell cmd statusbar expand-notifications; sleep 2; picture finished; adb shell cmd statusbar collapse
 adb logcat -d >> "$OUT/logcat.txt"; adb logcat -c
 phase downloaded 60
@@ -146,7 +162,7 @@ if notes | grep -q "Importing "; then
     pass "an import is shown and goes on in another app"
     for _ in $(seq 60); do if notes | grep -q "Imported '"; then break; fi; sleep 3; done
 fi
-if notes | grep -q "Imported '"; then pass "it finished there"; else fail "the import did not finish"; notes; fi
+if notes | grep -q "Imported '"; then pass "it finished there"; else fail "the import did not finish"; explain; fi
 
 echo "== Cancel in the notification"
 adb shell pm clear "$PKG" > /dev/null
