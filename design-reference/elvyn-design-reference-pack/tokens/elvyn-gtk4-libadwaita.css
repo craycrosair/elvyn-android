@@ -1,0 +1,73 @@
+/* Elvyn palette mapped onto libadwaita's named colours (GTK4 / libadwaita 1.x).
+ * Colour VALUES come from the Elvyn Companion code (see elvyn-tokens.json).
+ * The MAPPING to libadwaita names is a Linux-specific recommendation, not part of Elvyn Companion.
+ * Load with Gtk.CssProvider at APPLICATION priority, and set
+ * Adw.StyleManager.color_scheme = FORCE_DARK, because Elvyn has no light palette.
+ * GTK CSS does not support linear-gradient borders, so the rim light is approximated with an inset
+ * top highlight (box-shadow), which GTK4 does support. */
+
+@define-color window_bg_color #0A0A0E;
+@define-color window_fg_color #EDEDF3;
+@define-color view_bg_color #0A0A0E;
+@define-color view_fg_color #EDEDF3;
+@define-color headerbar_bg_color #0A0A0E;
+@define-color headerbar_fg_color #EDEDF3;
+@define-color headerbar_border_color #262833;
+@define-color headerbar_backdrop_color #0A0A0E;
+@define-color sidebar_bg_color #0A0A0E;
+@define-color sidebar_fg_color #EDEDF3;
+@define-color card_bg_color #131419;
+@define-color card_fg_color #EDEDF3;
+@define-color dialog_bg_color #131419;
+@define-color dialog_fg_color #EDEDF3;
+@define-color popover_bg_color #1B1C23;
+@define-color popover_fg_color #EDEDF3;
+@define-color thumbnail_bg_color #1B1C23;
+@define-color borders #262833;
+
+/* accent_bg_color is the FILL of suggested-action buttons: Elvyn's Brand, with white text.
+   accent_color is used by libadwaita as TEXT on dark backgrounds: Elvyn's Accent (Brand is too dark to read). */
+@define-color accent_bg_color #1B00FF;
+@define-color accent_fg_color #FFFFFF;
+@define-color accent_color #9A92FF;
+
+@define-color destructive_bg_color #FF7A86;
+@define-color destructive_fg_color #0A0A0E;
+@define-color destructive_color #FF7A86;
+@define-color success_bg_color #6FE3B8;
+@define-color success_fg_color #0A0A0E;
+@define-color success_color #6FE3B8;
+@define-color warning_bg_color #F2C46D;
+@define-color warning_fg_color #0A0A0E;
+@define-color warning_color #F2C46D;
+@define-color error_bg_color #FF7A86;
+@define-color error_fg_color #0A0A0E;
+@define-color error_color #FF7A86;
+
+/* Elvyn components, as style classes */
+.card, .elvyn-panel {
+  background-image: linear-gradient(to bottom, mix(#131419, white, 0.025), #131419);
+  border-radius: 22px;
+  border: 1px solid alpha(white, 0.031);
+  box-shadow: inset 0 1px alpha(white, 0.149);
+}
+.elvyn-panel { padding: 18px; }
+.elvyn-tile { padding: 16px; min-height: 118px; }
+.elvyn-icon-box { min-width: 34px; min-height: 34px; border-radius: 11px; background-color: alpha(#1B00FF, 0.18); color: #9A92FF; }
+.elvyn-icon-box:disabled { background-color: #1B1C23; color: #656879; }
+
+button.suggested-action, button.elvyn-primary { min-height: 52px; border-radius: 14px; font-weight: 600; font-size: 15px; }
+button.elvyn-quiet { min-height: 52px; border-radius: 14px; background-color: #131419; border: 1px solid #262833; font-weight: 600; font-size: 15px; }
+button.elvyn-quiet.destructive-action { color: #FF7A86; background-color: #131419; border-color: alpha(#FF7A86, 0.55); }
+button:disabled.elvyn-primary { background-color: #1B1C23; color: #656879; }
+
+.elvyn-title { font-size: 34px; font-weight: 600; letter-spacing: -0.8px; color: #EDEDF3; }
+.elvyn-subtitle { font-size: 14px; color: #9B9DAD; }
+.elvyn-section-label { font-size: 12px; font-weight: 500; letter-spacing: 0.8px; color: #656879; margin: 14px 0 2px 4px; }
+.elvyn-pill { border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 500; letter-spacing: 0.2px; color: #9A92FF; background-color: alpha(#9A92FF, 0.14); }
+.elvyn-fact-label { color: #9B9DAD; font-size: 14px; }
+.elvyn-fact-value { color: #EDEDF3; font-size: 14px; }
+.elvyn-mono { font-family: monospace; }
+.dim-label { color: #9B9DAD; opacity: 1; }
+progressbar > trough { background-color: #262833; }
+progressbar > trough > progress { background-color: #9A92FF; }

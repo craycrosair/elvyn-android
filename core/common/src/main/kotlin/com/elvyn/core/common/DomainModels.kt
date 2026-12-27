@@ -1,0 +1,640 @@
+package com.elvyn.core.common
+
+import kotlinx.serialization.Serializable
+
+// --- Projects ---
+
+@Serializable
+data class Project(
+    val id: String,
+    val name: String,
+    val description: String,
+    val instructions: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val archived: Boolean = false,
+)
+
+// --- Conversations & Messages ---
+
+@Serializable
+enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL }
+
+@Serializable
+enum class MessageStatus { COMPLETE, INCOMPLETE, STREAMING, CANCELLED, ERROR }
+
+@Serializable
+enum class GenerationFinishReason {
+    MODEL_END_TOKEN, MAX_OUTPUT_TOKENS, CONTEXT_LIMIT, STOP_SEQUENCE, CANCELLED, TIMEOUT, NATIVE_ERROR
+}
+
+@Serializable
+data class GenerationDiagnostics(
+    val requestedOutputBudget: Int,
+    val effectiveOutputBudget: Int,
+    val promptTokenCount: Int,
+    val availableContext: Int,
+    val actualGeneratedTokenCount: Int,
+    val finishReason: GenerationFinishReason,
+    val budgetReductionReason: String? = null,
+)
+
+@Serializable
+data class TokenStats(
+    val promptTokens: Int = 0,
+    val decodeTokens: Int = 0,
+    val loadTimeMs: Long = 0,
+    val ttftMs: Long = 0,
+    val promptEvalMs: Long = 0,
+    val decodeMs: Long = 0,
+    val peakRssMb: Long = 0,
+    val prefixReusedTokens: Int = 0,
+) {
+    val promptTokPerSec: Double get() = if (promptEvalMs > 0) (promptTokens - prefixReusedTokens).coerceAtLeast(0) * 1000.0 / promptEvalMs else 0.0
+    val decodeTokPerSec: Double get() = if (decodeMs > 0) decodeTokens * 1000.0 / decodeMs else 0.0
+}
+
+@Serializable
+enum class PerformanceProfile(
+    val label: String,
+    val summary: String,
+    val defaultThreadsCap: Int,
+    val batchSize: Int,
+    val ubatchSize: Int,
+    val quantizeKvCache: Boolean,
+    val maxAutoContext: Int,
+) {
+    PERFORMANCE(
+        label = "Performance",
+        summary = "Prioritizes speed across performance cores; higher RAM & heat.",
+        defaultThreadsCap = 6,
+        batchSize = 512,
+        ubatchSize = 256,
+        quantizeKvCache = false,
+        maxAutoContext = 8192,
+    ),
+    BALANCED(
+        label = "Balanced",
+        summary = "Balances speed, Q8 KV-cache RAM savings, and thermals.",
+        defaultThreadsCap = 4,
+        batchSize = 256,
+        ubatchSize = 128,
+        quantizeKvCache = true,
+        maxAutoContext = 4096,
+    ),
+    EFFICIENCY(
+        label = "Efficiency",
+        summary = "Lower CPU threads and compact KV cache for battery & low RAM.",
+        defaultThreadsCap = 2,
+        batchSize = 128,
+        ubatchSize = 64,
+        quantizeKvCache = true,
+        maxAutoContext = 2048,
+    ),
+}
+
+@Serializable
+data class PromptTurn(
+    val role: String,
+    val content: String,
+)
+
+@Serializable
+data class ModelResidencyRecord(
+    val modelId: String? = null,
+    val displayName: String? = null,
+    val filePath: String? = null,
+    val pid: Int = 0,
+    val processInstanceId: String = "",
+    val contextLength: Int = 4096,
+    val threads: Int = 4,
+    val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
+    val cleanUnload: Boolean = true,
+    val lastTransitionMs: Long = 0L,
+    val lastReason: String = "",
+)
+
+@Serializable
+data class HardwareTopologySnapshot(
+    val abi: String = "unknown",
+    val totalCores: Int = 1,
+    val perfCores: Int = 0,
+    val efficiencyCores: Int = 0,
+    val maxFreqKhz: Long = 0L,
+    val minFreqKhz: Long = 0L,
+    val recommendedThreads: Int = 4,
+    val kleidiAiEnabled: Boolean = false,
+    val vulkanAvailable: Boolean = false,
+    val npuAvailable: Boolean = false,
+    val sharedSystemMemory: Boolean = true,
+    val acceleratorNote: String = "CPU backend active; Vulkan disabled until benchmarked on target hardware; no third-party NPU LLM SDK active.",
+)
+
+@Serializable
+data class RuntimeMemorySnapshot(
+    val vmRssMb: Long = 0L,
+    val vmHwmMb: Long = 0L,
+    val nativeHeapAllocatedMb: Long = 0L,
+    val javaHeapUsedMb: Long = 0L,
+    val totalPssMb: Long = 0L,
+    val systemTotalRamMb: Long = 0L,
+    val systemAvailRamMb: Long = 0L,
+    val lowMemory: Boolean = false,
+    val lastTrimLevel: Int? = null,
+    val lastTrimLabel: String? = null,
+    val lastTrimAtMs: Long? = null,
+)
+
+@Serializable
+data class GenerationSettings(
+    val temperature: Float = 0.6f,
+    val topP: Float = 0.9f,
+    val topK: Int = 40,
+    val repeatPenalty: Float = 1.1f,
+    val maxNewTokens: Int = 1024,
+    val contextLength: Int = 4096,
+    val threads: Int = 4,
+    val seed: Int = -1,
+    val enableThinking: Boolean = false,
+    val systemPromptOverride: String? = null,
+    val stopSequences: List<String> = emptyList(),
+    val timeoutMillis: Long = 120_000L,
+    val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
+    val enablePrefixCache: Boolean = true,
+)
+
+@Serializable
+data class MessageAttachment(
+    val id: String,
+    val kind: String,
+    val displayName: String,
+    val documentId: String? = null,
+    val preview: String = "",
+)
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    val conversationId: String,
+    val projectId: String?,
+    val parentMessageId: String?,
+    val role: MessageRole,
+    val content: String,
+    val thinkingContent: String? = null,
+    val modelId: String? = null,
+    val status: MessageStatus = MessageStatus.COMPLETE,
+    val tokenStats: TokenStats? = null,
+    val generationDiagnostics: GenerationDiagnostics? = null,
+    val attachments: List<MessageAttachment> = emptyList(),
+    val citations: List<DocumentCitation> = emptyList(),
+    val memoryReceipts: List<PersistenceReceipt> = emptyList(),
+    val createdAtMs: Long,
+)
+
+@Serializable
+data class Conversation(
+    val id: String,
+    val projectId: String?,
+    val title: String,
+    val modelId: String?,
+    val generationSettings: GenerationSettings = GenerationSettings(),
+    val activeLeafMessageId: String? = null,
+    val rollingSummary: String? = null,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val archived: Boolean = false,
+)
+
+// --- Eight-Layer Persistent Memory ---
+
+/**
+ * Layers 1..7 are record layers; Layer 8 (temporal metadata) is attached to every MemoryRecord
+ * via observedAtMs, validFromMs, validUntilMs, supersededAtMs, supersededById.
+ */
+@Serializable
+enum class MemoryLayer(val layerNumber: Int, val label: String) {
+    IDENTITY(1, "Identity"),
+    SEMANTIC(2, "Semantic"),
+    EPISODIC(3, "Episodic"),
+    PROJECT(4, "Project"),
+    PROCEDURAL(5, "Procedural"),
+    DECISION(6, "Decision"),
+    WORKING(7, "Working"),
+}
+
+@Serializable
+enum class MemoryScope { GLOBAL, PROJECT }
+
+@Serializable
+enum class MemoryStatus {
+    CANDIDATE,
+    PENDING_REVIEW,
+    COMMITTED,
+    SUPERSEDED,
+    EXPIRED,
+    REJECTED,
+    DELETED,
+}
+
+@Serializable
+enum class MemoryRelationType {
+    SUPERSEDES,
+    CONTRADICTS,
+    SUPPORTS,
+    RELATED_TO,
+    DERIVED_FROM,
+}
+
+@Serializable
+data class MemoryRecord(
+    val id: String,
+    val layer: MemoryLayer,
+    val scope: MemoryScope,
+    val projectId: String?,
+    val entityKey: String,
+    val content: String,
+    val status: MemoryStatus,
+    val importance: Float,
+    val confidence: Float,
+    val pinned: Boolean = false,
+    val revision: Int = 1,
+    // Layer 8: temporal metadata
+    val observedAtMs: Long,
+    val validFromMs: Long,
+    val validUntilMs: Long? = null,
+    val supersededAtMs: Long? = null,
+    val supersededById: String? = null,
+    val updatedAtMs: Long,
+    val sources: List<MemorySource> = emptyList(),
+)
+
+@Serializable
+data class MemorySource(
+    val id: String,
+    val memoryId: String,
+    val sourceType: String, // CONVERSATION_MESSAGE, DOCUMENT_CHUNK, USER_DIRECT, TOOL_RECEIPT
+    val sourceId: String,
+    val excerpt: String,
+    val createdAtMs: Long,
+)
+
+@Serializable
+data class MemoryRevision(
+    val id: String,
+    val memoryId: String,
+    val revision: Int,
+    val content: String,
+    val status: MemoryStatus,
+    val reason: String,
+    val createdAtMs: Long,
+)
+
+@Serializable
+data class MemoryRelation(
+    val id: String,
+    val fromMemoryId: String,
+    val toMemoryId: String,
+    val relationType: MemoryRelationType,
+    val note: String = "",
+    val createdAtMs: Long,
+)
+
+@Serializable
+data class MemoryRetrievalHit(
+    val memory: MemoryRecord,
+    val score: Double,
+    val matchedBy: String, // FTS5, PINNED_IDENTITY, HYBRID_RRF
+)
+
+@Serializable
+data class DecisionRecord(
+    val id: String,
+    val memoryId: String,
+    val projectId: String?,
+    val title: String,
+    val choice: String,
+    val rationale: String,
+    val alternatives: List<String> = emptyList(),
+    val rejectedOptions: List<String> = emptyList(),
+    val openQuestions: List<String> = emptyList(),
+    val status: String = "ACTIVE", // ACTIVE, SUPERSEDED, REVERTED
+    val supersededById: String? = null,
+    val decidedAtMs: Long,
+)
+
+@Serializable
+enum class ExtractionStatus { QUEUED, PROCESSING, DONE, SKIPPED, FAILED }
+
+@Serializable
+data class MemoryExtractionTask(
+    val id: String,
+    val conversationId: String,
+    val messageId: String,
+    val projectId: String?,
+    val status: ExtractionStatus,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+)
+
+// --- Documents ---
+
+@Serializable
+enum class DocumentParseStatus {
+    OK,
+    PARTIAL,
+    ENCRYPTED,
+    SCANNED_NO_TEXT,
+    MALFORMED,
+    UNSUPPORTED_FORMAT,
+    EMPTY,
+    TOO_LARGE,
+}
+
+@Serializable
+data class DocumentRecord(
+    val id: String,
+    val projectId: String?,
+    val displayName: String,
+    val mimeType: String,
+    val extension: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val parserName: String,
+    val parseStatus: DocumentParseStatus,
+    val parseMessage: String,
+    val pageCount: Int,
+    val chunkCount: Int,
+    val importedAtMs: Long,
+)
+
+@Serializable
+data class DocumentChunk(
+    val id: String,
+    val documentId: String,
+    val projectId: String?,
+    val chunkIndex: Int,
+    val pageNumber: Int?,
+    val sectionTitle: String?,
+    val charOffset: Int,
+    val content: String,
+)
+
+@Serializable
+data class DocumentCitation(
+    val documentId: String,
+    val documentName: String,
+    val chunkId: String,
+    val pageNumber: Int?,
+    val sectionTitle: String?,
+    val excerpt: String,
+    val score: Double = 0.0,
+)
+
+// --- Models ---
+
+@Serializable
+enum class ModelVerificationState {
+    NOT_VERIFIED,
+    VALIDATING,
+    VERIFIED_HASH,
+    VERIFIED_HASH_AND_LOAD,
+    VERIFIED_LOAD_ONLY,
+    DIGEST_MISMATCH,
+    UNSUPPORTED_ARCHITECTURE,
+    CORRUPT,
+    QUARANTINED,
+}
+
+@Serializable
+enum class ModelCategory(val label: String) {
+    EVERYDAY("Everyday"),
+    LIGHTWEIGHT("Lightweight"),
+    CODING("Coding"),
+    LESS_RESTRICTIVE("Less Restrictive"),
+    REASONING("Reasoning"),
+}
+
+@Serializable
+data class GgufMetadata(
+    val version: Int,
+    val tensorCount: Long,
+    val kvCount: Long,
+    val architecture: String,
+    val name: String? = null,
+    val parameterCountLabel: String? = null,
+    val quantization: String? = null,
+    val fileTypeCode: Int? = null,
+    val contextLength: Int? = null,
+    val embeddingLength: Int? = null,
+    val blockCount: Int? = null,
+    val headCount: Int? = null,
+    val tokenizerModel: String? = null,
+    val chatTemplate: String? = null,
+    val license: String? = null,
+)
+
+@Serializable
+data class RamFitEstimate(
+    val estimatedWeightsMb: Long,
+    val estimatedKvCacheMb: Long,
+    val estimatedRuntimeOverheadMb: Long,
+    val estimatedTotalMb: Long,
+    val fitLabel: String, // COMFORTABLE, TIGHT, HIGH_RISK
+    val note: String,
+)
+
+@Serializable
+data class ModelCatalogEntry(
+    val id: String,
+    val displayName: String,
+    val publisher: String,
+    val sourceRepo: String,
+    val filename: String,
+    val downloadUrl: String,
+    val expectedSizeBytes: Long,
+    val expectedSha256: String?,
+    val architecture: String,
+    val parameterCount: String,
+    val quantization: String,
+    val nativeContextLength: Int,
+    val recommendedContextLength: Int,
+    val license: String,
+    val licenseNote: String,
+    val roleLabel: String, // CANDIDATE_PRIMARY, CANDIDATE_BASELINE, LIGHTWEIGHT_STARTER, CODING_SPECIALIST, LESS_RESTRICTIVE, OPTIONAL_EXPERIMENT
+    val supportsThinkingTags: Boolean = false,
+    val category: ModelCategory = ModelCategory.EVERYDAY,
+    val verificationNote: String = "Upstream Hugging Face LFS SHA-256 catalog digest verified; load test required on device.",
+)
+
+@Serializable
+data class InstalledModel(
+    val id: String,
+    val catalogId: String?,
+    val displayName: String,
+    val publisher: String,
+    val sourceLabel: String,
+    val filePath: String,
+    val fileSizeBytes: Long,
+    val sha256: String?,
+    val expectedSha256: String?,
+    val license: String,
+    val verificationState: ModelVerificationState,
+    val verificationNote: String,
+    val metadata: GgufMetadata?,
+    val installedAtMs: Long,
+    val lastUsedAtMs: Long? = null,
+    val isActive: Boolean = false,
+)
+
+// --- Agent, Tools & Skills ---
+
+@Serializable
+enum class RiskTier(val level: Int, val requiresExplicitApprovalByDefault: Boolean) {
+    READ_ONLY_LOCAL(0, false),
+    REVERSIBLE_LOCAL_WRITE(1, false),
+    DESTRUCTIVE_LOCAL_WRITE(2, true),
+    EXTERNAL_SYSTEM(3, true),
+}
+
+@Serializable
+data class ToolParameterSpec(
+    val name: String,
+    val type: String, // string, integer, number, boolean
+    val required: Boolean,
+    val description: String,
+    val enumValues: List<String> = emptyList(),
+    val minNumber: Double? = null,
+    val maxNumber: Double? = null,
+    val maxLength: Int = 4096,
+)
+
+@Serializable
+data class ToolDefinition(
+    val name: String,
+    val description: String,
+    val riskTier: RiskTier,
+    val parameters: List<ToolParameterSpec>,
+    val supportsUndo: Boolean = false,
+)
+
+@Serializable
+data class ToolCallRequest(
+    val callId: String,
+    val taskId: String?,
+    val idempotencyKey: String,
+    val toolName: String,
+    val argumentsJson: String,
+    val projectId: String?,
+    val origin: String = "MODEL_PROPOSAL", // MODEL_PROPOSAL, USER_EXPLICIT, UNTRUSTED_DATA
+)
+
+@Serializable
+data class ActionReceipt(
+    val id: String,
+    val idempotencyKey: String,
+    val toolName: String,
+    val riskTier: RiskTier,
+    val summary: String,
+    val resultJson: String,
+    val undoPayloadJson: String? = null,
+    val executedAtMs: Long,
+)
+
+@Serializable
+enum class ApprovalStatus { PENDING, APPROVED, REJECTED, EXPIRED }
+
+@Serializable
+data class ApprovalRequest(
+    val id: String,
+    val taskId: String?,
+    val toolName: String,
+    val riskTier: RiskTier,
+    val summary: String,
+    val argumentsJson: String,
+    val idempotencyKey: String,
+    val status: ApprovalStatus,
+    val createdAtMs: Long,
+    val decidedAtMs: Long? = null,
+)
+
+@Serializable
+enum class AgentTaskState {
+    PENDING,
+    PLANNING,
+    AWAITING_APPROVAL,
+    EXECUTING,
+    PAUSED,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+}
+
+@Serializable
+data class AgentStep(
+    val id: String,
+    val taskId: String,
+    val stepIndex: Int,
+    val title: String,
+    val toolName: String?,
+    val idempotencyKey: String,
+    val status: String, // PENDING, AWAITING_APPROVAL, DONE, FAILED, SKIPPED
+    val outputSummary: String? = null,
+    val receiptId: String? = null,
+    val updatedAtMs: Long,
+)
+
+@Serializable
+data class AgentTask(
+    val id: String,
+    val projectId: String?,
+    val conversationId: String?,
+    val goal: String,
+    val state: AgentTaskState,
+    val currentStepIndex: Int,
+    val errorMessage: String? = null,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+)
+
+@Serializable
+data class SkillManifest(
+    val id: String,
+    val name: String,
+    val summary: String,
+    val triggerKeywords: List<String>,
+    val version: Int,
+    val enabled: Boolean = true,
+)
+
+@Serializable
+data class SkillDetail(
+    val manifest: SkillManifest,
+    val instructions: String,
+    val allowedTools: List<String>,
+)
+
+// --- Persona / Mood (AI-domain mechanics; no Cardputer companion copy) ---
+
+@Serializable
+enum class PersonaMood(val aiStatusLabel: String) {
+    IDLE("Ready offline"),
+    CONTENT("Saved & synced locally"),
+    CURIOUS("Retrieving context"),
+    SLEEPY("Model unloaded"),
+    FOCUSED("Generating locally"),
+    WORRIED("Needs attention"),
+}
+
+// --- Audit ---
+
+@Serializable
+data class AuditEvent(
+    val id: String,
+    val category: String,
+    val action: String,
+    val severity: String, // INFO, WARN, SECURITY
+    val detail: String,
+    val createdAtMs: Long,
+)

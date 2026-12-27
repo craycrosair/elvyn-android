@@ -1,0 +1,77 @@
+# ELVYN Worklog
+
+## 2026-12-26 — Initial Host Build (Phase 1–8)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Recon | `find <home> ...` (unsandboxed) | 0 | Verified `AGY_START_HERE.md`, both PDFs absent; `elvyn-design-reference-pack (1).zip` later extracted at 11:30. |
+| Native Pin | `git clone --depth 1 --branch v1.2.0 llama.cpp` | 0 | Pinned `7b923e60af99239b876f33c192b736623ab573cf` to gitignored `third_party/llama.cpp`. |
+| Baseline Build | `./gradlew test :app:assembleDebug :app:lintDebug` | 0 | 17/17 JVM tests pass; unoptimized debug APK `91.77 MB` compressed (`88 MiB`). |
+
+## 2026-12-26 — Optimization & Design Pack Integration (Interrupted Session)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Design Pack | Extracted `elvyn-design-reference-pack (1).zip` | 0 | Ported `Tokens.kt`, `Theme.kt`, `Glyph.kt`, `MascotPath.kt`, `Halftone.kt`, `ElvynMascot.kt`, `ElvynHero.kt`, AI `ElvynPersona`, adaptive launcher icon; removed `material-icons-extended` & `org/bouncycastle/pqc/**`. |
+| Hardening | Code edits + expanded tests | 0 | Added `upsertById`, `AgentTaskRunner`, 30 Hz UI streaming coalescing, cached Markdown renderer, R8 release rules; expanded to 26/26 JVM tests (`Recall@3=1.0`, `0` cross-project leaks); debug APK reduced to `55.75 MB` compressed. |
+
+## 2026-12-26 — Recovery, Crash Fix & Final Verification (Current Session)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| State Recovery | `git status`, `ps aux`, `adb devices -l`, `lsusb` | 0 | No live Gradle daemons; no Android device connected (`VirtualBox USB Tablet` only); design pack verified in `design-reference/elvyn-design-reference-pack/`. |
+| Toolchain Diag | `ls -la /usr/lib/jvm/` & sandbox Gradle probe | 1 | Diagnosed JDK 25 JRE lacking `javac` vs JDK 21 (`/usr/lib/jvm/java-21-openjdk-amd64`), plus read-only `~/.gradle` and `~/.android` inside sandbox. |
+| AndroidTest Compile | `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ... gradle :core:database:compileDebugAndroidTestKotlin --rerun-tasks --no-daemon --offline` | 0 | `BUILD SUCCESSFUL in 49s` (24/24 tasks executed); surfaced 2 `arrayOf<Any>` warnings in `ElvynDatabaseHelper.kt`. |
+| Crash Diagnosis | `javap` on `sqlcipher-android-4.22.0-runtime.jar`, `strings` on `libsqlcipher.so`, Python `sqlite3` test | 0 | **Confirmed fatal launch crash:** `db.execSQL("PRAGMA secure_delete = ON;")` throws `SQLiteException` because `PRAGMA secure_delete = ON;` returns `SQLITE_ROW` while `execSQL()` calls `nativeExecuteForChangedRowCount()`. Also confirmed `key.fill(0)` wipes SQLCipher's retained `password` array and `enableWriteAheadLogging()` in `onConfigure` resets `foreign_keys` to `0`. |
+| Fixes Applied | Edits to `ElvynDatabaseHelper.kt`, `ElvynDatabaseRepository.kt`, `SqlCipherInstrumentedTest.kt`, `KeystoreKeyManager.kt`, `elvyn_llama.cpp`, `ElvynHero.kt`, `Halftone.kt`, `ChatScreen.kt`, `proguard-rules.pro` | 0 | Fixed DB `onConfigure` (`setWriteAheadLoggingEnabled(true)`, `setForeignKeyConstraintsEnabled(true)`, `rawQuery("PRAGMA secure_delete = ON;")`), kept `dbKey` alive until `close()`, used `upsertById` in `insertMessage()`, `.commit()` in `KeystoreKeyManager`, UTF-16 JNI input `jstring_to_utf8_safe` + output `utf8_to_jstring_safe`, Canvas zero-radius guards, scroll clamp, R8 `AndroidViewModel` keep rule. |
+| Full Build Suite | `gradle test :core:database:assembleDebugAndroidTest :app:assembleDebugAndroidTest :app:assembleDebug :app:assembleRelease :app:lintDebug --no-daemon --offline` | 0 | `BUILD SUCCESSFUL in 6m 52s` (632 tasks: 176 executed). Built debug, release-unsigned, and both androidTest APKs cleanly. |
+| Fresh Tests & Release Lint | `gradle test --rerun-tasks :app:lintRelease --no-daemon --offline` | 0 | `BUILD SUCCESSFUL in 3m 22s` (345/345 tasks executed). **26/26** JVM tests pass (`1.143s`, `Recall@3=1.0`, `0` cross-project leaks). `:app:lintRelease`: **0 errors, 9 warnings**; `:app:lintDebug`: **0 errors, 28 warnings**. |
+| All AndroidTest Compile | `gradle :app:compileDebugAndroidTestKotlin :core:*:compileDebugAndroidTestKotlin --no-daemon --offline` | 0 | `BUILD SUCCESSFUL in 31s` across all 7 Android modules. |
+| APK / ELF / JNI / R8 Audit | Python `zipfile` + `sha256sum` + `zipalign -c -P 16 -v 4` + `llvm-readelf -l` + `llvm-nm -D` + `seeds.txt`/`mapping.txt` + `grep` | 0 | Debug `55.75 MB` (`e70b6722...`), Release `18.97 MB` (`269598ee...`); 0 disallowed assets; 0 BouncyCastle PQC entries; all 4 `arm64-v8a/*.so` `LOAD` `0x4000` + `zipalign -P 16` OK; all 11 JNI exports present; `MainViewModel(Application)` & JNI/SQLCipher/PDFBox R8 seeds verified; `openConnection()` confined strictly to `OfflineNetworkGate.kt:37,90`. |
+
+## 2026-12-26 — LDPlayer Installation, Crash Fix, Native `x86_64`, & UX Reconstruction
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| LDPlayer Probe | `adb -s <emulator-ip>:5555 shell getprop ...` | 0 | Android 14 (API 34), `V2329A`, primary ABI `x86_64` (`abilist=x86_64,arm64-v8a,...`, `libhoudini.so`), 8 cores (SSE4.2, no AVX/AVX2/FMA), `8150700 kB` RAM, `25G` `/data`. |
+| Baseline Repro | Download `Qwen3.5-2B` + scroll `LibraryScreen`, run `am instrument` | 1 | Confirmed live post-download crash (`IllegalArgumentException: Key "qwen35-2b-q4km" was already used`, `ApplicationExitInfo` reason `4`), confirmed `libhoudini` stalled inference (`84% sys`), and confirmed `SqlCipherInstrumentedTest` crashed (`ClassNotFoundException: AndroidJUnitRunner`). |
+| Native + Engine Fixes | Edits to `CMakeLists.txt`, `core/inference/build.gradle.kts`, `app/build.gradle.kts`, `elvyn_llama.cpp`, `LlamaCppEngine.kt` | 0 | Added `x86_64` build (`GGML_SSE42=ON`, AVX/FMA/KleidiAI `OFF`) alongside `arm64-v8a` + local `.cxx` KleidiAI reuse; added C++ `try/catch` + RAII guards + Jinja-first chat formatting + BOS dedup + `enableThinking`. |
+| Catalog, Models & DB | Edits to `DomainModels.kt`, `ModelCatalog.kt`, `ModelStorageManager.kt`, `GgufMetadataParser.kt`, `ElvynDatabaseRepository.kt`, `core/database/build.gradle.kts`, `gradle/libs.versions.toml` | 0 | Fixed premature verification label (`VERIFIED_HASH`), throttled transfer progress, added custom HTTPS GGUF download + `GgufReader` buffer reuse, added 11 categorized HF models, wired `AgentTaskRunner` steps/tasks, added `androidx-test-runner 1.7.0`. |
+| UI/UX Reconstruction | Added `OnboardingScreen.kt`; updated `MainActivity.kt`, `ChatScreen.kt`, `LibraryAndAgentScreens.kt`, `SettingsScreen.kt`, `ProjectsAndMemoryScreens.kt`, `MainViewModel.kt`, `ElvynContainer.kt`, `Theme.kt`, `MarkdownRenderer.kt`, `SkillsAndContext.kt` | 0 | Added onboarding flow; removed `ElvynHero` hero card from Chat in favor of compact `28 dp` header mascot + interactive model/project chips + editorial messages + clean sans composer + modal sheets + `ModelConfigSheet`; fixed duplicate `LazyColumn` keys; separated `Settings` from `Diagnostics`; added `AgentTaskRunner` monitor; updated `MarkdownParserTest` & `ModelCatalogTest`. |
+| Final Host Verification | `gradle :app:assembleDebug test :app:lintDebug`, `gradle test --rerun-tasks`, `zipalign -c -P 16 -v 4`, `sha256sum` | 0 | **29/29** JVM unit tests PASS; `:app:lintDebug` **0 errors, 28 warnings**; dual-ABI `app-debug.apk` `69,758,262 B` (`8999f5e4...`) `zipalign -P 16` PASS; `database-debug-androidTest.apk` `16,545,405 B` (`84b214e1...`). |
+| Live LDPlayer E2E Verification | `am instrument`, Hugging Face downloads, loads, multi-turn chats, switches, project isolation, agent task, restart | 0 | `SqlCipherInstrumentedTest` **2/2 PASS (1.165s)**; downloaded & SHA-256 verified `Qwen3-0.6B` & `Dolphin-3.0-Llama3.2-1B`; loaded natively (`x86_64`) in `1.3–1.6s`, generated responses across model switches, completed `"Offline workspace check"` (`4/4` steps), survived `am force-stop` cold restart cleanly with `0` crashes in `ApplicationExitInfo`. |
+
+## 2026-12-27 — Principal Architecture, Lifecycle, Performance, UX, Storage & Reset Program
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Baseline & Audit | `git status -sb`, `adb devices -l`, SHA-256 snapshot (86 files) | 0 | No commits yet; all files preserved. `adb devices -l` empty (no emulator or phone connected). Audited all core, app, native, manifest, and backup files; identified `BUG-024`..`BUG-029`. |
+| Lifecycle & Inference | Edited `DomainModels.kt`, `SkillsAndContext.kt`, `elvyn_llama.cpp`, `InferenceContract.kt`, `LlamaCppEngine.kt`; added `GenerationSessionController.kt` | 0 | Full residency state machine (`READY_RESIDENT` <-> `BACKGROUND_RESIDENT`, `EVICTED_BY_SYSTEM`, `RESTORING`, `UNLOADING`), telemetry-only `onTrimMemory`, process-scoped streaming with DB checkpoints + `peekLiveText()`, prefix KV-cache reuse, multi-turn `nativeGenerateMessages`, `PerformanceProfile` (`Q8_0` KV w/ `F16` fallback), reusable `utf16_scratch`, sysfs CPU topology. |
+| Startup, UX & Streaming | Edited `ElvynApplication.kt`, `ElvynContainer.kt`, `MainActivity.kt`, `MainViewModel.kt`, `ChatScreen.kt`, `LibraryAndAgentScreens.kt`, `SettingsScreen.kt`, `MarkdownRenderer.kt`; added `SyntaxHighlighter.kt` | 0 | Async container init + lazy `LlamaNativeBridge`; eliminated onboarding flash; `withFrameNanos` dirty-flag streaming drain; incremental Markdown + math/HR/links + off-main-thread syntax highlighting; persistent composer draft; rename/archive/unarchive conversations; `Unload & Exit`. |
+| Storage, Privacy & Reset | Added `ElvynStorageLayout.kt`, `ElvynFactoryResetManager.kt`; edited `ModelStorageManager.kt`, `KeystoreKeyManager.kt`, `ElvynDatabaseHelper.kt`, `ElvynDatabaseRepository.kt`, `backup_rules.xml`, `data_extraction_rules.xml` | 0 | Structured `filesDir/elvyn/` layout + legacy migration + HTTP 416 / `Content-Range` fixes + `root`/`external` backup exclusions + sync `.commit()` key destruction + full Factory Reset with typed `RESET` confirmation and residual scan. |
+| Tests & Full Build | `gradle test --rerun-tasks :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease --no-daemon --offline` (task-162/171/187) | 0 (except offline `runner:1.7.0` for `lintDebug`) | **40/40** JVM unit tests PASS (`fail=0 err=0 skip=0`); `:app:assembleDebug` (`71,413,154 B`, `028d2418...`) + unsigned `:app:assembleRelease` (`32,946,607 B`, `3c54e192...`) PASS; `:app:lintRelease` **0 errors, 9 warnings**. `:core:database:assembleDebugAndroidTest` & `:app:lintDebug` offline blocked by uncached `androidx.test:runner:1.7.0`. |
+| Binary / ELF / Security Audit | `zipalign -c -P 16 -v 4`, `llvm-readelf -l`, `llvm-nm -D`, R8 `seeds.txt`, APK zip scan, grep boundary check | 0 | All 8 `.so` libs `LOAD` `0x4000`, 15/15 JNI symbols on both ABIs, 0 PQC / 0 disallowed assets, `openConnection()` strictly in `OfflineNetworkGate.kt:37,90`, zero `System.exit`/`killProcess`/`security-crypto`/`onTaskRemoved`. |
+
+## 2026-12-27 — Physical Device Validation & Release Readiness Gate
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Device & Emulator Probe | `adb devices -l`, `ip neigh`, SDK emulator dir check | 0 | No ADB device attached; `<emulator-ip>` (LDPlayer) `FAILED` in ARP; no local AVD/emulator installed. |
+| Release Audit & Bug Repro | `aapt2 dump permissions`, merged manifest dump, SARIF inspection, host Python SQLite V1→V2 repro | 0 | **Reproduced `BUG-030`** (V1→V2 `messages_fts` rowid collision `IntegrityError` after deleted row), discovered **`BUG-031`** (unused `work-runtime-ktx` injecting `WAKE_LOCK`/`RECEIVE_BOOT_COMPLETED`/`FOREGROUND_SERVICE` + boot receivers), and identified **`BUG-032`..`BUG-035`** (PID reuse, multi-activity stop race, duplicate streaming placeholder, reset cancel race). |
+| Fixes Applied | Edited `ElvynSchema.kt`, `ElvynDatabaseHelper.kt`, `app/build.gradle.kts`, `DomainModels.kt`, `LlamaCppEngine.kt`, `ElvynApplication.kt`, `ElvynContainer.kt`, `GenerationSessionController.kt`, `ElvynFactoryResetManager.kt`, `MainViewModel.kt`, `ChatScreen.kt`, `SchemaContractTest.kt`, `SqlCipherInstrumentedTest.kt`, `InferenceCoreTest.kt`, `StorageLayoutTest.kt`; added `ic_launcher_monochrome.xml`, `scripts/benchmark_device.sh`; moved `mipmap-anydpi-v26/` -> `mipmap-anydpi/` | 0 | All 6 defects fixed + `ObsoleteSdkInt` & `MonochromeLauncherIcon` genuinely resolved. |
+| Host Build / Test / Release Lint | `gradle test --rerun-tasks :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline` (task-253) | 0 | `470/470` tasks executed, **42/42 JVM tests PASS**, `app-debug.apk` `69,036,450 B` (`38089bae...`), `app-release-unsigned.apk` `32,798,078 B` (`b69d7089...`, 217 entries), `:app:lintRelease` **0 errors / 6 warnings**. |
+| AndroidTest Build & Debug Lint | `gradle :core:database:assembleDebugAndroidTest --no-daemon` (task-258) + `gradle :app:lintDebug --no-daemon` (task-263) | 0 | Resolved `androidx.test:runner:1.7.0` legitimately; `database-debug-androidTest.apk` `16,610,941 B` (`9ac767c7...`, 3 tests) PASS; `:app:lintDebug` **0 errors / 25 warnings** (down from 28). |
+| Final Audit | `aapt2 dump permissions`, `zipalign -P 16`, `llvm-readelf`, `llvm-nm`, R8 `seeds.txt` (709 lines), host SQLite migration + rollback proof | 0 | Zero WorkManager/boot/FGS components/permissions; all 8 `.so` `LOAD 0x4000`; 15/15 JNI exports on both ABIs; 0 PQC / 0 disallowed; `openConnection()` confined to `OfflineNetworkGate.kt:37,90`. |
+
+## 2026-12-27 — Full Audit and GitHub Migration
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Backup | Archive of the working tree outside the repository | 0 | Extracted and all 196 file hashes matched. |
+| Baseline | `./gradlew test --rerun-tasks` on unmodified source | 0 | All existing tests passed. |
+| Audit | Every candidate file read | - | 35 findings in `CODE_AUDIT_MATRIX.md`. |
+| Reproduction | New tests on unmodified source | 1 | Confirmed the streaming deadlock, GGUF stack overflow and "Forget" defect. |
+| Fixes | `LlamaCppEngine.kt`, `GgufMetadataParser.kt`, `KeystoreKeyManager.kt`, `SettingsScreen.kt`, `gradle-wrapper.properties` | - | BUG-036 to BUG-039; wrapper checksum. |
+| Full gate | `./gradlew test :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest :app:lintDebug :app:lintRelease --continue` | 0 | 5m 34s; 45/45 tests; lint 0 errors / 25 warnings per variant. |
+| Secret scan | gitleaks 8.30.1 | 0 | No leaks. LAN address and home paths in older notes were replaced by placeholders. |
+| Device | `adb devices -l` | 0 | None attached. No device tests run. |

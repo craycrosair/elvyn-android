@@ -1,0 +1,113 @@
+package com.elvyn.core.agent
+
+import com.elvyn.core.common.ActionReceipt
+import com.elvyn.core.common.ApprovalRequest
+import com.elvyn.core.common.ApprovalStatus
+import com.elvyn.core.common.ElvynError
+import com.elvyn.core.common.ElvynResult
+import com.elvyn.core.common.RiskTier
+import com.elvyn.core.common.ToolCallRequest
+import com.elvyn.core.common.ToolDefinition
+import com.elvyn.core.common.ToolParameterSpec
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentCoreTest {
+    private class MemoryPersistence : AgentPersistence {
+        val receipts = mutableMapOf<String, ActionReceipt>()
+        val approvals = mutableListOf<ApprovalRequest>()
+
+        override fun findReceipt(idempotencyKey: String) = receipts[idempotencyKey]
+        override fun saveReceipt(receipt: ActionReceipt) { receipts[receipt.idempotencyKey] = receipt }
+        override fun saveApproval(request: ApprovalRequest) {
+            approvals.removeAll { it.id == request.id }
+            approvals += request
+        }
+        override fun listApprovals(status: ApprovalStatus?) =
+            if (status == null) approvals else approvals.filter { it.status == status }
+    }
+
+    @Test
+    fun calculatorAndValidatorWorkSafely() {
+        assertEquals(22.0, SafeCalculator.evaluate("2 + 4 * 5").getOrNull()!!, 0.0001)
+        assertEquals(30.0, SafeCalculator.evaluate("(2 + 4) * 5").getOrNull()!!, 0.0001)
+        assertTrue(SafeCalculator.evaluate("10 / 0").isErr)
+        assertTrue(SafeCalculator.evaluate("Runtime.exec('id')").isErr)
+
+        val def = ToolPolicyExecutor.calculatorTool().definition
+        assertTrue(ToolArgumentValidator.validate(def, """{"expression":"1+1"}""").isOk)
+        assertTrue(ToolArgumentValidator.validate(def, """{"expression":"1+1","evil":true}""").isErr)
+        assertTrue(ToolArgumentValidator.validate(def, """{}""").isErr)
+    }
+
+    @Test
+    fun destructiveToolRequiresApprovalAndIsIdempotentOnResume() = runTest {
+        val persist = MemoryPersistence()
+        var execCount = 0
+        val deleteTool = object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "delete_memory",
+                description = "Delete a memory record permanently.",
+                riskTier = RiskTier.DESTRUCTIVE_LOCAL_WRITE,
+                parameters = listOf(ToolParameterSpec("memoryId", "string", true, "Memory ID")),
+            )
+
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                execCount++
+                return ElvynResult.Ok("""{"deleted":true}""" to null)
+            }
+        }
+        val executor = ToolPolicyExecutor(
+            persist,
+            mapOf("delete_memory" to deleteTool, "calculator" to ToolPolicyExecutor.calculatorTool()),
+        )
+
+        val req = ToolCallRequest("c1", "t1", "idem_del_1", "delete_memory", """{"memoryId":"mem_1"}""", null)
+
+        // Untrusted origin denied outright
+        assertTrue(executor.invoke(req.copy(origin = "UNTRUSTED_DATA")).errorOrNull() is ElvynError.PermissionDenied)
+
+        // Without approval -> ApprovalRequired
+        val first = executor.invoke(req)
+        assertTrue(first.errorOrNull() is ElvynError.ApprovalRequired)
+        assertEquals(0, execCount)
+        val aprId = (first.errorOrNull() as ElvynError.ApprovalRequired).approvalId
+
+        // Mark approved and execute
+        val pending = persist.approvals.first { it.id == aprId }
+        persist.saveApproval(pending.copy(status = ApprovalStatus.APPROVED))
+        val second = executor.invoke(req, explicitApprovalId = aprId)
+        assertTrue(second.isOk)
+        assertEquals(1, execCount)
+
+        // Resume / retry with same idempotencyKey -> returns cached receipt, NO duplicate side effect!
+        val replay = executor.invoke(req, explicitApprovalId = aprId)
+        assertTrue(replay.isOk)
+        assertEquals(1, execCount)
+    }
+
+    @Test
+    fun contextAssemblerLoadsSkillsProgressivelyAndFencesUntrustedData() {
+        val skills = BuiltInSkills.selectRelevant("Please summarize this PDF document")
+        assertTrue(skills.any { it.manifest.id == "skill_summarizer" })
+        assertTrue(skills.any { it.manifest.id == "skill_document_qa" })
+
+        val assembled = ContextAssembler.assemble(
+            userMessage = "Summarize",
+            projectName = "Atlas",
+            projectInstructions = "Be brief.",
+            memoryHits = emptyList(),
+            memoryBlockFenced = "",
+            docCitations = emptyList(),
+            activeSkills = skills,
+            rollingSummary = null,
+            recentMessages = listOf("user" to "hi", "assistant" to "hello"),
+        )
+        assertTrue(assembled.systemPrompt.contains("<untrusted_data>"))
+        assertTrue(assembled.systemPrompt.contains("Atlas"))
+        assertTrue(assembled.userPrompt.contains("Summarize"))
+    }
+}

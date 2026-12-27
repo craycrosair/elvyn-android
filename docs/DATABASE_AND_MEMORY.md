@@ -1,0 +1,40 @@
+# Database and Memory
+
+Specification: [MEMORY_SPEC](MEMORY_SPEC.md). Background notes: [DATABASE_NOTES](DATABASE_NOTES.md).
+
+## Database
+
+- `elvyn_encrypted.db`, schema version 2, SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
+- `ElvynSchema.kt` holds the DDL, `ElvynDatabaseHelper.kt` opens and migrates, and `ElvynDatabaseRepository.kt` is the only query layer.
+- Groups of tables: settings; projects and instructions; conversations and messages; memories with sources, revisions, relations and extraction queue; decisions; documents and chunks; skills; agent tasks, steps, receipts, approvals and tool calls; model registry and installations; audit events.
+- FTS5 tables index messages, memories and document chunks with the `porter unicode61` tokenizer, kept in sync by triggers.
+
+### Rules
+
+1. Use `upsertById`, never `INSERT OR REPLACE`. Replace deletes the row first and cascades to children (BUG-016).
+2. FTS rows are tied to implicit rowids. Any table rebuild must copy `rowid`, and `VACUUM` must not be run (BUG-030).
+3. Every change of schema needs a version bump, a transactional migration and an instrumented test.
+4. Scope queries by project in SQL, not in the prompt.
+
+**Migration status:** V1 to V2 passed on host SQLite in an earlier session. The instrumented SQLCipher test exists and builds, but has not been run since it was added.
+
+## Memory
+
+Pure JVM module `:core:memory`. Capture runs on the user's own messages.
+
+```mermaid
+flowchart LR
+  M["User message"] --> T0["Tier 0 rules"]
+  T0 -->|"clear preference or fact"| C["COMMITTED"]
+  T0 -->|"conflict or sensitive"| P["PENDING_REVIEW"] -->|approve| C
+  M --> Q["Tier 1 queue"] -.->|"nothing drains it yet"| X["LLM extraction"]
+  C --> R["Scoped FTS retrieval"] --> CTX["ContextAssembler"]
+```
+
+- Text from documents and tools is refused as a memory source.
+- Retrieval combines FTS rank, importance and pinning. There are no embeddings (LIM-004).
+- Each write stores its source and a revision and returns a receipt.
+
+**Known defect AUD-002:** approving a "Forget …" item stores it instead of deleting the target. Until it is fixed, delete memories from the Memory screen.
+
+Other open issues: AUD-014, AUD-018, AUD-022, AUD-024.

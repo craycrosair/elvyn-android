@@ -1,0 +1,294 @@
+# Code Audit Matrix
+
+Audit date: 2026-12-27. Scope: every file that is a candidate for version control, read in full except where a row says otherwise. Generated build output, the ignored `third_party/llama.cpp` checkout and Gradle caches are out of scope.
+
+**How to read evidence.** "Reproduced" means a test was run and failed on the original source. "By reading" means the defect follows from the code but was not executed. Nothing here has been run on a device.
+
+## Findings
+
+### Critical
+
+| ID | Finding | Evidence | State |
+|---|---|---|---|
+| AUD-001 | **Replies deadlocked.** `InferenceCoordinator.runSerializedStream` collected the native stream on the same single thread that native generation blocks. No token reached the UI until generation ended, any reply of more than about 64 events hung forever, and Stop could not free the thread. | Reproduced by `BlockingProducerStreamTest` (2 failures before, 2 passes after) | **FIXED** on host; needs a device run with a real model |
+
+### High
+
+| ID | Finding | Evidence | State |
+|---|---|---|---|
+| AUD-002 | Approving a "Forget …" suggestion saves and pins that sentence as an identity memory and deletes nothing. Only the `forget.` entity-key prefix survives to approval; the `explicitForget` flag is not stored. `MemoryEngine.approvePending`, `Tier0DeterministicExtractor`. | Reproduced with a temporary probe test (since removed) | **OPEN**: needs a decision on how a forget request selects its targets |
+| AUD-003 | Chat-template control tokens can be injected. The formatted prompt is tokenised with `parse_special = true` (`elvyn_llama.cpp:517`), and `TextSafety.fenceUntrustedData` escapes only its own closing tags, case-sensitively. A document containing `<\|im_end\|>` can end the user turn. | By reading | **OPEN** |
+| AUD-005 | `KeystoreKeyManager.getOrCreateDatabaseKey` ignored a failed write and generated a new key when only half of the stored envelope existed. Either case makes the encrypted database permanently unreadable. | By reading | **FIXED**, compile-verified only; needs device testing |
+
+### Medium
+
+| ID | Finding | Evidence | State |
+|---|---|---|---|
+| AUD-004 | A GGUF file with deeply nested arrays overflowed the stack; `StackOverflowError` is not caught by `catch (Exception)`, so importing a hostile file crashed the app. | Reproduced; `GgufFuzzTest.deeplyNestedArraysAreRejectedInsteadOfOverflowingTheStack` | **FIXED** |
+| AUD-006 | Settings lists used timestamp-based `LazyColumn` keys that can collide within one millisecond and crash, the same failure class as BUG-018. | By reading | **FIXED**, needs UI testing |
+| AUD-007 | One invalid UTF-8 byte in the middle of native output collapses all later text into a single U+FFFD. | By reading | OPEN |
+| AUD-008 | A cancel request that arrives before generation takes the native lock is cleared and lost. Cancelling only the collector during prefill does not stop native work. | By reading | OPEN |
+| AUD-009 | Prompt overflow (native status 4) is reported as a completed, empty answer. | By reading | OPEN |
+| AUD-010 | Regenerate replays the old user turn and the old answer as context. Regenerating the first message appends instead of branching. | By reading | OPEN |
+| AUD-011 | `sendMessage` / `startGeneration` check then act, so a fast double send can store the user message twice. | By reading | OPEN |
+| AUD-012 | Document import reads the whole file before applying the 32 MiB cap, backup import has no cap, and `OutOfMemoryError` / `StackOverflowError` from PDFBox are not caught. | By reading | OPEN |
+| AUD-013 | Approving an agent tool runs it against the project that is active now, not the project that requested it. `delete_memory` ignores project scope. | By reading | OPEN |
+| AUD-014 | In Global scope `searchMessages(projectId = null)` applies no filter, so the UI search and the `search_conversations` tool return messages from every project. | By reading | OPEN: confirm the intended policy |
+| AUD-015 | If factory reset is not fully clean, the app keeps a container whose database is closed. A refresh already in flight can also reopen it after the key was zeroed. | By reading | OPEN: test on a disposable profile |
+| AUD-016 | There is no back handling and the route is not saveable, so system Back from any screen leaves the app. | By reading | OPEN |
+| AUD-017 | Encrypted export reports success when `openOutputStream` returns null, so a user may believe a backup exists. | By reading | OPEN |
+| AUD-018 | Deleting a project sets `project_id` to null on its conversations and messages, which moves private project content into Global scope. | By reading | OPEN: confirm the intended policy |
+| AUD-019 | APK packaging excludes `META-INF/LICENSE*` and `NOTICE*`, and the app has no attribution screen. | By reading | OPEN: required before distribution |
+
+### Low
+
+| ID | Finding | State |
+|---|---|---|
+| AUD-020 | `loadModel` stores override settings as defaults even if the load fails. | OPEN |
+| AUD-021 | JNI robustness: a model can leak if an exception occurs between load and assignment, `NewString` results are not null-checked, and status and metrics calls block on the generation mutex. | OPEN |
+| AUD-022 | Database: `createProject` performs two inserts without a transaction, FTS triggers delete by an unindexed id, `loadSources` is N+1, and memory search ignores `valid_until_ms`. FTS relies on implicit rowids, so never run `VACUUM`. | OPEN |
+| AUD-023 | Custom downloads without a digest have no completeness or free-space check and can leave `.part` files. The full URL, including any query string, is stored as the source label. Quarantine is never cleaned. | OPEN |
+| AUD-024 | Memory: supersede plus commit is not one transaction, import keeps `COMMITTED` and pinned status, and "I prefer / I hate / I live in" is committed as identity without review. | OPEN |
+| AUD-025 | UI privacy: export passphrase is shown in plain text, conversation delete has no confirmation, copied text is not marked sensitive, and `FLAG_SECURE` is not set. | OPEN |
+| AUD-026 | PBKDF2 default is 120,000 iterations, and the redirect allowlist accepts any `*.cloudfront.net` host. | OPEN |
+| AUD-027 | Composer drafts are saved with one unordered coroutine per keystroke, so an older draft can win. | OPEN |
+| AUD-028 | `IncrementalMarkdownState.update` returns only frozen blocks if called twice with identical text. The caller's `remember` currently hides this. | OPEN |
+| AUD-029 | PDFs with only an empty user password are reported as encrypted. | OPEN |
+| AUD-030 | The Gradle distribution had no pinned checksum. | **FIXED**: `distributionSha256Sum` added |
+| AUD-031 | A failed smoke test writes no residency record. | OPEN |
+
+### Informational
+
+| ID | Finding | State |
+|---|---|---|
+| AUD-032 | Tools run only from UI actions; the model never proposes tool calls. Tier 1 memory extraction is queued but nothing drains the queue. | Documented (LIM-009, LIM-011) |
+| AUD-033 | `ToolTile`, `ElvynHero`, several version-catalog entries (including WorkManager and Navigation) have no callers in app code. Kept on purpose. | Documented |
+| AUD-034 | Older docs disagreed on test counts, paths and trim behaviour, and said there were no commits. | **FIXED** in this pass |
+| AUD-035 | Suspicion cleared: a wrong key does not delete the database. SQLCipher 4.22.0's default corruption handler returns early for encrypted databases (checked in bytecode). | No issue |
+
+**Totals:** 1 critical, 3 high, 15 medium, 12 low, 4 informational.
+
+## File dispositions
+
+Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one finding fixed; others may stay open), `NEEDS_TESTING`, `NOT_REVIEWED`, `GENERATED_OR_NON_SOURCE`.
+`REVIEWED_NO_ISSUES` means reading found nothing to report. It is not proof of correctness.
+
+| File | Component | Reviewed | Finding IDs | Action | Verification |
+|---|---|---|---|---|---|
+| `.github/ISSUE_TEMPLATE/bug_report.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `.github/workflows/ci.yml` | Repo | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `.gitignore` | Repo | REVIEWED_NO_ISSUES | - | None | Read |
+| `AGENTS.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `CLAUDE.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `CONTRIBUTING.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `MAP.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `MASTER_PROMPT.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `README.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `app/build.gradle.kts` | :app | REVIEWED_WITH_FINDINGS | AUD-019 | None | Build |
+| `app/proguard-rules.pro` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/AndroidManifest.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/kotlin/com/elvyn/app/ChatScreen.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-025 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/ElvynApplication.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `app/src/main/kotlin/com/elvyn/app/ElvynContainer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-013, 014, 032 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/ElvynFactoryResetManager.kt` | :app | NEEDS_TESTING | AUD-015 | None | Compiles; device pending |
+| `app/src/main/kotlin/com/elvyn/app/GenerationSessionController.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-008, 011 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/LibraryAndAgentScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `app/src/main/kotlin/com/elvyn/app/MainActivity.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-016 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/MainViewModel.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-010, 011, 012, 013, 017, 020, 027 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/MarkdownRenderer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-028 | None | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/OnboardingScreen.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `app/src/main/kotlin/com/elvyn/app/ProjectsAndMemoryScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `app/src/main/kotlin/com/elvyn/app/SettingsScreen.kt` | :app | NEEDS_TESTING | AUD-006, 025 | Keys removed | Compiles; device pending |
+| `app/src/main/kotlin/com/elvyn/app/SyntaxHighlighter.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `app/src/main/res/drawable/ic_launcher_background.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/drawable/ic_launcher_foreground.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/drawable/ic_launcher_monochrome.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/mipmap-anydpi/ic_launcher.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/mipmap-anydpi/ic_launcher_round.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/values-v29/themes.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/values/strings.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/values/themes.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/xml/backup_rules.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/main/res/xml/data_extraction_rules.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
+| `app/src/test/kotlin/com/elvyn/app/MarkdownParserTest.kt` | :app | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/agent/src/main/kotlin/com/elvyn/core/agent/SkillsAndContext.kt` | :core:agent | REVIEWED_WITH_FINDINGS | AUD-003 | None | Host tests |
+| `core/agent/src/main/kotlin/com/elvyn/core/agent/ToolPolicyExecutor.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/agent/src/main/kotlin/com/elvyn/core/agent/ToolValidation.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/agent/src/test/kotlin/com/elvyn/core/agent/AgentCoreTest.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/agent/src/test/kotlin/com/elvyn/core/agent/AgentFuzzAndResumeTest.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/common/build.gradle.kts` | :core:common | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/common/src/main/kotlin/com/elvyn/core/common/DomainModels.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/common/src/main/kotlin/com/elvyn/core/common/ElvynResult.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/common/src/main/kotlin/com/elvyn/core/common/OfflinePolicy.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/common/src/main/kotlin/com/elvyn/core/common/PlatformAbstractions.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/common/src/main/kotlin/com/elvyn/core/common/TextSafety.kt` | :core:common | REVIEWED_WITH_FINDINGS | AUD-003 | None | Host tests |
+| `core/common/src/test/kotlin/com/elvyn/core/common/CommonCoreTest.kt` | :core:common | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/database/build.gradle.kts` | :core:database | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/database/consumer-rules.pro` | :core:database | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/database/src/androidTest/kotlin/com/elvyn/core/database/SqlCipherInstrumentedTest.kt` | :core:database | NEEDS_TESTING | - | None | Builds; not run since 3rd test was added |
+| `core/database/src/main/kotlin/com/elvyn/core/database/ElvynDatabaseHelper.kt` | :core:database | NEEDS_TESTING | AUD-015 | None | Instrumented tests build; device pending |
+| `core/database/src/main/kotlin/com/elvyn/core/database/ElvynDatabaseRepository.kt` | :core:database | REVIEWED_WITH_FINDINGS | AUD-014, 018, 022 | None | Instrumented tests build; device pending |
+| `core/database/src/main/kotlin/com/elvyn/core/database/ElvynSchema.kt` | :core:database | REVIEWED_WITH_FINDINGS | AUD-018, 022 | None | Host contract test; device pending |
+| `core/database/src/test/kotlin/com/elvyn/core/database/SchemaContractTest.kt` | :core:database | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/designsystem/build.gradle.kts` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/designsystem/consumer-rules.pro` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/Glyph.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/Theme.kt` | :core:designsystem | REVIEWED_WITH_FINDINGS | AUD-033 | None | Compiles |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/Tokens.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/mascot/ElvynHero.kt` | :core:designsystem | REVIEWED_WITH_FINDINGS | AUD-033 | None | Compiles |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/mascot/ElvynMascot.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/mascot/Halftone.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/mascot/MascotPath.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `core/documents/build.gradle.kts` | :core:documents | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/documents/consumer-rules.pro` | :core:documents | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/documents/src/main/kotlin/com/elvyn/core/documents/LocalDocumentParser.kt` | :core:documents | REVIEWED_WITH_FINDINGS | AUD-012, 029 | None | Host tests |
+| `core/documents/src/test/kotlin/com/elvyn/core/documents/DocumentParserTest.kt` | :core:documents | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/inference/build.gradle.kts` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/inference/consumer-rules.pro` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/inference/src/main/cpp/CMakeLists.txt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/inference/src/main/cpp/elvyn_llama.cpp` | :core:inference | REVIEWED_WITH_FINDINGS | AUD-003, 007, 008, 021 | None | Compiles for both ABIs; device pending |
+| `core/inference/src/main/kotlin/com/elvyn/core/inference/InferenceContract.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/inference/src/main/kotlin/com/elvyn/core/inference/LlamaCppEngine.kt` | :core:inference | FIXED | AUD-001, 008, 009, 031 | AUD-001 fixed | Host tests; device pending |
+| `core/inference/src/main/kotlin/com/elvyn/core/inference/StopSequenceFilter.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/inference/src/main/kotlin/com/elvyn/core/inference/ThinkingTagParser.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/inference/src/test/kotlin/com/elvyn/core/inference/BlockingProducerStreamTest.kt` | :core:inference | REVIEWED_NO_ISSUES | AUD-001 | Added | Host tests |
+| `core/inference/src/test/kotlin/com/elvyn/core/inference/InferenceCoreTest.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/inference/src/test/kotlin/com/elvyn/core/inference/ThinkingParserEdgeTest.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/memory/build.gradle.kts` | :core:memory | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryContracts.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryEngine.kt` | :core:memory | REVIEWED_WITH_FINDINGS | AUD-002, 024, 032 | None | Host tests |
+| `core/memory/src/main/kotlin/com/elvyn/core/memory/Tier0DeterministicExtractor.kt` | :core:memory | REVIEWED_WITH_FINDINGS | AUD-002, 024 | None | Host tests |
+| `core/memory/src/test/kotlin/com/elvyn/core/memory/MemoryBenchmarkEvalTest.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/memory/src/test/kotlin/com/elvyn/core/memory/MemoryEvaluationTest.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/models/build.gradle.kts` | :core:models | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/models/consumer-rules.pro` | :core:models | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/models/src/main/kotlin/com/elvyn/core/models/ElvynStorageLayout.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/models/src/main/kotlin/com/elvyn/core/models/GgufMetadataParser.kt` | :core:models | FIXED | AUD-004 | Depth limit | Host tests |
+| `core/models/src/main/kotlin/com/elvyn/core/models/ModelCatalog.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests / build |
+| `core/models/src/main/kotlin/com/elvyn/core/models/ModelStorageManager.kt` | :core:models | REVIEWED_WITH_FINDINGS | AUD-023 | None | Host tests cover parsing only |
+| `core/models/src/test/kotlin/com/elvyn/core/models/GgufFuzzTest.kt` | :core:models | REVIEWED_NO_ISSUES | AUD-004 | Test added | Host tests |
+| `core/models/src/test/kotlin/com/elvyn/core/models/GgufMetadataParserTest.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/models/src/test/kotlin/com/elvyn/core/models/ModelCatalogTest.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/models/src/test/kotlin/com/elvyn/core/models/StorageLayoutTest.kt` | :core:models | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/security/build.gradle.kts` | :core:security | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/security/consumer-rules.pro` | :core:security | REVIEWED_NO_ISSUES | - | None | Build |
+| `core/security/src/main/kotlin/com/elvyn/core/security/ExportCrypto.kt` | :core:security | REVIEWED_WITH_FINDINGS | AUD-026 | None | Host tests |
+| `core/security/src/main/kotlin/com/elvyn/core/security/KeystoreKeyManager.kt` | :core:security | NEEDS_TESTING | AUD-005 | Fail closed | Compiles; device pending |
+| `core/security/src/main/kotlin/com/elvyn/core/security/OfflineNetworkGate.kt` | :core:security | REVIEWED_WITH_FINDINGS | AUD-026 | None | Host tests; packet capture pending |
+| `core/security/src/test/kotlin/com/elvyn/core/security/SecurityCoreTest.kt` | :core:security | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `core/security/src/test/kotlin/com/elvyn/core/security/SecurityHardeningTest.kt` | :core:security | REVIEWED_NO_ISSUES | - | None | Host tests |
+| `design-reference/elvyn-design-reference-pack/README.md` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/app-icon-circle.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/app-icon-rounded.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/_contact-sheet.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-backup-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-check-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-chip-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-exit-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-files-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-link-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-lock-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-plus-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-pulse-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-qr-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-remote-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-settings-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-shield-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/glyphs/elvyn-wifi-symbolic.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/icon-adaptive-background.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/icon-adaptive-foreground.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/mascot-outline-currentColor.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/mascot-outline.svg` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-128.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-16.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-24.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-256.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-32.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-48.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-512.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/brand/png/elvyn-app-icon-64.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/guide/DESIGN_AND_QUALITY_GUIDE.md` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/INDEX.md` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/app-icon.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/backup.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/diagnostics.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/firmware-staged.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/firmware.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/first-run.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/hacking-open.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/hacking.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/home.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/moods.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/restore.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/screenshots/wifi.png` | Design pack | GENERATED_OR_NON_SOURCE | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/0006-companion-design-and-persona.md` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/Glyph.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/Persona.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/Theme.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/Tokens.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/ic_launcher_background.xml` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/ic_launcher_foreground.xml` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/mascot/ElvynHero.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/mascot/ElvynMascot.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/mascot/Halftone.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/mascot/MascotPath.kt` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/source-reference/themes.xml` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/tokens/elvyn-gtk4-libadwaita.css` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/tokens/elvyn-tokens.css` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/tokens/elvyn-tokens.json` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/tools/contrast.py` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `design-reference/elvyn-design-reference-pack/tools/make_assets.py` | Design pack | REVIEWED_NO_ISSUES | - | None | Reference only; not compiled |
+| `docs/ANDROID_LIFECYCLE.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/ARCHITECTURE.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/ASSET_AND_LICENSE_INVENTORY.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/BUGS.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/BUILD_AND_RELEASE.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/BUILD_PACK.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/CLAUDE_HANDOFF.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/CODE_AUDIT_MATRIX.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/DATABASE_AND_MEMORY.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/DATABASE_NOTES.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/DECISIONS.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/DEPENDENCY_INVENTORY.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/DESIGN_INTEGRATION.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/DEVELOPMENT_WORKFLOW.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/DEVICE_BENCHMARKS.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/HANDOFF.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/KNOWN_LIMITATIONS.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/MEMORY_SPEC.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/MODEL_LIFECYCLE.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/NATIVE_INFERENCE.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/NEXT_WORK.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/OPTIMIZATION_BASELINE.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/RELEASE_CHECKLIST.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/RESEARCH_LOG.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/SECURITY_AND_PRIVACY.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/SECURITY_MODEL.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/SOURCE_INPUTS.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/STATUS.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/STORAGE_ARCHITECTURE.md` | Docs | REVIEWED_NO_ISSUES | - | Written in this pass | Checked against source |
+| `docs/TEST_MATRIX.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `docs/WORKLOG.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
+| `gradle.properties` | Build | REVIEWED_NO_ISSUES | - | None | Build |
+| `gradle/libs.versions.toml` | Build | REVIEWED_WITH_FINDINGS | AUD-033 | None | Build |
+| `gradle/wrapper/gradle-wrapper.jar` | Build | GENERATED_OR_NON_SOURCE | - | None | SHA-256 matches the official Gradle 9.5.0 wrapper |
+| `gradle/wrapper/gradle-wrapper.properties` | Build | FIXED | AUD-030 | Checksum added | Wrapper runs |
+| `gradlew` | Build | GENERATED_OR_NON_SOURCE | - | None | Stock Gradle script, skimmed |
+| `gradlew.bat` | Build | GENERATED_OR_NON_SOURCE | - | None | Stock Gradle script, skimmed |
+| `playbooks/BUILD.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `playbooks/DEBUGGING.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `playbooks/REGRESSION.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `playbooks/RELEASE.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `prompts/BUG_TRIAGE.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `prompts/RESUME.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `prompts/REVIEW.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
+| `scripts/benchmark_device.sh` | Repo | NEEDS_TESTING | - | None | Needs a device |
+| `scripts/bootstrap_native.sh` | Repo | REVIEWED_NO_ISSUES | - | Added | Run with and without an existing checkout |
+| `scripts/static_checks.sh` | Repo | REVIEWED_NO_ISSUES | - | Added | Run locally |
+| `settings.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
+| `third_party/llama.cpp.pin` | Repo | REVIEWED_NO_ISSUES | - | None | Read |
+
+**215 files:** 141 REVIEWED_NO_ISSUES, 44 GENERATED_OR_NON_SOURCE, 21 REVIEWED_WITH_FINDINGS, 6 NEEDS_TESTING, 3 FIXED. No file is `NOT_REVIEWED`.

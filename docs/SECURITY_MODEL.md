@@ -1,0 +1,25 @@
+# ELVYN Security and Privacy Model
+
+> Overview: [SECURITY_AND_PRIVACY](SECURITY_AND_PRIVACY.md). Open security findings: AUD-003, 012 to 018, 025 and 026 in [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). Fencing and `project_id` filtering below have known gaps (AUD-003, 013, 014, 018).
+
+## Verified controls implemented (host-verified 2026-12-26)
+- **Database encryption:** `net.zetetic:sqlcipher-android:4.22.0` (`libsqlcipher.so`, 16 KB ELF + `zipalign -P 16` aligned) with WAL (`setWriteAheadLoggingEnabled(true)`), `setForeignKeyConstraintsEnabled(true)`, and `PRAGMA secure_delete = ON;` executed via `rawQuery` (preventing `SQLiteException` crash on `SQLITE_ROW`).
+- **Key management & lifecycle:** Random 256-bit DB key wrapped via Android Keystore AES-256-GCM (`KeystoreKeyManager`, synchronous, checked `.commit()` so wrapped key envelope persists before DB file creation). Zero deprecated `androidx.security:security-crypto` / `EncryptedSharedPreferences`. `ElvynDatabaseHelper.openEncrypted` copies `rawKey` into `dbKey`, zeroes `rawKey` immediately, keeps `dbKey` alive only while open so SQLCipher WAL pool connections retain valid credentials, and zeroes `passphraseRef` on `close()` or failed open.
+- **Encrypted export/import:** `ExportCrypto` uses PBKDF2WithHmacSHA256 (120,000 iterations default, 50,000 minimum, 16B salt) + AES-256-GCM (`ELVX` magic/version authenticated as AAD). Verified tamper detection in `SecurityHardeningTest`.
+- **Backup disabled:** `android:allowBackup="false"`, `backup_rules.xml`, and `data_extraction_rules.xml` exclude database, sharedpref, file, and root domains.
+- **Centralized offline boundary:** Strict Offline Mode defaults to `true` and persists in encrypted `app_settings`. `OfflineNetworkGate` is the **sole** class calling `URL.openConnection()` (confirmed by repository-wide grep: `OfflineNetworkGate.kt:37` and `OfflineNetworkGate.kt:90` only), enforcing HTTPS-only, single-host expiring `DownloadConsentToken`, and allowlisted Hugging Face CDN redirect checks (`openRedirectHttpsGet`, blocking HTTP downgrades and unapproved hosts). `android:usesCleartextTraffic="false"`.
+- **Project isolation:** `CHECK ((scope = 'PROJECT' AND project_id IS NOT NULL) OR (scope = 'GLOBAL' AND project_id IS NULL))` plus parameterized `project_id` SQL filtering across messages, memories, and document chunks. `upsertById` avoids `ON DELETE CASCADE` wipe on updates across `memories`, `conversations`, `messages`, `skills`, `documents`, `agent_tasks`, and `model_installations`.
+- **Prompt-injection & memory-poisoning defenses:** `TextSafety.fenceUntrustedData()` marks retrieved content as untrusted data; `Tier0DeterministicExtractor` drops `DOCUMENT_CHUNK`/`TOOL_OUTPUT`/`UNTRUSTED_DATA` sources and injection phrases; sensitive identity/conflict/decision updates route through `PENDING_REVIEW`.
+- **Tool safety:** Zero shell, bash, raw SQL, root, or accessibility hijacking. Strict JSON schema validation (`ToolArgumentValidator`), Kotlin-enforced risk tiers (`ToolPolicyExecutor`), explicit human `ApprovalRequest` for `DESTRUCTIVE_LOCAL_WRITE` / `EXTERNAL_SYSTEM`, and UNIQUE `idempotency_key` receipts across `AgentTaskRunner` crash-resume cycles.
+- **Secret-safe logging & binary hardening:** `SecretRedactor` strips bearer tokens, keys, and passwords; native callback omits debug prompt dumps; `org/bouncycastle/pqc/**` dead PQC lookup tables excluded from packaging; `proguard-rules.pro` preserves JNI/SQLCipher/PDFBox/`AndroidViewModel(Application)`/`kotlinx.serialization` entry points under R8 full mode.
+
+## Security & Dependency Audit Findings (2026-12-26)
+- **PDFBox / BouncyCastle lint warning (`TrustAllX509TrustManager` x3):** `org.bouncycastle:bcpkix-jdk15to18:1.72` (transitive dependency of `pdfbox-android:2.0.27.0`) triggers 3 lint `TrustAllX509TrustManager` warnings in `:app:lintDebug` and `:app:lintRelease`. It is **never** used for TLS network transport; ELVYN uses Android platform `HttpsURLConnection` strictly inside `OfflineNetworkGate`. Unused `org/bouncycastle/pqc/**` resource tables (4.15 MB) are excluded from the APK via `app/build.gradle.kts` without impairing PDFBox text extraction (`DocumentParserTest` PASS).
+- **R8 & ProGuard verification:** Confirmed `ElvynApplication`, `MainActivity`, `MainViewModel(Application)`, `LlamaNativeBridge`, `NativeTokenCallback`, `SQLiteDatabase`, and `PDDocument` preserved in `app/build/outputs/mapping/release/seeds.txt` & `mapping.txt`.
+- **Release signing:** `app-release-unsigned.apk` is intentionally unsigned pending explicit owner approval (`AGENTS.md`).
+
+## Unverified / Honest Limitations
+- Packet-capture (`tcpdump`) offline verification on the Nothing Phone (2a) Plus has **NOT been run**.
+- Android `INTERNET` manifest permission cannot be revoked dynamically at runtime (`LIM-005`).
+- NAND flash wear-leveling prevents forensic-perfect deletion claims; crypto-shredding + `secure_delete` are best-effort (`LIM-006`).
+- Live Android Keystore, SQLCipher ciphertext header check, and `SqlCipherInstrumentedTest` execution on physical device have **NOT been run**.

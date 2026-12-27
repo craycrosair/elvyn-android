@@ -1,0 +1,59 @@
+# Gradle & Android build artifacts
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+captures/
+*.hprof
+*.tombstone
+**/tombstones/
+
+# Signing keys & secrets (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+signing.properties
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.env
+.env.*
+!.env.example
+google-services.json
+
+# Large model weights & user data
+*.gguf
+*.gguf.part
+*.bin
+*.safetensors
+*.elvx
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+
+# Raw device captures (may contain device identifiers, logs or screenshots of private chats).
+# Curated, reviewed numbers go in docs/DEVICE_BENCHMARKS.md instead.
+docs/benchmark_runs/
+
+# Local source inputs (owner PDFs/ZIPs) & third-party pinned checkouts.
+# design-reference/ IS tracked: it holds the authoritative ELVYN-owned design sources.
+/reference/
+third_party/llama.cpp/
+!third_party/llama.cpp.pin
+
+# Evidence scratch / temporary APKs (keep curated checksums in docs/)
+*.apk
+*.aab
+*.apks
+tmp/
+.DS_Store

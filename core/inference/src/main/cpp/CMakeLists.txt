@@ -1,0 +1,97 @@
+cmake_minimum_required(VERSION 3.31.6)
+
+project("elvyn_llama" VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(DEFINED ANDROID_ABI)
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(GGML_SYSTEM_ARCH "ARM" CACHE STRING "" FORCE)
+        set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+        set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    elseif(ANDROID_ABI STREQUAL "x86_64")
+        message(STATUS "Building elvyn_llama for x86_64; SSE4.2 enabled and AVX/AVX2/FMA/F16C/AVX512/KleidiAI disabled for emulator portability.")
+        set(GGML_SYSTEM_ARCH "x86" CACHE STRING "" FORCE)
+        set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+        set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+        set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+        set(GGML_AVX OFF CACHE BOOL "" FORCE)
+        set(GGML_AVX_VNNI OFF CACHE BOOL "" FORCE)
+        set(GGML_AVX2 OFF CACHE BOOL "" FORCE)
+        set(GGML_BMI2 OFF CACHE BOOL "" FORCE)
+        set(GGML_FMA OFF CACHE BOOL "" FORCE)
+        set(GGML_F16C OFF CACHE BOOL "" FORCE)
+        set(GGML_AVX512 OFF CACHE BOOL "" FORCE)
+        set(GGML_AVX512_VBMI OFF CACHE BOOL "" FORCE)
+        set(GGML_AVX512_VNNI OFF CACHE BOOL "" FORCE)
+        set(GGML_AVX512_BF16 OFF CACHE BOOL "" FORCE)
+        set(GGML_AMX_TILE OFF CACHE BOOL "" FORCE)
+        set(GGML_AMX_INT8 OFF CACHE BOOL "" FORCE)
+        set(GGML_AMX_BF16 OFF CACHE BOOL "" FORCE)
+    else()
+        message(STATUS "Building elvyn_llama for non-ARM64 ABI ${ANDROID_ABI}; KleidiAI disabled.")
+        set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+        set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+    endif()
+endif()
+
+set(LLAMA_SRC "${CMAKE_CURRENT_LIST_DIR}/../../../../../third_party/llama.cpp")
+if(NOT EXISTS "${LLAMA_SRC}/CMakeLists.txt")
+    message(FATAL_ERROR "Pinned llama.cpp checkout missing at ${LLAMA_SRC}. See third_party/llama.cpp.pin.")
+endif()
+
+# Allow offline reuse if KleidiAI source was pre-fetched into third_party/kleidiai or an existing CMake _deps cache
+set(KLEIDIAI_LOCAL "${CMAKE_CURRENT_LIST_DIR}/../../../../../third_party/kleidiai")
+if(EXISTS "${KLEIDIAI_LOCAL}/CMakeLists.txt")
+    set(FETCHCONTENT_SOURCE_DIR_KLEIDIAI "${KLEIDIAI_LOCAL}" CACHE PATH "" FORCE)
+else()
+    file(GLOB KLEIDIAI_CXX_CACHES "${CMAKE_CURRENT_LIST_DIR}/../../../.cxx/*/*/arm64-v8a/_deps/kleidiai-src")
+    foreach(_KLEIDIAI_CAND ${KLEIDIAI_CXX_CACHES})
+        if(EXISTS "${_KLEIDIAI_CAND}/CMakeLists.txt")
+            set(FETCHCONTENT_SOURCE_DIR_KLEIDIAI "${_KLEIDIAI_CAND}" CACHE PATH "" FORCE)
+            break()
+        endif()
+    endforeach()
+endif()
+
+add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/build-llama" EXCLUDE_FROM_ALL)
+
+add_library(elvyn_llama SHARED
+    elvyn_llama.cpp
+)
+
+target_compile_definitions(elvyn_llama PRIVATE
+    GGML_CPU_KLEIDIAI=$<BOOL:${GGML_CPU_KLEIDIAI}>
+    ELVYN_ANDROID_ABI="${ANDROID_ABI}"
+)
+
+target_compile_options(elvyn_llama PRIVATE
+    -O3
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+)
+
+target_link_options(elvyn_llama PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
+)
+
+target_include_directories(elvyn_llama PRIVATE
+    "${LLAMA_SRC}"
+    "${LLAMA_SRC}/common"
+    "${LLAMA_SRC}/include"
+    "${LLAMA_SRC}/ggml/include"
+    "${LLAMA_SRC}/ggml/src"
+)
+
+target_link_libraries(elvyn_llama PRIVATE
+    llama
+    llama-common
+    android
+    log
+)

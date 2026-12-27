@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.ELVYN" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/elvyn_background</item>
+        <item name="android:statusBarColor">@color/elvyn_background</item>
+        <item name="android:navigationBarColor">@color/elvyn_background</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

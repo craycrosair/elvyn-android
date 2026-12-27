@@ -1,0 +1,9 @@
+# Pinned llama.cpp source reference (do not silently float)
+repo=https://github.com/ggml-org/llama.cpp.git
+tag=v1.2.0
+commit=7b923e60af99239b876f33c192b736623ab573cf
+released=2026-12-16T10:52:54Z
+android_abi=arm64-v8a
+android_platform=android-28
+cmake_flags=-DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DGGML_CPU_KLEIDIAI=ON -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+notes=CPU ARM64 NEON/KleidiAI baseline. Vulkan disabled by default until benchmarked on Nothing Phone (2a) Plus.

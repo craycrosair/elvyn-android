@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose draws everything; this only keeps the window graphite while it starts. -->
+    <style name="Theme.Elvyn" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/graphite</item>
+        <item name="android:statusBarColor">@color/graphite</item>
+        <item name="android:navigationBarColor">@color/graphite</item>
+    </style>
+    <color name="graphite">#0A0A0E</color>
+    <color name="accent">#5ED6B4</color>
+</resources>

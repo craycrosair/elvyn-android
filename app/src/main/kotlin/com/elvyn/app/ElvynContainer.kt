@@ -1,0 +1,364 @@
+package com.elvyn.app
+
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.os.Debug
+import com.elvyn.core.agent.AgentPersistence
+import com.elvyn.core.agent.AgentTaskRunner
+import com.elvyn.core.agent.AgentTaskStore
+import com.elvyn.core.agent.BuiltInSkills
+import com.elvyn.core.agent.ToolHandler
+import com.elvyn.core.agent.ToolPolicyExecutor
+import com.elvyn.core.common.ActionReceipt
+import com.elvyn.core.common.AgentStep
+import com.elvyn.core.common.AgentTask
+import com.elvyn.core.common.ApprovalRequest
+import com.elvyn.core.common.ApprovalStatus
+import com.elvyn.core.common.AuditEvent
+import com.elvyn.core.common.DecisionRecord
+import com.elvyn.core.common.ElvynError
+import com.elvyn.core.common.ElvynResult
+import com.elvyn.core.common.MemoryRecord
+import com.elvyn.core.common.MemoryRelation
+import com.elvyn.core.common.MemoryScope
+import com.elvyn.core.common.MemorySource
+import com.elvyn.core.common.ModelResidencyRecord
+import com.elvyn.core.common.OfflinePolicy
+import com.elvyn.core.common.RiskTier
+import com.elvyn.core.common.RuntimeMemorySnapshot
+import com.elvyn.core.common.SystemClock
+import com.elvyn.core.common.ToolDefinition
+import com.elvyn.core.common.ToolParameterSpec
+import com.elvyn.core.common.UuidIdGenerator
+import com.elvyn.core.database.ElvynDatabaseHelper
+import com.elvyn.core.database.ElvynDatabaseRepository
+import com.elvyn.core.documents.LocalDocumentParser
+import com.elvyn.core.inference.InferenceCoordinator
+import com.elvyn.core.inference.LlamaCppEngine
+import com.elvyn.core.memory.MemoryEngine
+import com.elvyn.core.memory.MemoryStore
+import com.elvyn.core.models.ModelStorageManager
+import com.elvyn.core.security.OfflineNetworkGate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Explicit process-scoped dependency container initialized off the main thread by ElvynApplication.
+ * Trust boundary: only ModelStorageManager receives OfflineNetworkGate.
+ * Inference, memory, documents, and agent modules have zero network access.
+ */
+class ElvynContainer(
+    context: Context,
+    val appScope: CoroutineScope,
+    val processInstanceId: String = java.util.UUID.randomUUID().toString(),
+) {
+    private val appContext = context.applicationContext
+    val clock = SystemClock
+    val idGenerator = UuidIdGenerator
+    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+    val dbHelper: ElvynDatabaseHelper = ElvynDatabaseHelper.openEncrypted(appContext)
+    val repository = ElvynDatabaseRepository(dbHelper, clock)
+
+    val offlinePolicy = OfflinePolicy(
+        initialStrictOffline = repository.getSetting("strict_offline_mode", "true").toBooleanStrictOrNull() ?: true,
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+    private val networkGate = OfflineNetworkGate(offlinePolicy)
+
+    val inferenceCoordinator = InferenceCoordinator(
+        engine = LlamaCppEngine(),
+        clock = clock,
+        processInstanceId = processInstanceId,
+        onResidencyChanged = { rec ->
+            try {
+                repository.setSetting(KEY_RESIDENCY_RECORD, json.encodeToString(rec))
+            } catch (_: Exception) {
+                // DB may already be closing during factory reset.
+            }
+        },
+    )
+
+    val generationController = GenerationSessionController(
+        appScope = appScope,
+        coordinator = inferenceCoordinator,
+        repo = repository,
+        clock = clock,
+        ids = idGenerator,
+    )
+
+    val modelStorage = ModelStorageManager(appContext, networkGate, clock, idGenerator)
+    val documentParser = LocalDocumentParser(appContext, clock, idGenerator)
+    val factoryResetManager = ElvynFactoryResetManager(appContext)
+
+    val memoryStore: MemoryStore = object : MemoryStore {
+        override fun saveMemory(
+            memory: MemoryRecord,
+            sources: List<MemorySource>,
+            reason: String,
+            relation: MemoryRelation?,
+            decision: DecisionRecord?,
+        ) = repository.upsertMemoryWithProvenance(memory, sources, reason, relation, decision)
+
+        override fun getMemory(id: String) = repository.getMemory(id)
+        override fun findActiveByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?) =
+            repository.findActiveMemoriesByEntityKey(entityKey, scope, projectId)
+        override fun searchScoped(query: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int) =
+            repository.searchMemoriesScoped(query, projectId, includeGlobalIdentity, limit)
+        override fun listPinnedIdentity() = repository.listPinnedIdentityMemories()
+        override fun listAll(includeDeleted: Boolean) = repository.listMemories(includeDeleted = includeDeleted)
+        override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId)
+        override fun listQueuedTasks(limit: Int) = repository.listQueuedExtractions(limit)
+        override fun markTaskDone(taskId: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.DONE)
+        override fun markTaskFailed(taskId: String, error: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.FAILED, error)
+        override fun markTaskSkipped(taskId: String, reason: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.SKIPPED, reason)
+    }
+
+    val memoryEngine = MemoryEngine(memoryStore, clock, idGenerator)
+
+    private val agentPersistence = object : AgentPersistence {
+        override fun findReceipt(idempotencyKey: String) = repository.findReceiptByIdempotencyKey(idempotencyKey)
+        override fun saveReceipt(receipt: ActionReceipt) = repository.insertActionReceipt(receipt)
+        override fun saveApproval(request: ApprovalRequest) = repository.upsertApproval(request)
+        override fun listApprovals(status: ApprovalStatus?) = repository.listApprovals(status)
+    }
+
+    val toolExecutor = ToolPolicyExecutor(
+        persistence = agentPersistence,
+        handlers = buildSafeTools(),
+        clock = clock,
+        idGenerator = idGenerator,
+    )
+
+    private val agentTaskStore = object : AgentTaskStore {
+        override fun saveTask(task: AgentTask) = repository.upsertAgentTask(task)
+        override fun getTask(taskId: String) = repository.getAgentTask(taskId)
+        override fun saveStep(step: AgentStep) = repository.upsertAgentStep(step)
+        override fun listSteps(taskId: String) = repository.listAgentSteps(taskId)
+    }
+
+    val agentTaskRunner = AgentTaskRunner(
+        taskStore = agentTaskStore,
+        executor = toolExecutor,
+        clock = clock,
+    )
+
+    init {
+        // Non-destructively migrate any legacy filesDir/models entries into elvyn/models/installed/.
+        val movedPaths = modelStorage.migrateLegacyStorage()
+        if (movedPaths.isNotEmpty()) {
+            for (mdl in repository.listInstalledModels()) {
+                val migrated = movedPaths[mdl.filePath]
+                if (migrated != null) {
+                    repository.updateInstalledModelPath(mdl.id, migrated)
+                }
+            }
+            recordAudit("STORAGE", "MIGRATE_LAYOUT", "INFO", "Migrated ${movedPaths.size} model file(s) into elvyn/models/installed.")
+        }
+
+        // Recover any STREAMING placeholder left behind by a crash or OS process kill.
+        val recoveredCount = repository.recoverInterruptedStreamingMessages().getOrNull() ?: 0
+        if (recoveredCount > 0) {
+            recordAudit("RECOVERY", "STREAMING_CLEANUP", "WARN", "Recovered $recoveredCount interrupted message(s).")
+        }
+
+        // Detect OS process reclamation using a unique per-process UUID (immune to PID reuse).
+        val rawResidency = repository.getSetting(KEY_RESIDENCY_RECORD, "")
+        if (rawResidency.isNotBlank()) {
+            val prev = try { json.decodeFromString<ModelResidencyRecord>(rawResidency) } catch (_: Exception) { null }
+            val differentProcess = prev != null && (
+                prev.processInstanceId.isBlank() || prev.processInstanceId != processInstanceId
+            )
+            if (prev != null && !prev.cleanUnload && !prev.modelId.isNullOrBlank() && differentProcess) {
+                inferenceCoordinator.markEvictedBySystem(prev)
+                repository.setActiveModel(null)
+                recordAudit(
+                    "LIFECYCLE",
+                    "EVICTED_BY_SYSTEM",
+                    "WARN",
+                    "Prior process (pid=${prev.pid}, instance=${prev.processInstanceId.take(8).ifBlank { "legacy" }}) ended without explicit unload; model '${prev.modelId}' reclaimed by OS.",
+                )
+            }
+        } else {
+            repository.setActiveModel(null)
+        }
+
+        // Seed built-in progressive-disclosure skills into encrypted DB on startup.
+        for (skill in BuiltInSkills.all) {
+            repository.upsertSkill(skill)
+        }
+        recordAudit("APP", "STARTUP", "INFO", "Initialized encrypted DB asynchronously; Strict Offline Mode=${offlinePolicy.strictOfflineMode}")
+    }
+
+    fun setStrictOfflineMode(enabled: Boolean) {
+        offlinePolicy.setStrictOfflineMode(enabled)
+        repository.setSetting("strict_offline_mode", enabled.toString())
+        recordAudit("SECURITY", "STRICT_OFFLINE_TOGGLE", "SECURITY", "strict_offline_mode=$enabled")
+    }
+
+    fun recordAudit(category: String, action: String, severity: String, detail: String) {
+        repository.recordAuditEvent(
+            AuditEvent(idGenerator.newId("aud"), category, action, severity, detail, clock.nowMs()),
+        )
+    }
+
+    fun captureMemorySnapshot(): RuntimeMemorySnapshot {
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val sysInfo = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(sysInfo)
+        val memInfo = Debug.MemoryInfo()
+        Debug.getMemoryInfo(memInfo)
+        val runtime = Runtime.getRuntime()
+        val javaUsedMb = ((runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)).coerceAtLeast(0L)
+        val nativeAllocMb = (Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)).coerceAtLeast(0L)
+        val trim = inferenceCoordinator.lastTrimLevel
+        return RuntimeMemorySnapshot(
+            vmRssMb = inferenceCoordinator.currentRssMb(),
+            vmHwmMb = inferenceCoordinator.peakRssMb(),
+            nativeHeapAllocatedMb = nativeAllocMb,
+            javaHeapUsedMb = javaUsedMb,
+            totalPssMb = (memInfo.totalPss / 1024).toLong(),
+            systemTotalRamMb = sysInfo.totalMem / (1024L * 1024L),
+            systemAvailRamMb = sysInfo.availMem / (1024L * 1024L),
+            lowMemory = sysInfo.lowMemory,
+            lastTrimLevel = trim,
+            lastTrimLabel = trim?.let(::trimLevelLabel),
+            lastTrimAtMs = inferenceCoordinator.lastTrimAtMs,
+        )
+    }
+
+    private fun trimLevelLabel(level: Int): String = when (level) {
+        ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "UI_HIDDEN"
+        ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "BACKGROUND"
+        @Suppress("DEPRECATION")
+        ComponentCallbacks2.TRIM_MEMORY_MODERATE -> "MODERATE (legacy)"
+        @Suppress("DEPRECATION")
+        ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "COMPLETE (legacy)"
+        @Suppress("DEPRECATION")
+        ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> "RUNNING_MODERATE (legacy)"
+        @Suppress("DEPRECATION")
+        ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> "RUNNING_LOW (legacy)"
+        @Suppress("DEPRECATION")
+        ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "RUNNING_CRITICAL (legacy)"
+        else -> "LEVEL_$level"
+    }
+
+    private fun buildSafeTools(): Map<String, ToolHandler> = mapOf(
+        "calculator" to ToolPolicyExecutor.calculatorTool(),
+        "date_time" to ToolPolicyExecutor.dateTimeTool(),
+        "search_memory" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "search_memory",
+                description = "Search persistent memories scoped strictly to the active project and global identity.",
+                riskTier = RiskTier.READ_ONLY_LOCAL,
+                parameters = listOf(ToolParameterSpec("query", "string", true, "Keywords to search", maxLength = 200)),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val hits = repository.searchMemoriesScoped(q, projectId, includeGlobalIdentity = true, limit = 8)
+                val out = hits.map { "[${it.memory.layer.label}] ${it.memory.content} (id=${it.memory.id})" }
+                return ElvynResult.Ok(json.encodeToString(out) to null)
+            }
+        },
+        "search_conversations" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "search_conversations",
+                description = "Search saved conversation messages scoped to the active project.",
+                riskTier = RiskTier.READ_ONLY_LOCAL,
+                parameters = listOf(ToolParameterSpec("query", "string", true, "Keywords to search", maxLength = 200)),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val hits = repository.searchMessages(q, projectId, limit = 8)
+                val out = hits.map { "${it.role.name}: ${it.content.take(200)}" }
+                return ElvynResult.Ok(json.encodeToString(out) to null)
+            }
+        },
+        "search_documents" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "search_documents",
+                description = "Search indexed local document chunks scoped strictly to the active project.",
+                riskTier = RiskTier.READ_ONLY_LOCAL,
+                parameters = listOf(ToolParameterSpec("query", "string", true, "Keywords to search", maxLength = 200)),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val hits = repository.searchDocumentChunksScoped(q, projectId, limit = 6)
+                return ElvynResult.Ok(json.encodeToString(hits) to null)
+            }
+        },
+        "get_project_context" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "get_project_context",
+                description = "Read metadata and instructions for the active project workspace.",
+                riskTier = RiskTier.READ_ONLY_LOCAL,
+                parameters = emptyList(),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val proj = projectId?.let { repository.getProject(it) }
+                    ?: return ElvynResult.Ok("""{"project":null}""" to null)
+                return ElvynResult.Ok(json.encodeToString(proj) to null)
+            }
+        },
+        "save_memory_note" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "save_memory_note",
+                description = "Save a note into persistent memory (reversible local write with provenance receipt).",
+                riskTier = RiskTier.REVERSIBLE_LOCAL_WRITE,
+                supportsUndo = true,
+                parameters = listOf(ToolParameterSpec("content", "string", true, "Memory content", maxLength = 1000)),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val content = args["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val out = memoryEngine.processTurnTier0("Remember $content", "TOOL_RECEIPT", idGenerator.newId("t"), projectId)
+                val receipt = out.receipts.firstOrNull()
+                    ?: return ElvynResult.Err(ElvynError.Validation("Note skipped (duplicate or unsafe content)."))
+                return ElvynResult.Ok(json.encodeToString(receipt) to """{"deleteMemoryId":"${receipt.entityId}"}""")
+            }
+        },
+        "record_decision" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "record_decision",
+                description = "Queue a structured decision memory for review (reversible local write).",
+                riskTier = RiskTier.REVERSIBLE_LOCAL_WRITE,
+                supportsUndo = true,
+                parameters = listOf(
+                    ToolParameterSpec("choice", "string", true, "Decision choice", maxLength = 400),
+                    ToolParameterSpec("rationale", "string", true, "Reasoning", maxLength = 600),
+                ),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val choice = args["choice"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val rationale = args["rationale"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val out = memoryEngine.processTurnTier0("We decided to $choice because $rationale", "USER_DIRECT", idGenerator.newId("d"), projectId)
+                val receipt = out.receipts.firstOrNull()
+                    ?: return ElvynResult.Err(ElvynError.Validation("Decision skipped (duplicate or unsafe content)."))
+                return ElvynResult.Ok(json.encodeToString(receipt) to """{"deleteMemoryId":"${receipt.entityId}"}""")
+            }
+        },
+        "delete_memory" to object : ToolHandler {
+            override val definition = ToolDefinition(
+                name = "delete_memory",
+                description = "Permanently delete a memory record (DESTRUCTIVE — always requires explicit human approval).",
+                riskTier = RiskTier.DESTRUCTIVE_LOCAL_WRITE,
+                parameters = listOf(ToolParameterSpec("memoryId", "string", true, "Target memory ID", maxLength = 128)),
+            )
+            override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
+                val id = args["memoryId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                return repository.deleteMemoryHard(id).map { receipt ->
+                    json.encodeToString(receipt) to null
+                }
+            }
+        },
+    )
+
+    companion object {
+        const val KEY_RESIDENCY_RECORD = "model_residency_record"
+    }
+}

@@ -1,0 +1,37 @@
+# Security and Privacy
+
+Overview for contributors. The control-by-control list is in [SECURITY_MODEL](SECURITY_MODEL.md).
+
+## What leaves the device
+
+Only model downloads that the user starts. There is no analytics, telemetry, cloud inference or crash upload. This follows from the code; it has **not** been confirmed by packet capture.
+
+- `OfflineNetworkGate` is the only class that opens a connection. Only `ModelStorageManager` receives it.
+- Strict Offline Mode is on by default. A download needs a short-lived consent token bound to one host. HTTPS only, and redirects are limited to an allowlist.
+- `INTERNET` stays in the manifest because Android cannot revoke it at runtime (LIM-005).
+
+## Data at rest
+
+| Data | Protection |
+|---|---|
+| Chats, memories, documents, settings | SQLCipher with a random 256-bit key |
+| That key | Wrapped by a non-exportable Android Keystore AES-GCM key, stored in private preferences |
+| Exports (`.elvx`) | PBKDF2-HMAC-SHA256 plus AES-256-GCM, passphrase chosen by the user |
+| Models | App-private storage, not encrypted by the app |
+| Android backup and device transfer | Disabled and excluded |
+
+If the Keystore key or its envelope is lost, the database cannot be recovered except from an export. Since AUD-005 the app stops with an error rather than silently replacing the key.
+
+## Untrusted input
+
+Model output, documents, memories, tool results and GGUF files are untrusted. Tool arguments are checked against a strict schema, and `ToolPolicyExecutor` requires approval for destructive tools. There is no shell, raw SQL or free filesystem tool.
+
+**Prompt fencing is not a security boundary.** Fenced text can still carry chat-template control tokens (AUD-003). The boundary is tool policy in Kotlin.
+
+## Deletion
+
+Factory reset closes the database, wipes app-owned storage and destroys the key. Flash wear-levelling means no forensic guarantee (LIM-006). It has not been tested on a device; see AUD-015.
+
+## Open issues
+
+AUD-003, AUD-012, AUD-013, AUD-014, AUD-015, AUD-017, AUD-018, AUD-025, AUD-026.

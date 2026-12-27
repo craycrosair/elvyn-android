@@ -1,0 +1,88 @@
+/* Elvyn Companion design tokens as CSS custom properties.
+ * Values read from craycrosair/elvyn-os @ feature/elvyn-companion (a34fedd); see elvyn-tokens.json for
+ * the source of each one. Android dp/sp are written as px (1:1 at 1x scale).
+ * Elvyn defines a dark palette only. There is no light palette in the code. */
+:root {
+  /* Ink */
+  --elvyn-background: #0A0A0E;
+  --elvyn-ink: #020203;
+  --elvyn-surface: #131419;
+  --elvyn-surface-high: #1B1C23;
+  --elvyn-pressed: #24252E;
+  /* Light */
+  --elvyn-line: #262833;
+  --elvyn-rim: rgba(255, 255, 255, 0.149);
+  --elvyn-rim-faint: rgba(255, 255, 255, 0.031);
+  /* Text */
+  --elvyn-text: #EDEDF3;
+  --elvyn-dim: #9B9DAD;
+  --elvyn-faint: #656879;
+  /* Glow */
+  --elvyn-brand: #1B00FF;          /* fills only, white text on it */
+  --elvyn-accent: #9A92FF;         /* blue text, links, icons */
+  --elvyn-sheen: #4A38FF;
+  --elvyn-on-accent: #FFFFFF;
+  --elvyn-accent-wash: rgba(27, 0, 255, 0.18);
+  --elvyn-halftone: #2B1BFF;
+  /* Status */
+  --elvyn-warning: #F2C46D;
+  --elvyn-danger: #FF7A86;
+  --elvyn-good: #6FE3B8;
+
+  /* Type (system sans; mono for ids, paths, sizes) */
+  --elvyn-font-sans: system-ui, sans-serif;
+  --elvyn-font-mono: ui-monospace, monospace;
+  --elvyn-display: 600 34px/40px var(--elvyn-font-sans);   --elvyn-display-tracking: -0.8px;
+  --elvyn-headline: 600 26px/32px var(--elvyn-font-sans);  --elvyn-headline-tracking: -0.5px;
+  --elvyn-title-l: 600 20px/26px var(--elvyn-font-sans);   --elvyn-title-l-tracking: -0.3px;
+  --elvyn-title-m: 600 16px/22px var(--elvyn-font-sans);   --elvyn-title-m-tracking: -0.1px;
+  --elvyn-body-l: 400 16px/23px var(--elvyn-font-sans);
+  --elvyn-body-m: 400 14px/20px var(--elvyn-font-sans);
+  --elvyn-label-l: 600 15px/20px var(--elvyn-font-sans);
+  --elvyn-label-m: 500 12px/16px var(--elvyn-font-sans);   --elvyn-label-m-tracking: 0.8px;
+  --elvyn-hero-line: 400 17px/24px var(--elvyn-font-sans);
+
+  /* Radii */
+  --elvyn-corner: 22px;
+  --elvyn-corner-small: 14px;
+  --elvyn-radius-icon-box: 11px;
+  --elvyn-radius-hit: 10px;
+  --elvyn-radius-camera: 18px;
+
+  /* Spacing actually used (no named scale exists in the code) */
+  --elvyn-gutter: 18px;
+  --elvyn-panel-padding: 18px;
+  --elvyn-panel-gap: 10px;
+  --elvyn-tile-padding: 16px;
+  --elvyn-tile-gap: 6px;
+  --elvyn-grid-gap: 12px;
+  --elvyn-row-padding: 14px 16px;
+
+  /* Sizes */
+  --elvyn-button-min-height: 52px;
+  --elvyn-tile-min-height: 118px;
+  --elvyn-icon-box: 34px;
+  --elvyn-glyph: 20px;
+  --elvyn-status-dot: 8px;
+
+  /* Motion */
+  --elvyn-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);   /* FastOutSlowIn */
+  --elvyn-breath: 2200ms;
+  --elvyn-blink: 120ms;
+  --elvyn-text-in-fade: 220ms;
+  --elvyn-text-in-slide: 260ms;
+  --elvyn-text-out: 120ms;
+}
+
+/* The two depth effects, as the app draws them */
+.elvyn-raised {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--elvyn-surface), #fff 2.5%), var(--elvyn-surface));
+  border: 1px solid transparent;
+  border-radius: var(--elvyn-corner);
+  /* rim light approximated: a 1px top highlight. The app draws a gradient border (rim 0.149 at the top, fading to 0.031 by 45%). */
+  background-clip: padding-box;
+  box-shadow: inset 0 1px 0 var(--elvyn-rim);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --elvyn-breath: 0ms; --elvyn-blink: 0ms; --elvyn-text-in-fade: 0ms; --elvyn-text-in-slide: 0ms; --elvyn-text-out: 0ms; }
+}

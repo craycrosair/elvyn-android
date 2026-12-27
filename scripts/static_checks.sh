@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Fast checks for rules the compiler cannot enforce. Run from anywhere; needs only git and grep.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+fail=0
+
+check_absent() { # description, matches
+    if [[ -n "$2" ]]; then
+        printf 'FAIL: %s\n%s\n' "$1" "$2"
+        fail=1
+    else
+        echo "ok: $1"
+    fi
+}
+
+SOURCES=(app/src/main core/*/src/main)
+
+check_absent "network connections only in OfflineNetworkGate" \
+    "$(grep -rnE '\.openConnection\(|okhttp|HttpClient|java\.net\.Socket|\bSocket\(|WebView' "${SOURCES[@]}" --include='*.kt' | grep -v '/OfflineNetworkGate.kt:' || true)"
+
+check_absent "no process killing, shell execution or deprecated crypto" \
+    "$(grep -rnE 'System\.exit|killProcess\(|Runtime\.getRuntime\(\)\.exec|ProcessBuilder\(|EncryptedSharedPreferences\(' "${SOURCES[@]}" --include='*.kt' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(\*|//)' || true)"
+
+check_absent "no keys, weights, databases or packages tracked" \
+    "$(git ls-files | grep -iE '\.(jks|keystore|p12|pfx|pem|gguf|safetensors|elvx|db|sqlite3?|apk|aab)$|(^|/)(local|keystore|signing)\.properties$|(^|/)\.env$' || true)"
+
+check_absent "no tracked file over 1 MB" \
+    "$(git ls-files -z | xargs -0 -r du -k -- | awk '$1 > 1024 {print $2}')"
+
+exit $fail

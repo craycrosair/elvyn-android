@@ -1,0 +1,149 @@
+{
+  "$description": "Elvyn Companion design tokens, read from craycrosair/elvyn-os branch feature/elvyn-companion (commit a34fedd). Every value has a source. Units: dp/sp on Android; use them as CSS px (1dp = 1 logical px on Linux desktops).",
+  "$source_files": {
+    "Tokens.kt": "android/app/src/main/kotlin/dev/elvyn/companion/ui/Tokens.kt",
+    "Theme.kt": "android/app/src/main/kotlin/dev/elvyn/companion/ui/Theme.kt",
+    "ElvynMascot.kt": "android/app/src/main/kotlin/dev/elvyn/companion/ui/mascot/ElvynMascot.kt",
+    "ElvynHero.kt": "android/app/src/main/kotlin/dev/elvyn/companion/ui/mascot/ElvynHero.kt",
+    "Halftone.kt": "android/app/src/main/kotlin/dev/elvyn/companion/ui/mascot/Halftone.kt",
+    "Glyph.kt": "android/app/src/main/kotlin/dev/elvyn/companion/ui/Glyph.kt",
+    "MainActivity.kt": "android/app/src/main/kotlin/dev/elvyn/companion/MainActivity.kt",
+    "ic_launcher_background.xml": "android/app/src/main/res/drawable/ic_launcher_background.xml",
+    "themes.xml": "android/app/src/main/res/values/themes.xml"
+  },
+  "color": {
+    "ink": {
+      "background":  { "value": "#0A0A0E", "use": "page / window background", "src": "Tokens.kt Elvyn.Background" },
+      "ink":         { "value": "#020203", "use": "deepest black (command bar field)", "src": "Tokens.kt Elvyn.Ink" },
+      "surface":     { "value": "#131419", "use": "cards, panels, tiles, dialogs", "src": "Tokens.kt Elvyn.Surface" },
+      "surfaceHigh": { "value": "#1B1C23", "use": "raised surface, speech bubble top, disabled button fill", "src": "Tokens.kt Elvyn.SurfaceHigh" },
+      "pressed":     { "value": "#24252E", "use": "pressed / highest container", "src": "Tokens.kt Elvyn.Pressed" }
+    },
+    "light": {
+      "line":     { "value": "#262833", "use": "hairlines, outlines, quiet button border, progress track", "src": "Tokens.kt Elvyn.Line" },
+      "rim":      { "value": "#FFFFFF26", "alpha": 0.149, "use": "top edge of the rim-light border", "src": "Tokens.kt Elvyn.Rim (0x26FFFFFF)" },
+      "rimFaint": { "value": "#FFFFFF08", "alpha": 0.031, "use": "lower part of the rim-light border", "src": "Tokens.kt Elvyn.RimFaint (0x08FFFFFF)" }
+    },
+    "text": {
+      "primary":   { "value": "#EDEDF3", "src": "Tokens.kt Elvyn.Text" },
+      "secondary": { "value": "#9B9DAD", "use": "subtitles, labels in Fact rows, status words", "src": "Tokens.kt Elvyn.Dim" },
+      "tertiary":  { "value": "#656879", "use": "section labels, footnotes, disabled text", "src": "Tokens.kt Elvyn.Faint" }
+    },
+    "brand": {
+      "brand":      { "value": "#1B00FF", "use": "filled primary buttons ONLY (white text on it); mascot glow. Too dark for text on black.", "src": "Tokens.kt Elvyn.Brand" },
+      "accent":     { "value": "#9A92FF", "use": "blue text, links, icons, Back control, selected states", "src": "Tokens.kt Elvyn.Accent" },
+      "sheen":      { "value": "#4A38FF", "use": "highlight on the mascot's glow", "src": "Tokens.kt Elvyn.Sheen" },
+      "onAccent":   { "value": "#FFFFFF", "use": "text on brand fills", "src": "Tokens.kt Elvyn.OnAccent" },
+      "accentWash": { "value": "#1B00FF2E", "alpha": 0.18, "use": "tinted chip / icon-tile background", "src": "Tokens.kt Elvyn.AccentWash (0x2E1B00FF)" },
+      "halftone":   { "value": "#2B1BFF", "use": "blue halftone dots behind the mascot", "src": "Tokens.kt Elvyn.Halftone; Halftone.kt default blue" }
+    },
+    "status": {
+      "warning": { "value": "#F2C46D", "src": "Tokens.kt Elvyn.Warning" },
+      "danger":  { "value": "#FF7A86", "use": "destructive actions, errors", "src": "Tokens.kt Elvyn.Danger" },
+      "good":    { "value": "#6FE3B8", "use": "connected / available", "src": "Tokens.kt Elvyn.Good" }
+    },
+    "mascot": {
+      "ink":    { "value": "#040406", "src": "ElvynMascot.kt MascotPalette.ink" },
+      "inkLow": { "value": "#000000", "src": "ElvynMascot.kt MascotPalette.inkLow" },
+      "rim":    { "value": "#34344A", "src": "ElvynMascot.kt MascotPalette.rim" },
+      "gloss":  { "value": "#1A1A5C", "src": "ElvynMascot.kt MascotPalette.gloss" },
+      "eye":    { "value": "#F4F4F8", "src": "ElvynMascot.kt MascotPalette.eye" },
+      "glow":   { "value": "#1B00FF", "src": "ElvynMascot.kt MascotPalette.glow" },
+      "sheen":  { "value": "#4A38FF", "src": "ElvynMascot.kt MascotPalette.sheen" },
+      "groundShadow": { "value": "#8E8BA6", "alpha": "0.34 at rest (minus 0.14 x jump height)", "src": "ElvynMascot.kt line ~199" },
+      "halftoneGrey": { "value": "#3A3B4A", "src": "Halftone.kt default grey" }
+    },
+    "appIcon": {
+      "backgroundRadialStart": { "value": "#3A22FF", "src": "ic_launcher_background.xml" },
+      "backgroundRadialEnd":   { "value": "#0E0570", "src": "ic_launcher_background.xml" },
+      "backgroundRadialGeometry": { "value": "centre (54,46), radius 64, on a 108x108 canvas", "src": "ic_launcher_background.xml" },
+      "foregroundRim": { "value": "#9A92FF", "src": "ic_launcher_foreground.xml" },
+      "foregroundBody": { "value": "#040406", "src": "ic_launcher_foreground.xml" },
+      "foregroundEyes": { "value": "#F4F4F8", "src": "ic_launcher_foreground.xml" }
+    },
+    "windowWhileStarting": { "value": "#0A0A0E", "src": "themes.xml @color/graphite" },
+    "$unused_in_code": { "themes.xml @color/accent #5ED6B4": "defined but not referenced anywhere in the app; a leftover. Do not use." }
+  },
+  "typography": {
+    "family": { "sans": "system default sans (Compose FontFamily.Default; Roboto on Android)", "mono": "system monospace (FontFamily.Monospace)", "src": "Theme.kt / Tokens.kt Elvyn.Mono" },
+    "scale": {
+      "displaySmall":  { "size": 34, "lineHeight": 40, "weight": 600, "letterSpacing": -0.8, "use": "screen titles (ScreenTitle)", "src": "Theme.kt type" },
+      "headlineSmall": { "size": 26, "lineHeight": 32, "weight": 600, "letterSpacing": -0.5, "src": "Theme.kt type" },
+      "titleLarge":    { "size": 20, "lineHeight": 26, "weight": 600, "letterSpacing": -0.3, "src": "Theme.kt type" },
+      "titleMedium":   { "size": 16, "lineHeight": 22, "weight": 600, "letterSpacing": -0.1, "use": "tile and card titles", "src": "Theme.kt type" },
+      "bodyLarge":     { "size": 16, "lineHeight": 23, "letterSpacing": 0, "weight": "Material default (400)", "src": "Theme.kt type" },
+      "bodyMedium":    { "size": 14, "lineHeight": 20, "letterSpacing": 0, "weight": "Material default (400)", "use": "most body text, Fact rows", "src": "Theme.kt type" },
+      "labelLarge":    { "size": 15, "weight": 600, "letterSpacing": 0, "lineHeight": "Material default (20)", "use": "button labels", "src": "Theme.kt type" },
+      "labelMedium":   { "size": 12, "weight": 500, "letterSpacing": 0.8, "lineHeight": "Material default (16)", "use": "UPPERCASE section labels; Pill text with letterSpacing 0.2", "src": "Theme.kt type, SectionLabel, Pill" },
+      "heroLine":      { "size": 17, "lineHeight": 24, "use": "Elvyn's speech-bubble line", "src": "ElvynHero.kt" }
+    },
+    "$units": "sp on Android. Treat as px in GTK/CSS at 1x; GTK scales for HiDPI."
+  },
+  "spacing": {
+    "pageGutterHorizontal": { "value": 18, "src": "MainActivity.kt padding(horizontal = 18.dp)" },
+    "panelPadding": { "value": 18, "src": "Theme.kt Panel" },
+    "panelContentGap": { "value": 10, "src": "Theme.kt Panel spacedBy(10.dp)" },
+    "tilePadding": { "value": 16, "src": "Theme.kt ToolTile" },
+    "tileContentGap": { "value": 6, "src": "Theme.kt ToolTile" },
+    "tileGridGap": { "value": 12, "src": "DashboardScreen.kt Row spacedBy(12.dp)" },
+    "listRowPadding": { "value": "16 horizontal, 14 vertical", "src": "FirmwareScreen.kt, DiagnosticsScreen.kt, WifiScreen.kt rows" },
+    "heroBubblePadding": { "value": "18 horizontal, 16 vertical; content gap 12", "src": "ElvynHero.kt" },
+    "sectionLabelPadding": { "value": "start 4, top 14, bottom 2", "src": "Theme.kt SectionLabel" },
+    "screenTitlePadding": { "value": "top 12, bottom 6, gap 4", "src": "Theme.kt ScreenTitle" },
+    "pillPadding": { "value": "10 horizontal, 4 vertical", "src": "Theme.kt Pill" },
+    "smallLinkHitPadding": { "value": "8 horizontal, 6 vertical, radius 10", "src": "WifiScreen.kt, BackupScreen.kt, DiagnosticsScreen.kt" },
+    "observedSpacingSteps": { "value": [2, 4, 6, 8, 10, 12, 14, 16, 18, 24], "note": "Most-used dp literals in ui/ (counted). The code has NO named spacing scale; this list is what it uses in practice." }
+  },
+  "size": {
+    "buttonMinHeight": { "value": 52, "src": "Theme.kt PrimaryAction / QuietAction heightIn(min = 52.dp)" },
+    "tileMinHeight": { "value": 118, "src": "Theme.kt ToolTile" },
+    "tileIconBox": { "value": 34, "radius": 11, "src": "Theme.kt ToolTile" },
+    "glyph": { "value": 20, "grid": 24, "strokeWidth": 1.9, "cap": "round", "join": "round", "src": "Glyph.kt" },
+    "statusDot": { "value": 8, "src": "Theme.kt StatusDot" },
+    "inputRowMinHeight": { "value": 50, "src": "WifiScreen.kt" },
+    "mascotDefault": { "value": 140, "src": "ElvynMascot.kt size default" },
+    "mascotOnPairScreen": { "value": "120 (curious) / 96 (worried)", "src": "PairScreen.kt" }
+  },
+  "radius": {
+    "corner": { "value": 22, "use": "panels, tiles, hero bubble", "src": "Tokens.kt Elvyn.Corner" },
+    "cornerSmall": { "value": 14, "use": "buttons, list rows", "src": "Tokens.kt Elvyn.CornerSmall" },
+    "cameraFrame": { "value": 18, "src": "PairScreen.kt, LinksScreen.kt" },
+    "iconBox": { "value": 11, "src": "Theme.kt ToolTile" },
+    "smallHitTarget": { "value": 10, "src": "Theme.kt ScreenTitle Back, several text links" },
+    "pill": { "value": "full (circle shape)", "src": "Theme.kt Pill" },
+    "$other_literals_seen": [20, 16, 13, 8, 7, 4]
+  },
+  "elevation": {
+    "$note": "Not defined. The app uses no shadow elevation. Depth comes from (a) a surface fill lerped 2.5% toward white at the top, fading to the fill colour, and (b) the rim-light border below.",
+    "raisedFill": { "value": "vertical gradient: mix(fill, #FFFFFF, 0.025) -> fill", "src": "Theme.kt Modifier.raised" },
+    "rimLight": { "value": "1px border, vertical gradient: rim (alpha 0.149 x strength) at 0%, rimFaint at 45%, rimFaint at 100%", "src": "Theme.kt Modifier.rimLight" },
+    "heroBubbleFill": { "value": "vertical gradient surfaceHigh -> surface", "src": "ElvynHero.kt" }
+  },
+  "motion": {
+    "reducedMotion": { "value": "All mascot motion off when Android's ANIMATOR_DURATION_SCALE == 0; hero text swaps with 0 ms", "src": "Companion.kt reducedMotion(), ElvynHero.kt" },
+    "mascotBreath": { "duration": 2200, "easing": "FastOutSlowIn = cubic-bezier(0.4, 0, 0.2, 1)", "repeat": "infinite, reverse", "src": "ElvynMascot.kt" },
+    "mascotBlink": { "duration": 120, "intervalRandom": [2400, 5600], "doubleBlink": "1 in 5: wait 140, blink 110", "src": "ElvynMascot.kt" },
+    "mascotGaze": { "spring": { "dampingRatio": 0.75, "stiffness": 200 }, "wanderIntervalRandom": [1800, 4200], "src": "ElvynMascot.kt (Spring.DampingRatioLowBouncy, StiffnessLow)" },
+    "mascotHop": { "up": { "duration": 130, "easing": "FastOutSlowIn" }, "down": { "spring": { "dampingRatio": 0.32, "stiffness": 380 } }, "src": "ElvynMascot.kt" },
+    "heroLineChange": { "enter": "fade 220 ms + slide up from 1/4 height 260 ms", "exit": "fade 120 ms", "src": "ElvynHero.kt" },
+    "$not_defined": "No screen-to-screen transition, button press animation or list animation durations are set in code; those use Material/Compose defaults."
+  },
+  "iconography": {
+    "style": "Drawn line icons on a 24-unit grid, stroke 1.9, round caps and joins, single colour (accent when enabled, tertiary when disabled). No emoji, no icon font.",
+    "set": ["remote", "files", "settings", "wifi", "exit", "link", "plus", "lock", "check", "pulse", "backup", "chip", "shield", "qr"],
+    "src": "Glyph.kt; SVG copies in brand/glyphs/"
+  },
+  "component": {
+    "primaryButton": { "fill": "brand", "text": "onAccent", "disabledFill": "surfaceHigh", "disabledText": "tertiary", "radius": "cornerSmall", "minHeight": 52, "type": "labelLarge", "src": "Theme.kt PrimaryAction" },
+    "quietButton": { "fill": "surface", "border": "1px line (danger at 55% alpha when destructive)", "text": "primary (danger when destructive)", "disabledText": "tertiary", "radius": "cornerSmall", "minHeight": 52, "src": "Theme.kt QuietAction" },
+    "panel": { "surface": "raised(surface)", "radius": "corner", "padding": 18, "gap": 10, "src": "Theme.kt Panel" },
+    "toolTile": { "surface": "raised(surface)", "radius": "corner", "padding": 16, "minHeight": 118, "iconBox": "34, radius 11, accentWash (surfaceHigh when disabled)", "disabledLine": "Not in this firmware", "src": "Theme.kt ToolTile" },
+    "pill": { "background": "colour at 14% alpha", "text": "colour", "type": "labelMedium, letterSpacing 0.2", "src": "Theme.kt Pill" },
+    "statusDot": { "size": 8, "label": "bodyMedium secondary", "src": "Theme.kt StatusDot" },
+    "fact": { "layout": "label left (secondary) / value right (primary, optional mono)", "src": "Theme.kt Fact" },
+    "sectionLabel": { "type": "labelMedium uppercase", "colour": "tertiary", "src": "Theme.kt SectionLabel" },
+    "screenTitle": { "back": "'‹  Back' in accent, bodyLarge", "title": "displaySmall primary, max 2 lines", "subtitle": "bodyMedium secondary", "src": "Theme.kt ScreenTitle" },
+    "dialog": { "container": "surface", "confirmDestructive": "text button in danger", "dismiss": "text button, plain verb ('Keep')", "src": "HackingScreen.kt, FilesScreen.kt, FirmwareScreen.kt" },
+    "progress": { "type": "linear", "colour": "accent", "track": "line", "src": "FilesScreen.kt" }
+  }
+}

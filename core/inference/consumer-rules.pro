@@ -1,0 +1,2 @@
+-keep class com.elvyn.core.inference.LlamaNativeBridge { *; }
+-keep interface com.elvyn.core.inference.NativeTokenCallback { *; }

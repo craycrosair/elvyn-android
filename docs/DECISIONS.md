@@ -1,0 +1,62 @@
+# ELVYN Architecture & Product Decision Records
+
+### ADR-001 — Android shell & AGP 9 built-in Kotlin
+- **Date:** 2026-12-26 | **Status:** Accepted
+- **Decision:** Native Kotlin + Jetpack Compose (`compose-bom:2025.12.01`, SDK 36 aligned), AGP `9.3.1` with built-in Kotlin (no legacy `org.jetbrains.kotlin.android`), Gradle `9.5.0`, `compileSdk`/`targetSdk = 36`, `minSdk = 28`, explicit constructor DI (`ElvynContainer`).
+
+### ADR-002 — Inference runtime pin
+- **Date:** 2026-12-26 | **Status:** Accepted (pending device benchmark)
+- **Decision:** `llama.cpp` tag `v1.2.0` (`7b923e60af99239b876f33c192b736623ab573cf`) statically linked into `libelvyn_llama.so` via C++20 JNI (`BUILD_SHARED_LIBS=OFF`, `GGML_BACKEND_DL=OFF`, `GGML_OPENMP=OFF`, `LLAMA_OPENSSL=OFF`, 16 KB page alignment linker flags). Single-flight mutex-serialized `InferenceCoordinator` unloads old context/model strictly before loading the next. UTF-16 JNI conversion (`GetStringChars` / `NewString`) used on both inputs and outputs.
+
+### ADR-003 — CPU NEON/KleidiAI default backend
+- **Date:** 2026-12-26 | **Status:** Accepted (pending device benchmark)
+- **Decision:** `GGML_CPU_KLEIDIAI=ON` (`v1.32.0`) on `arm64-v8a` with runtime `getauxval` feature dispatch. Vulkan (`GGML_VULKAN=OFF`) and MediaTek NPU remain off until reproducible on-device benchmarks prove a benefit.
+
+### ADR-004 — Curated model catalog (no bundled weights)
+- **Date:** 2026-12-26 | **Status:** Accepted (pending device benchmark)
+- **Decision:** `Qwen3.5-2B Q4_K_M` (primary candidate) and `Qwen3-1.7B Q4_K_M` (baseline) listed in `ModelCatalog` with live-verified HF LFS SHA-256 digests and Apache-2.0 licenses. Local SAF `.gguf` import works for any supported architecture. No weights bundled in APK.
+
+### ADR-005 — Direct SQLCipher 4.22.0 + FTS5 without Room
+- **Date:** 2026-12-26 | **Status:** Accepted (pending device verification)
+- **Decision:** Use `net.zetetic:sqlcipher-android:4.22.0` directly via `ElvynDatabaseHelper` + `ElvynDatabaseRepository` instead of Room + KSP. Use `setWriteAheadLoggingEnabled(true)`, `db.setForeignKeyConstraintsEnabled(true)`, `db.rawQuery("PRAGMA secure_delete = ON;", emptyArray())`, cascade-safe `upsertById`, and retained `dbKey` cleared on `close()`. Vector retrieval (`sqlite-vec`) deferred until ARM64+SQLCipher compatibility and recall gain are proven.
+
+### ADR-006 — Eight-layer persistent memory & Android Keystore wrapping
+- **Date:** 2026-12-26 | **Status:** Accepted
+- **Decision:** Pure-JVM `:core:memory` with Layers 1..7 + Layer 8 temporal fields, Tier 0 deterministic extraction with prompt-injection guards, conflict/identity/decision routing to `PENDING_REVIEW`, immutable revisions, and provenance. DB passphrase wrapped via Android Keystore AES-256-GCM (synchronous `.commit()`, zero deprecated `androidx.security:security-crypto`). Export backups use PBKDF2-HMAC-SHA256 + AES-256-GCM (`ELVX` envelope).
+
+### ADR-007 — Centralized offline network boundary
+- **Date:** 2026-12-26 | **Status:** Accepted
+- **Decision:** Strict Offline Mode defaults to `true` and persists in encrypted `app_settings`. Only `ModelStorageManager` receives `OfflineNetworkGate`; outbound HTTPS (including HTTP redirects via `openRedirectHttpsGet`) requires a single-host expiring `DownloadConsentToken`. Cleartext traffic disabled in manifest.
+
+### ADR-008 — Original ELVYN Design System Integration & WCAG AA Contrast Fix (supersedes temporary placeholder)
+- **Date:** 2026-12-26 | **Status:** Accepted (code-ported; device visual parity pending)
+- **Decision:** Replaced temporary neutral placeholder with authoritative `elvyn-design-reference-pack` tokens, rim-lit surfaces (no shadows), verbatim `MascotPath`/`Halftone`/`ElvynMascot`/`ElvynHero`, AI-domain `ElvynPersona`, 14 original + 10 matching 24-unit/1.9-stroke line glyphs (`Glyph.kt`), and adaptive launcher icon vectors. Added `Elvyn.TertiaryReadable = #84889B` (WCAG AA >= 4.83:1 across Background/Surface/SurfaceHigh) for small labels/footnotes instead of `#656879` (3.58/3.34/3.08:1, kept for decorative/disabled chrome only). Removed `material-icons-extended`.
+
+### ADR-009 — Release R8 Minification & Packaging Hardening
+- **Date:** 2026-12-26 | **Status:** Accepted (release signing pending owner approval)
+- **Decision:** Enable `isMinifyEnabled = true`, `isShrinkResources = true`, `ndk { debugSymbolLevel = "SYMBOL_TABLE" }`, and exclude dead `org/bouncycastle/pqc/**` lookup tables (4.15 MB) pulled transitively by `pdfbox-android`. Maintain explicit ProGuard keep rules for JNI, SQLCipher, PDFBox, `kotlinx.serialization`, and `AndroidViewModel(Application)`. Keep release build unsigned until owner approves signing.
+
+### ADR-010 — Process-Scoped Model Residency & No Idle Keepalive Foreground Service
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending)
+- **Decision:** Keep the loaded `llama.cpp` model resident inside the application process across navigation, Activity recreation, and ordinary app backgrounding (`READY_RESIDENT` <-> `BACKGROUND_RESIDENT`) using `ActivityLifecycleCallbacks`, with **zero** idle-unload timers and **zero** automatic unload on `onTrimMemory`. Do **not** add a `specialUse`/`dataSync`/fake-media foreground service to pin idle weights in RAM: Android 14–16 restrict background FGS starts and enforce strict `dataSync` (6h/24h) and `shortService` (~3 min) timeouts, and no FGS guarantees immunity from LMK under memory pressure. Instead persist `ModelResidencyRecord` (`pid`, `cleanUnload`) so OS process termination is honestly detected as `EVICTED_BY_SYSTEM` with one-tap **Restore**.
+
+### ADR-011 — Native Multi-Turn Templating, Prefix KV-Cache Reuse & Performance Profiles
+- **Date:** 2026-12-27 | **Status:** Accepted (compiled; device benchmark pending)
+- **Decision:** Pass structured role/content arrays via `nativeGenerateMessages` (`jobjectArray`) so GGUF embedded templates format real multi-turn chats without JSON escaping overhead. Reuse KV prefix tokens via `llama_memory_seq_rm` verified against `pos_min == 0` / `pos_max`, falling back cleanly to `llama_memory_clear` on hybrid/recurrent architectures (`qwen35`). Expose `PERFORMANCE`, `BALANCED`, and `EFFICIENCY` profiles configuring real threads/batch/ubatch/context/`Q8_0` KV cache (with safe automatic `F16` fallback). Detect ARM64 big/little cores via `/sys/devices/system/cpu/*/cpufreq/cpuinfo_max_freq`; keep Vulkan and NPU explicitly disabled/unclaimed until benchmarked.
+
+### ADR-012 — Async Cold Startup & Frame-Synchronized Incremental Markdown
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device startup/jank benchmark pending)
+- **Decision:** Initialize `ElvynContainer` (Keystore/SQLCipher/migration/recovery) asynchronously on `Dispatchers.IO` and load `libelvyn_llama.so` lazily so Compose renders frame 1 immediately without flash (`onboardingCompleted: Boolean? = null`). Own generation in process-scoped `GenerationSessionController` with periodic DB checkpointing, draining dirty buffers inside `withFrameNanos` (60/90/120 Hz adaptive), freezing completed Markdown blocks via `IncrementalMarkdownState`, and highlighting code off-main-thread via `SyntaxHighlighter`.
+
+### ADR-013 — Self-Contained Storage Layout, Backup Exclusions, Factory Reset & Uninstall Semantics
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device reset verification pending)
+- **Decision:** Root ELVYN-owned files under `filesDir/elvyn/{models/{installed,downloads,quarantine},database,configuration,memory,documents,cache,logs,temporary,backups}` with non-destructive migration from legacy `filesDir/models`. Exclude `database`, `sharedpref`, `file`, `root`, and `external` in both `backup_rules.xml` and `data_extraction_rules.xml`. Provide `ElvynFactoryResetManager` requiring typed `RESET` confirmation, revoking persisted SAF grants, wiping owned roots/DB/WAL/SHM/prefs, and synchronously destroying the Keystore DB key (`.commit()` + `deleteEntry`). Document Android uninstall honestly as OS-managed removal of app-specific storage with no fake uninstall callback or forensic flash-erasure claims.
+
+### ADR-014 — Release Gate: PID-Reuse Proof, FTS5 Rowid-Safe Migrations & Zero Unused Permissions
+- **Date:** 2026-12-27 | **Status:** Accepted (host-verified; device execution pending)
+- **Decision:** Never rely on OS PID equality to infer process continuity across restarts; persist a per-process UUID (`processInstanceId`). Rebuilding SQLite tables linked to FTS5 virtual tables must preserve `rowid`s, rebuild the FTS5 index, run inside an explicit transaction, and pass `PRAGMA foreign_key_check`. Omit unused `work-runtime-ktx` from `:app` until `LIM-009` needs scheduled background work so the release APK carries zero unnecessary `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, or `FOREGROUND_SERVICE` permissions or boot receivers.
+
+### ADR-015 — Native Producer Isolation, Fail-Closed Key Storage & Tracked Design Sources
+- **Date:** 2026-12-27 | **Status:** Accepted (host-verified; device execution pending)
+- **Decision:** (1) Only the token producer runs on the native inference thread; collectors never do, because generation blocks that thread. (2) The app refuses to start rather than replace an incomplete database key envelope, since replacing it destroys access to existing data. (3) `design-reference/` is tracked in Git because it is the authoritative visual source and a clone would otherwise be incomplete; it is still never packaged. (4) llama.cpp stays an external pinned checkout, fetched by `scripts/bootstrap_native.sh`, not a submodule or vendored copy.
+- **Not decided:** the project licence. The owner has not chosen one.
