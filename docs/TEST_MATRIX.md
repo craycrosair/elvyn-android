@@ -46,6 +46,7 @@
 | T-042 | Memory | Approve, import, delete and duplicate checks cannot lose or mix up memories, in any script | Host unit | All or nothing; newer version wins; other projects are out of reach | **HOST-TESTED** | `MemorySafetyTest`, `AgentCoreTest` |
 | T-043 | Models | A link download is complete, fits, and continues only if the file did not change | Host unit (local HTTP server) + device | Cut, changed, full and oversized transfers all end correctly | **HOST-TESTED (device pending)** | `ResumableDownloadTest` |
 | T-044 | Files | Backups are verified after writing; reads stop at their limit | Host unit + device | Only an exact copy counts; an endless stream uses about 1 MB for a 1 MB limit | **HOST-TESTED (device pending)** | `SafeFilesTest` |
+| T-046 | End to end | The optimised app on an emulator, with a real small model: first start, model load, real PDFs, encrypted backup, long reply, second message, Stop, regenerate, limits, restart and factory reset; and the SQLCipher tests | Emulator in CI | Every check passes, and the app is still running at the end | **IN CI** | `scripts/emulator_self_test.sh`, `app/src/selftest` |
 
 **Current result (2026-12-27, files and downloads): 126 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
 
