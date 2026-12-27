@@ -88,15 +88,13 @@ PY
     adb shell input tap $at
     sleep 2
 }
-# 60 Mbit/s for everything this computer receives, so that the download lasts longer than the checks. The emulator's own
-# setting has no effect on its Wi-Fi. Every check fails when the download is over before it.
+# About 60 Mbit/s for what this computer receives over HTTPS, so that the download lasts longer than the checks. The
+# emulator's own setting has no effect on its Wi-Fi. Every check fails when the download is over before it.
 slow() {
     [ -n "${CI:-}" ] || return 0
-    local dev; dev=$(ip route show default | awk '{print $5; exit}')
-    sudo tc qdisc del dev "$dev" ingress 2>/dev/null || true
-    [ "$1" = on ] || return 0
-    sudo tc qdisc add dev "$dev" handle ffff: ingress
-    sudo tc filter add dev "$dev" parent ffff: protocol ip prio 1 u32 match u32 0 0 police rate 60mbit burst 2m drop flowid :1
+    local rule=(INPUT -p tcp --sport 443 -m hashlimit --hashlimit-name slow --hashlimit-above 7mb/s --hashlimit-burst 8mb -j DROP)
+    while sudo iptables -D "${rule[@]}" 2>/dev/null; do :; done
+    if [ "$1" = on ]; then sudo iptables -I "${rule[@]}"; fi
 }
 online() { adb shell svc wifi "$1"; adb shell svc data "$1"; }
 
