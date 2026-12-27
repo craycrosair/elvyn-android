@@ -45,6 +45,7 @@ internal data class NativeReplyMetrics(
 
 /** The native side of one reply. [generate] blocks until the reply ends, calling its handler with each piece of text. */
 internal interface NativeReply {
+    fun isAvailable(): Boolean = true
     fun generate(number: Long, handler: (String) -> Boolean): Int
     fun stop(number: Long)
     fun metrics(): NativeReplyMetrics
@@ -65,6 +66,10 @@ internal fun nativeReplyStream(
     settings: GenerationSettings,
     native: NativeReply,
 ): Flow<GenerationEvent> = channelFlow {
+    if (!native.isAvailable()) {
+        send(GenerationEvent.Failed(ElvynError.NativeError(-1, "Native inference library is not loaded on this ABI.")))
+        return@channelFlow
+    }
     // This thread is blocked inside native code for the whole reply, so another one has to notice the cancellation.
     val stopWhenCancelled = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
         try {
