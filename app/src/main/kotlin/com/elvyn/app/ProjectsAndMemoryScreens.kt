@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -27,7 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -53,12 +58,13 @@ fun ProjectsScreen(
     onUpdateInstructions: (String, String) -> Unit,
     onDeleteProject: (String) -> Unit,
 ) {
-    var showCreate by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var desc by remember { mutableStateOf("") }
-    var inst by remember { mutableStateOf("") }
-    var editProjId by remember { mutableStateOf<String?>(null) }
-    var editInst by remember { mutableStateOf("") }
+    // Typed text survives a rotation.
+    var showCreate by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var desc by rememberSaveable { mutableStateOf("") }
+    var inst by rememberSaveable { mutableStateOf("") }
+    var editProjId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editInst by rememberSaveable { mutableStateOf("") }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -262,6 +268,9 @@ private fun ForgetRequestPanel(
     }
 }
 
+/** The same minimum that the backup itself enforces. */
+private const val MIN_PASSPHRASE_CHARS = 8
+
 @Composable
 fun MemoryScreen(
     state: ElvynUiState,
@@ -280,8 +289,8 @@ fun MemoryScreen(
     var filterLayer by remember { mutableStateOf<MemoryLayer?>(null) }
     var filterStatus by remember { mutableStateOf<MemoryStatus?>(null) }
     var search by remember { mutableStateOf("") }
-    var showAdd by remember { mutableStateOf(false) }
-    var newText by remember { mutableStateOf("") }
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    var newText by rememberSaveable { mutableStateOf("") }
     var projectScoped by remember { mutableStateOf(state.activeProjectId != null) }
     var editing by remember { mutableStateOf<MemoryRecord?>(null) }
     var editText by remember { mutableStateOf("") }
@@ -291,6 +300,7 @@ fun MemoryScreen(
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var confirmDeleteMem by remember { mutableStateOf<MemoryRecord?>(null) }
     var passphrase by remember { mutableStateOf("") }
+    var showPassphrase by remember { mutableStateOf(false) }
     val forgetTicks = remember { mutableStateMapOf<String, Set<String>>() }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -492,9 +502,10 @@ fun MemoryScreen(
 
     if (pendingExportUri != null || pendingImportUri != null) {
         val isExport = pendingExportUri != null
+        val close = { pendingExportUri = null; pendingImportUri = null; passphrase = ""; showPassphrase = false }
         AlertDialog(
             containerColor = Elvyn.Surface,
-            onDismissRequest = { pendingExportUri = null; pendingImportUri = null; passphrase = "" },
+            onDismissRequest = close,
             title = { Text(if (isExport) "Encrypt backup" else "Decrypt backup", color = Elvyn.Text) },
             text = {
                 OutlinedTextField(
@@ -502,17 +513,29 @@ fun MemoryScreen(
                     onValueChange = { passphrase = it },
                     label = { Text("Passphrase (min 8 chars)") },
                     singleLine = true,
+                    visualTransformation = if (showPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                    // Tells the keyboard not to learn or suggest it.
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    trailingIcon = {
+                        TextButton(onClick = { showPassphrase = !showPassphrase }) {
+                            Text(if (showPassphrase) "Hide" else "Show", color = Elvyn.Accent)
+                        }
+                    },
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (isExport) onExportEncrypted(pendingExportUri!!, passphrase)
-                    else onImportEncrypted(pendingImportUri!!, passphrase)
-                    pendingExportUri = null; pendingImportUri = null; passphrase = ""
-                }) { Text(if (isExport) "Export" else "Import", color = Elvyn.Accent) }
+                val ready = passphrase.length >= MIN_PASSPHRASE_CHARS
+                TextButton(
+                    enabled = ready,
+                    onClick = {
+                        if (isExport) onExportEncrypted(pendingExportUri!!, passphrase)
+                        else onImportEncrypted(pendingImportUri!!, passphrase)
+                        close()
+                    },
+                ) { Text(if (isExport) "Export" else "Import", color = if (ready) Elvyn.Accent else Elvyn.Faint) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingExportUri = null; pendingImportUri = null; passphrase = "" }) { Text("Cancel", color = Elvyn.Dim) }
+                TextButton(onClick = close) { Text("Cancel", color = Elvyn.Dim) }
             },
         )
     }

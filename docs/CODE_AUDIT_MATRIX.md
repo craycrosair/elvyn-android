@@ -35,7 +35,7 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-013 | Approving an agent tool runs it against the project that is active now, not the project that requested it. `delete_memory` ignores project scope. | By reading | **FIXED** on host (`AgentCoreTest`, `MemorySafetyTest`): a request remembers its project and the approval covers only that step, its arguments and that project. Requests left open by an older version expire. |
 | AUD-014 | In Global scope `searchMessages(projectId = null)` applies no filter, so the UI search and the `search_conversations` tool return messages from every project. | By reading | OPEN: confirm the intended policy |
 | AUD-015 | If factory reset is not fully clean, the app keeps a container whose database is closed. A refresh already in flight can also reopen it after the key was zeroed. | By reading | **FIXED**; the closed-database part has an instrumented test: a closed helper never opens the file again, the screen lets go of the old container before the reset, transfers are waited for, and the app starts fresh even after a reset with warnings. |
-| AUD-016 | There is no back handling and the route is not saveable, so system Back from any screen leaves the app. | By reading | OPEN |
+| AUD-016 | There is no back handling and the route is not saveable, so system Back from any screen leaves the app. | By reading | **FIXED** (`NavigationTest`): Back leads to the chat, and only there out of the app. The open screen survives a rotation, and so does text typed into the project and memory forms. The emulator run presses Back. |
 | AUD-017 | Encrypted export reports success when `openOutputStream` returns null, so a user may believe a backup exists. | By reading | **FIXED** on host (`SafeFilesTest`): a backup is read back and compared before it counts as written. |
 | AUD-018 | Deleting a project sets `project_id` to null on its conversations and messages, which moves private project content into Global scope. | By reading | OPEN: confirm the intended policy |
 | AUD-019 | APK packaging excludes `META-INF/LICENSE*` and `NOTICE*`, and the app has no attribution screen. | By reading | OPEN: required before distribution |
@@ -49,10 +49,10 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-022 | Database: `createProject` performs two inserts without a transaction, FTS triggers delete by an unindexed id, `loadSources` is N+1, and memory search ignores `valid_until_ms`. FTS relies on implicit rowids, so never run `VACUUM`. | **FIXED** on host (`SchemaMigrationTest`): schema version 3 (ADR-022). |
 | AUD-023 | Custom downloads without a digest have no completeness or free-space check and can leave `.part` files. The full URL, including any query string, is stored as the source label. Quarantine is never cleaned. | **FIXED** on host (`ResumableDownloadTest`): a download must be complete and fit, continues only when the file provably did not change, and unusable files are deleted at startup. Links are stored without query or sign-in data. |
 | AUD-024 | Memory: supersede plus commit is not one transaction, import keeps `COMMITTED` and pinned status, and "I prefer / I hate / I live in" is committed as identity without review. | **FIXED** on host (`MemorySafetyTest`): approve and supersede are one transaction, and an import keeps newer versions and reports what it left out. Left as they are because they are the owner's choice: "I prefer …" is saved without review, and imported memories stay pinned. |
-| AUD-025 | UI privacy: export passphrase is shown in plain text, conversation delete has no confirmation, copied text is not marked sensitive, and `FLAG_SECURE` is not set. | OPEN |
+| AUD-025 | UI privacy: export passphrase is shown in plain text, conversation delete has no confirmation, copied text is not marked sensitive, and `FLAG_SECURE` is not set. | **FIXED in part**, compile-verified: the passphrase is hidden behind a Show button and kept from the keyboard's learning, and deleting a chat asks first. Marking copied text as sensitive and `FLAG_SECURE` (which also blocks your own screenshots) are the owner's choice. |
 | AUD-026 | PBKDF2 default is 120,000 iterations, and the redirect allowlist accepts any `*.cloudfront.net` host. | **FIXED** on host (`SecurityCoreTest`): 600,000 iterations for new backups, older ones still open; `cloudfront.net` is off the redirect list. |
 | AUD-027 | Composer drafts are saved with one unordered coroutine per keystroke, so an older draft can win. | **FIXED**, compile-verified only: one conflated writer |
-| AUD-028 | `IncrementalMarkdownState.update` returns only frozen blocks if called twice with identical text. The caller's `remember` currently hides this. | OPEN |
+| AUD-028 | `IncrementalMarkdownState.update` returns only frozen blocks if called twice with identical text. The caller's `remember` currently hides this. | **FIXED** on host (`MarkdownParserTest`) |
 | AUD-029 | PDFs with only an empty user password are reported as encrypted. | **FIXED**: a PDF that opens without a password is read unless its author locked the text. The file check ran on the host; the text needs Android and is in the emulator self-test. |
 | AUD-030 | The Gradle distribution had no pinned checksum. | **FIXED**: `distributionSha256Sum` added |
 | AUD-031 | A failed smoke test writes no residency record. | **FIXED** on host (`InferenceCoreTest`) |
@@ -88,17 +88,17 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/build.gradle.kts` | :app | REVIEWED_WITH_FINDINGS | AUD-019 | None | Build |
 | `app/proguard-rules.pro` | :app | REVIEWED_NO_ISSUES | - | None | Build |
 | `app/src/main/AndroidManifest.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
-| `app/src/main/kotlin/com/elvyn/app/ChatScreen.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-025 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/ChatScreen.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-025 | Delete asks first; a reply is followed while it grows | Compiles; emulator run |
 | `app/src/main/kotlin/com/elvyn/app/ElvynApplication.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/ElvynContainer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-013, 014, 032 | AUD-013 fixed | Compiles |
 | `app/src/main/kotlin/com/elvyn/app/ElvynFactoryResetManager.kt` | :app | FIXED | AUD-015 | Fixed | Compiles; device pending |
 | `app/src/main/kotlin/com/elvyn/app/GenerationSessionController.kt` | :app | FIXED | AUD-008, 009, 011 | Fixed | Host tests; device pending |
 | `app/src/main/kotlin/com/elvyn/app/LibraryAndAgentScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
-| `app/src/main/kotlin/com/elvyn/app/MainActivity.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-016 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/MainActivity.kt` | :app | FIXED | AUD-016 | Fixed | Host test for the rule; emulator run |
 | `app/src/main/kotlin/com/elvyn/app/MainViewModel.kt` | :app | FIXED | AUD-010, 011, 012, 013, 015, 017, 020, 023, 027 | Fixed | Compiles; no UI test |
-| `app/src/main/kotlin/com/elvyn/app/MarkdownRenderer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-028 | None | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/MarkdownRenderer.kt` | :app | FIXED | AUD-028 | Fixed | Host tests |
 | `app/src/main/kotlin/com/elvyn/app/OnboardingScreen.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
-| `app/src/main/kotlin/com/elvyn/app/ProjectsAndMemoryScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
+| `app/src/main/kotlin/com/elvyn/app/ProjectsAndMemoryScreens.kt` | :app | FIXED | AUD-025 | Fixed | Compiles |
 | `app/src/main/kotlin/com/elvyn/app/SettingsScreen.kt` | :app | NEEDS_TESTING | AUD-006, 025 | Keys removed | Compiles; device pending |
 | `app/src/main/kotlin/com/elvyn/app/SyntaxHighlighter.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/res/drawable/ic_launcher_background.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
@@ -119,6 +119,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/test/kotlin/com/elvyn/app/SaveMessagesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-024 | Added | Host tests |
 | `app/src/main/kotlin/com/elvyn/app/SafeFiles.kt` | :app | REVIEWED_NO_ISSUES | AUD-012, 017 | Added | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/SafeFilesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-012, 017 | Added | Host tests |
+| `app/src/test/kotlin/com/elvyn/app/NavigationTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-016 | Added | Host tests |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |

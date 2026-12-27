@@ -2,6 +2,7 @@ package com.elvyn.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -28,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,10 @@ enum class ElvynRoute(val label: String, val glyph: Glyph) {
     LIBRARY("Library", Glyph.CHIP),
     AGENT("Agent", Glyph.SHIELD),
     SETTINGS("Settings", Glyph.SETTINGS),
+    ;
+
+    /** Where Back leads. Null from Chat, where Android closes the app as usual (AUD-016). */
+    val back: ElvynRoute? get() = CHAT.takeIf { this != CHAT }
 }
 
 class MainActivity : ComponentActivity() {
@@ -66,9 +72,11 @@ class MainActivity : ComponentActivity() {
             val reducedMotion = remember { isReducedMotionEnabled(this) }
             ElvynTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
-                var route by remember { mutableStateOf(ElvynRoute.CHAT) }
+                var route by rememberSaveable { mutableStateOf(ElvynRoute.CHAT) }
                 val density = LocalDensity.current
                 val imeVisible = WindowInsets.ime.getBottom(density) > 0
+                BackHandler(enabled = state.onboardingIsReplay, onBack = viewModel::completeOnboarding)
+                BackHandler(enabled = state.onboardingCompleted == true && route.back != null) { route.back?.let { route = it } }
                 val isPrimaryRoute = route in listOf(ElvynRoute.CHAT, ElvynRoute.PROJECTS, ElvynRoute.MEMORY, ElvynRoute.LIBRARY)
 
                 LaunchedEffect(route) {

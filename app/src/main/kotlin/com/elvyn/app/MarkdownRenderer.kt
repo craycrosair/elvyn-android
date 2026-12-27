@@ -59,9 +59,10 @@ class IncrementalMarkdownState {
     private var cachedText: String = ""
     private var frozenBoundaryIndex: Int = 0
     private var frozenBlocks: List<MdBlock> = emptyList()
+    private var lastResult: List<MdBlock> = emptyList()
 
     fun update(raw: String): List<MdBlock> {
-        if (raw == cachedText) return frozenBlocks
+        if (raw == cachedText) return lastResult
         // Handle reset / non-append edits cleanly (e.g., final trimmed text replacement)
         if (!raw.startsWith(cachedText.substring(0, frozenBoundaryIndex))) {
             frozenBoundaryIndex = 0
@@ -76,6 +77,7 @@ class IncrementalMarkdownState {
         val tail = raw.substring(frozenBoundaryIndex)
         val result = if (tail.isBlank()) frozenBlocks else frozenBlocks + MarkdownBlockParser.parse(tail)
         cachedText = raw
+        lastResult = result
         return result
     }
 

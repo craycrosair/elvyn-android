@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -39,10 +41,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -62,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.elvyn.core.common.ApprovalStatus
 import com.elvyn.core.common.ChatMessage
+import com.elvyn.core.common.Conversation
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.MessageRole
@@ -117,6 +122,7 @@ fun ChatScreen(
     var showModeSheet by remember { mutableStateOf(false) }
     var renamingConvId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var deletingConv by remember { mutableStateOf<Conversation?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var liveStreamingAnswer by remember { mutableStateOf("") }
     var liveStreamingThinking by remember { mutableStateOf("") }
@@ -172,8 +178,18 @@ fun ChatScreen(
             info.totalItemsCount == 0 || last >= info.totalItemsCount - 3
         }
     }
+    val followsReply by rememberFollowsReply(listState)
+    var wasStreamingHere by remember { mutableStateOf(false) }
+    LaunchedEffect(liveStreamingAnswer, liveStreamingThinking) {
+        if (isStreamingHere && followsReply) listState.scrollToEnd()
+    }
     LaunchedEffect(state.messages.size, isStreamingHere) {
-        if (state.messages.isNotEmpty() && nearBottom) {
+        val justFinished = wasStreamingHere && !isStreamingHere
+        wasStreamingHere = isStreamingHere
+        if (justFinished) {
+            // The finished message takes the place of the live one. Stay where the reader is.
+            if (followsReply) listState.scrollToEnd()
+        } else if (state.messages.isNotEmpty() && nearBottom) {
             val targetIdx = ((state.messages.size + if (isStreamingHere) 1 else 0) - 1).coerceAtLeast(0)
             listState.animateScrollToItem(targetIdx)
         }
@@ -572,7 +588,7 @@ fun ChatScreen(
                                         Box(
                                             Modifier
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .clickable { onDeleteConversation(c.id) }
+                                                .clickable { deletingConv = c }
                                                 .padding(6.dp)
                                                 .semantics { contentDescription = "Delete conversation" },
                                         ) {
@@ -741,6 +757,24 @@ fun ChatScreen(
         }
     }
 
+    deletingConv?.let { conv ->
+        AlertDialog(
+            containerColor = Elvyn.Surface,
+            onDismissRequest = { deletingConv = null },
+            title = { Text("Delete this chat?", color = Elvyn.Text) },
+            text = {
+                Text(
+                    "\"${conv.title}\" and all its messages are deleted from this phone. This cannot be undone. Memories saved from it stay.",
+                    color = Elvyn.Dim,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onDeleteConversation(conv.id); deletingConv = null }) { Text("Delete", color = Elvyn.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { deletingConv = null }) { Text("Keep", color = Elvyn.Dim) } },
+        )
+    }
+
     if (renamingConvId != null) {
         AlertDialog(
             containerColor = Elvyn.Surface,
@@ -769,6 +803,27 @@ fun ChatScreen(
             },
         )
     }
+}
+
+/**
+ * Keeps the end of a growing reply in view, until the user drags the list to read something else. Coming back to the
+ * end follows again. Without this a long reply kept growing below the edge of the screen.
+ */
+@Composable
+private fun rememberFollowsReply(listState: LazyListState): MutableState<Boolean> {
+    val follows = remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) follows.value = false }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { !listState.isScrollInProgress && !listState.canScrollForward }.collect { atEnd -> if (atEnd) follows.value = true }
+    }
+    return follows
+}
+
+private suspend fun LazyListState.scrollToEnd() {
+    val count = layoutInfo.totalItemsCount
+    if (count > 0) scrollToItem(count - 1, scrollOffset = Int.MAX_VALUE / 2)
 }
 
 @Composable
