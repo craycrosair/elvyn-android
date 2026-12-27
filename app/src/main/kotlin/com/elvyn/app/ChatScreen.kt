@@ -312,7 +312,7 @@ fun ChatScreen(
                         mode = state.activeMode,
                         modeModel = state.activeMode?.let(state::modelFor),
                         onChooseMode = onChooseMode,
-                        downloadRunning = state.transferLabel != null,
+                        downloadRunning = state.transfer != null,
                         onDownloadCatalog = onDownloadCatalog,
                         onOpenModels = { showModelSheet = true },
                         onOpenLibrary = { onNavigate("LIBRARY") },
@@ -341,12 +341,12 @@ fun ChatScreen(
                 }
             }
 
-            val transfer = state.transferProgress
-            if (state.transferLabel != null && state.activeMode?.let(state::modelFor) is ModeModel.NeedsDownload) {
+            val transfer = state.transfer
+            if (transfer != null && state.activeMode?.let(state::modelFor) is ModeModel.NeedsDownload) {
                 item(key = "mode_download") {
-                    val percent = if (transfer != null && transfer.totalBytes > 0) " • ${transfer.bytesTransferred * 100 / transfer.totalBytes}%" else ""
+                    val percent = transfer.progress?.takeIf { it.totalBytes > 0 }?.let { " • ${it.bytesTransferred * 100 / it.totalBytes}%" }.orEmpty()
                     Text(
-                        "${state.transferLabel}$percent. You can cancel it in Library.",
+                        "${transfer.label}$percent. You can cancel it in Library.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
