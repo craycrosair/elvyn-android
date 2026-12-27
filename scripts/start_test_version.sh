@@ -6,10 +6,14 @@ APK="$1"; OUT="${2:-build/test-version}"; PKG=com.elvyn.app.test
 mkdir -p "$OUT"
 echo "processor types: $(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
 
+dump() { # name
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+    adb exec-out cat /sdcard/ui.xml > "$OUT/$1.xml" 2> /dev/null || true
+}
+
 screen() { # name, text to wait for
     for _ in $(seq 40); do
-        adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-        adb exec-out cat /sdcard/ui.xml > "$OUT/$1.xml" 2> /dev/null || true
+        dump "$1"
         if grep -qF "$2" "$OUT/$1.xml"; then echo "PASS $1"; adb exec-out screencap -p > "$OUT/$1.png"; return 0; fi
         sleep 3
     done
@@ -41,7 +45,7 @@ adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity"
 screen first-start "Meet Elvyn"
 for _ in 1 2 3 4; do
     grep -qF "Skip for now and explore offline" "$OUT/first-start.xml" && break
-    adb shell input swipe 500 1500 500 500 300; sleep 2; screen first-start "Elvyn" > /dev/null || true
+    adb shell input swipe 500 1500 500 500 300; sleep 2; dump first-start
 done
 tap first-start "Skip for now and explore offline"
 screen chat "Message for Elvyn"
