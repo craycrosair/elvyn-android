@@ -37,8 +37,7 @@ checking() { notes | grep -q "Checking the file"; }
 adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r'; }
 
 moves() { # what happened, seconds, least MiB that must be there already
-    local start now="" least="${3:-0}"
-    start=""
+    local start="" now="" least="${3:-0}" from=$SECONDS
     for _ in $(seq "$2"); do
         now=$(seen)
         if finished || checking; then fail "$1: the download was over before this could be tested"; return; fi
@@ -46,7 +45,7 @@ moves() { # what happened, seconds, least MiB that must be there already
             start=$now
             [ "$start" -ge "$least" ] || { fail "$1: it started over, at $start MiB after $least"; return; }
         fi
-        if [ -n "$start" ] && [ "$now" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB"; return; fi
+        if [ -n "$start" ] && [ "$now" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB (seen after $((SECONDS - from)) s)"; return; fi
         sleep 1
     done
     fail "$1: no progress in $2 s (${start:-nothing} to ${now:-nothing} MiB)"

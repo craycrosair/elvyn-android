@@ -55,6 +55,8 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
             JobInfo.Builder(JOB_ID, ComponentName(context, DownloadJobService::class.java))
                 .setUserInitiated(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                // How soon Android starts it again after a killed process. Its default doubles from 30 s each time.
+                .setBackoffCriteria(RESTART_AFTER_MS, JobInfo.BACKOFF_POLICY_LINEAR)
                 .build(),
         ) == JobScheduler.RESULT_SUCCESS
     } catch (_: RuntimeException) {
@@ -76,6 +78,9 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
 
     private companion object {
         const val JOB_ID = 1
+
+        /** The shortest Android allows. */
+        const val RESTART_AFTER_MS = 10_000L
     }
 }
 
