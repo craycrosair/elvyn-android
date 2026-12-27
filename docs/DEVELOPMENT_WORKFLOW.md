@@ -34,7 +34,9 @@ Use a test install. Factory reset and instrumentation can delete app data.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and `develop`, on pull requests and on demand: secret scan, static checks, unit tests, native host tests, all three APK builds and lint. It uses no signing keys, publishes no APKs and has no device tests. Actions are pinned to commit hashes.
+`.github/workflows/ci.yml` runs on pushes to `main` and `develop`, on pull requests and on demand: secret scan, static checks, unit tests, native host tests, all three APK builds and lint. It uses no signing keys and publishes no APKs. Actions are pinned to commit hashes.
+
+`.github/workflows/emulator.yml` runs on pull requests that change the app: it builds the optimised app for x86_64 with the self-test from `app/src/selftest` added, starts an Android 14 emulator and runs `scripts/emulator_self_test.sh`. The self-test is only in builds with `-Pelvyn.selfTest=true`, under its own app id, so it can never be in a release. An emulator shows that things work, not how fast a phone is, and it cannot run the ARM code.
 
 **CI works.** The first successful run was [52105740177](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177) on commit `7ba8061`, 2026-12-27: both jobs passed, the build in 19 minutes. The run before it was refused because of an account billing problem while the repository was private; that may return if it is made private again.
 
