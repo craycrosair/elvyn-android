@@ -92,3 +92,14 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Native host test | `./scripts/native_host_tests.sh` | 0 | 123 checks passed. |
 | Full gate | CI run 52111037638 on `01541db` | 0 | 46/46 unit tests, native host test, three APKs and lint. |
 | Device | `adb` not available | - | No device tests run. |
+
+## 2026-12-27 — Work Modes
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Research | Model cards, licences and pinned llama.cpp support | - | One model picked per mode; owner approved all three (RESEARCH_LOG R-20261227-01). |
+| Change | `WorkModes.kt`, catalog, `MainViewModel.kt`, Chat and Library screens | - | Mode per chat, own model and instructions, download offer (ADR-019). |
+| Static checks | `./scripts/static_checks.sh` | 0 | All four checks ok. |
+| Full gate | CI run 52117442710 on `037d05c` | 0 | Unit tests (54 in the source), native host test, three APKs and lint. |
+| Real models | Mode models run 52117442781 on `037d05c` | 0 | Three downloads match size and SHA-256, load and answer one question without thinking. |
+| Device | `adb` not available | - | No device tests run. The new screens have no automated UI test. |

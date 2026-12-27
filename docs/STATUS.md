@@ -1,9 +1,10 @@
 # ELVYN Status
 
-## Current (2026-12-27, after the AUD-003 fix)
+## Current (2026-12-27, with work modes)
 
 - **Verdict:** ready for device testing, not release-ready. Nothing in this revision has run on a device.
-- **Verified in CI:** 46/46 unit tests and the native prompt test ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)); debug, unsigned release and AndroidTest APKs build; lint passes with 0 errors (25 warnings per variant at the last local run).
+- **Work modes:** a chat can be Everyday, Coding or Pentest, each with its own model (ADR-019). The three models match the catalog, load with the pinned llama.cpp and answer on a CI computer ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52117442781)). Their speed and memory use on the phone are unknown.
+- **Verified in CI:** all 54 unit tests and the native prompt test ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52117442710)); debug, unsigned release and AndroidTest APKs build; lint passes with 0 errors (25 warnings per variant at the last local run).
 - **CI:** passing ([first good run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)). A fresh clone also builds locally with the same commands.
 - **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-003 (control-token injection), 004, 005, 006, 030 and 034.
 - **Open and high:** AUD-002 ("Forget …" saves instead of deleting).
