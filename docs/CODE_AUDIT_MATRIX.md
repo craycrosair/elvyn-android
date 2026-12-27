@@ -38,7 +38,7 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-016 | There is no back handling and the route is not saveable, so system Back from any screen leaves the app. | By reading | **FIXED** (`NavigationTest`): Back leads to the chat, and only there out of the app. The open screen survives a rotation, and so does text typed into the project and memory forms. The emulator run presses Back. |
 | AUD-017 | Encrypted export reports success when `openOutputStream` returns null, so a user may believe a backup exists. | By reading | **FIXED** on host (`SafeFilesTest`): a backup is read back and compared before it counts as written. |
 | AUD-018 | Deleting a project sets `project_id` to null on its conversations and messages, which moves private project content into Global scope. | By reading | OPEN: confirm the intended policy |
-| AUD-019 | APK packaging excludes `META-INF/LICENSE*` and `NOTICE*`, and the app has no attribution screen. | By reading | OPEN: required before distribution |
+| AUD-019 | APK packaging excludes `META-INF/LICENSE*` and `NOTICE*`, and the app has no attribution screen. | By reading | **FIXED** (`LicensesTest`): Settings lists the open-source parts with their notices, from `assets/licenses.txt`. ELVYN's own licence is still the owner's decision. |
 
 ### Low
 
@@ -85,7 +85,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `MAP.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
 | `MASTER_PROMPT.md` | Docs | REVIEWED_NO_ISSUES | - | Refreshed where stale | Read |
 | `README.md` | Docs | REVIEWED_NO_ISSUES | AUD-034 | Refreshed where stale | Read |
-| `app/build.gradle.kts` | :app | REVIEWED_WITH_FINDINGS | AUD-019 | None | Build |
+| `app/build.gradle.kts` | :app | REVIEWED_WITH_FINDINGS | AUD-019 | Notices moved to an asset | Build |
 | `app/proguard-rules.pro` | :app | REVIEWED_NO_ISSUES | - | None | Build |
 | `app/src/main/AndroidManifest.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
 | `app/src/main/kotlin/com/elvyn/app/ChatScreen.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-025 | Delete asks first; a reply is followed while it grows | Compiles; emulator run |
@@ -120,6 +120,9 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/kotlin/com/elvyn/app/SafeFiles.kt` | :app | REVIEWED_NO_ISSUES | AUD-012, 017 | Added | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/SafeFilesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-012, 017 | Added | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/NavigationTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-016 | Added | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/LicensesScreen.kt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests for the content |
+| `app/src/main/assets/licenses.txt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests |
+| `app/src/test/kotlin/com/elvyn/app/LicensesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |

@@ -32,4 +32,4 @@ The source became public on 2026-12-27 at the owner's request, with items 1 and 
 
 1. Owner chooses a project licence.
 2. Owner confirms ownership of the mascot and brand assets.
-3. Add in-app attribution for SQLCipher, Bouncy Castle, llama.cpp, KleidiAI, PDFBox and the Apache-2.0 libraries (AUD-019).
+3. Done: Settings > Open-source licences shows the notices in `app/src/main/assets/licenses.txt` (AUD-019). Update that file when a dependency is added or removed.

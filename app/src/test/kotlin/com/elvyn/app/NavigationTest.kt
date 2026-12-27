@@ -8,7 +8,9 @@ class NavigationTest {
     /** AUD-016: Back used to close the app from every screen. */
     @Test
     fun backLeadsToTheChatAndOnlyThereOutOfTheApp() {
-        for (route in ElvynRoute.entries - ElvynRoute.CHAT) assertEquals(route.name, ElvynRoute.CHAT, route.back)
+        for (route in ElvynRoute.entries - ElvynRoute.CHAT) {
+            assertEquals(route.name, if (route == ElvynRoute.LICENSES) ElvynRoute.SETTINGS else ElvynRoute.CHAT, route.back)
+        }
         assertNull(ElvynRoute.CHAT.back)
     }
 }

@@ -56,10 +56,16 @@ enum class ElvynRoute(val label: String, val glyph: Glyph) {
     LIBRARY("Library", Glyph.CHIP),
     AGENT("Agent", Glyph.SHIELD),
     SETTINGS("Settings", Glyph.SETTINGS),
+    LICENSES("Licences", Glyph.DOC),
     ;
 
     /** Where Back leads. Null from Chat, where Android closes the app as usual (AUD-016). */
-    val back: ElvynRoute? get() = CHAT.takeIf { this != CHAT }
+    val back: ElvynRoute?
+        get() = when (this) {
+            CHAT -> null
+            LICENSES -> SETTINGS
+            else -> CHAT
+        }
 }
 
 class MainActivity : ComponentActivity() {
@@ -282,7 +288,9 @@ class MainActivity : ComponentActivity() {
                                         onDismissResetReport = viewModel::dismissResetReport,
                                         onRefreshDiagnostics = viewModel::refreshDiagnostics,
                                         onReplayOnboarding = viewModel::openOnboarding,
+                                        onOpenLicenses = { route = ElvynRoute.LICENSES },
                                     )
+                                    ElvynRoute.LICENSES -> LicensesScreen(onBack = { route = ElvynRoute.SETTINGS })
                                 }
                             }
 

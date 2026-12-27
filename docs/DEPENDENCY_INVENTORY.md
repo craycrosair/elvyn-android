@@ -38,4 +38,5 @@ WorkManager 2.10.5 (removed from the app on purpose, BUG-031), material-icons-ex
 - AndroidX is held at versions that support compile SDK 36 (BUG-003).
 - Lint reports three `TrustAllX509TrustManager` warnings from Bouncy Castle. ELVYN's own networking uses the platform TLS stack.
 - No vulnerability database scan has been run.
-- Licence and notice files are stripped from the APK (AUD-019). Add an attribution screen before distributing.
+- The libraries' own licence files are stripped from the APK because they overwrite each other. `app/src/main/assets/licenses.txt` holds the notices instead and Settings shows them (AUD-019). PdfBox-Android also ships the Liberation Sans font (SIL OFL 1.1), Adobe CMaps, font metrics and glyph lists (BSD style) and Unicode data.
+- SQLCipher contains SQLite and LibTomCrypt, both public domain. It does not contain OpenSSL.

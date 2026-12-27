@@ -51,6 +51,7 @@ fun SettingsScreen(
     onDismissResetReport: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
     onReplayOnboarding: () -> Unit,
+    onOpenLicenses: () -> Unit,
 ) {
     var ctxStr by remember(state.defaultSettings.contextLength) { mutableStateOf(state.defaultSettings.contextLength.toString()) }
     var threadsStr by remember(state.defaultSettings.threads) { mutableStateOf(state.defaultSettings.threads.toString()) }
@@ -263,6 +264,11 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+
+        item(key = "licenses") {
+            SectionLabel("About")
+            QuietAction("Open-source licences", onClick = onOpenLicenses, modifier = Modifier.fillMaxWidth())
         }
 
         if (state.lifecycleHistory.isNotEmpty()) {
