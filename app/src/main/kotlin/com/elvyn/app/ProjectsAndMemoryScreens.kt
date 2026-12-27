@@ -56,7 +56,7 @@ fun ProjectsScreen(
     onSelectProject: (String?) -> Unit,
     onCreateProject: (String, String, String) -> Unit,
     onUpdateInstructions: (String, String) -> Unit,
-    onDeleteProject: (String) -> Unit,
+    onDeleteProject: (id: String, deleteChats: Boolean) -> Unit,
 ) {
     // Typed text survives a rotation.
     var showCreate by rememberSaveable { mutableStateOf(false) }
@@ -179,17 +179,32 @@ fun ProjectsScreen(
         )
     }
 
-    if (confirmDeleteId != null) {
-        val target = state.projects.find { it.id == confirmDeleteId }
+    confirmDeleteId?.let { id ->
+        val target = state.projects.find { it.id == id }
+        val chats = state.projectChatCounts[id] ?: 0
+        val remove = { deleteChats: Boolean -> onDeleteProject(id, deleteChats); confirmDeleteId = null }
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { confirmDeleteId = null },
             title = { Text("Remove ${target?.name ?: "project"}?", color = Elvyn.Text) },
-            text = { Text("Project-scoped memories and documents linked to this workspace will be removed from the encrypted database.", color = Elvyn.Dim) },
-            confirmButton = {
-                TextButton(onClick = { onDeleteProject(confirmDeleteId!!); confirmDeleteId = null }) { Text("Remove", color = Elvyn.Danger) }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Its memories, decisions and documents are deleted from this phone. This cannot be undone.", color = Elvyn.Dim)
+                    if (chats > 0) {
+                        Text("What should happen to its ${if (chats == 1) "1 chat" else "$chats chats"}?", color = Elvyn.Text)
+                        Text("Kept chats move out of the project, to Global.", color = Elvyn.Dim)
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { Text("Keep", color = Elvyn.Dim) } },
+            confirmButton = {
+                if (chats > 0) {
+                    TextButton(onClick = { remove(true) }) { Text("Delete chats too", color = Elvyn.Danger) }
+                    TextButton(onClick = { remove(false) }) { Text("Keep chats", color = Elvyn.Accent) }
+                } else {
+                    TextButton(onClick = { remove(false) }) { Text("Remove", color = Elvyn.Danger) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteId = null }) { Text("Cancel", color = Elvyn.Dim) } },
         )
     }
 }

@@ -51,6 +51,7 @@ class SelfTestActivity : ComponentActivity() {
         step("onboarding is remembered") { await(10) { it.onboardingCompleted == true } }
         documents()
         memories()
+        projectChats()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
             val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transferLabel == null }.installedModels.first { it.id == MODEL }
@@ -104,6 +105,40 @@ class SelfTestActivity : ComponentActivity() {
             await(60) { it.errorBanner != null }
             ui { vm.clearBanners(); vm.importEncryptedMemories(backup, "correct horse battery") }
             await(60) { s -> s.memories.any { "lapsang" in it.content } }
+            "ok"
+        }
+    }
+
+    /** No model is needed: a message is stored before the app says that none is loaded. */
+    private suspend fun projectChats() {
+        step("a search outside projects names the project of each result") {
+            for ((project, words) in listOf("Kept" to "zebra lantern one", "Gone" to "zebra lantern two")) {
+                ui { vm.createProject(project, "", "") }
+                val id = await(10) { s -> s.projects.any { it.name == project && it.id == s.activeProjectId } }.activeProjectId!!
+                ui { vm.clearBanners(); vm.sendMessage(words) }
+                await(20) { s -> s.projectChatCounts[id] == 1 && s.messages.any { it.content == words } }
+            }
+            ui { vm.searchMessages("zebra") }
+            await(10) { s -> s.searchResults.map { it.projectName } == listOf("Gone") }
+            ui { vm.selectProject(null) }
+            await(10) { it.activeProjectId == null }
+            ui { vm.searchMessages("zebra") }
+            await(10) { s -> s.searchResults.map { it.projectName }.toSet() == setOf("Kept", "Gone") }
+            "Kept, Gone"
+        }
+        step("deleting a project keeps or deletes its chats as asked") {
+            val ids = state.projects.associate { it.name to it.id }
+            ui { vm.deleteProject(ids.getValue("Kept"), deleteChats = false) }
+            await(10) { s -> s.projects.none { it.name == "Kept" } }
+            ui { vm.deleteProject(ids.getValue("Gone"), deleteChats = true) }
+            await(10) { it.projects.isEmpty() }
+            ui { vm.searchMessages("zebra") }
+            val left = await(10) { it.searchResults.size == 1 }.searchResults.single()
+            check(left.message.content == "zebra lantern one" && left.projectName == null) { left.toString() }
+            check(state.errorBanner == null || "GGUF" in state.errorBanner!!) { state.errorBanner!! }
+            val chat = left.message.conversationId
+            ui { vm.deleteConversation(chat) }
+            await(10) { s -> s.conversations.none { it.id == chat } }
             "ok"
         }
     }

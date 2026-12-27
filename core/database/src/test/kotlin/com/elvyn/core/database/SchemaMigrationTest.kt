@@ -121,6 +121,56 @@ class SchemaMigrationTest {
         }
     }
 
+    private fun ask(sql: String, vararg args: Any): List<String> = db.prepareStatement(sql).use { st ->
+        args.forEachIndexed { i, arg -> st.setObject(i + 1, arg) }
+        if (!st.execute()) return emptyList()
+        st.resultSet.use { rs ->
+            buildList { while (rs.next()) add((1..rs.metaData.columnCount).filter { rs.metaData.getColumnLabel(it) in setOf("id", "project_name", "project_id", "COUNT(*)") }.joinToString("/") { "${rs.getObject(it)}" }) }
+        }
+    }
+
+    /** Two projects with one chat each, a chat of Atlas that is archived, and a chat outside any project. */
+    private fun fillProjects() {
+        createVersion2()
+        migrate()
+        fill(chats = 1, messagesEach = 1)
+        run("INSERT INTO projects(id,name,description,instructions,created_at_ms,updated_at_ms) VALUES ('p2','Beacon','','',1,1)")
+        for ((chat, project) in listOf("beacon" to "'p2'", "old" to "'p1'", "free" to "NULL")) {
+            run("INSERT INTO conversations(id,project_id,title,generation_settings_json,archived,created_at_ms,updated_at_ms) VALUES ('$chat',$project,'Chat','{}',${if (chat == "old") 1 else 0},1,1)")
+            // As an older version could store it: the message does not know the project of its chat.
+            run("INSERT INTO messages(id,conversation_id,project_id,role,content,status,created_at_ms) VALUES ('$chat','$chat',NULL,'USER','lighthouse','COMPLETE',1)")
+        }
+    }
+
+    /** AUD-014 */
+    @Test
+    fun aSearchOutsideProjectsNamesTheProjectOfEachResult() {
+        fillProjects()
+        fun find(project: String?) = ask(ElvynQueries.searchMessages(project != null), *listOfNotNull("lighthouse", project, 20).toTypedArray())
+            .map { row -> row.split("/").let { it.first() to it.last() } }.toSet()
+        assertEquals(setOf("m1_1" to "Atlas", "old" to "Atlas", "beacon" to "Beacon", "free" to "null"), find(null))
+        assertEquals("A project finds only its own chats", setOf("beacon" to "Beacon"), find("p2"))
+        assertEquals(setOf("m1_1" to "Atlas", "old" to "Atlas"), find("p1"))
+    }
+
+    /** AUD-018 */
+    @Test
+    fun deletingAProjectKeepsOrDeletesItsChatsAsAsked() {
+        fillProjects()
+        assertEquals(setOf("p1/2", "p2/1"), ask(ElvynQueries.COUNT_CHATS_BY_PROJECT).toSet())
+
+        ask(ElvynQueries.DELETE_PROJECT, "p2")
+        assertEquals("Kept, and now outside any project", listOf("beacon/null", "free/null"), ask("SELECT id, project_id FROM conversations WHERE project_id IS NULL ORDER BY id"))
+
+        ask(ElvynQueries.DELETE_CHATS_OF_PROJECT, "p1")
+        ask(ElvynQueries.DELETE_PROJECT, "p1")
+        assertEquals(listOf("beacon", "free"), rows("SELECT id FROM conversations ORDER BY id"))
+        assertEquals(listOf("beacon", "free"), rows("SELECT id FROM messages ORDER BY id"))
+        assertEquals(listOf("0"), rows("SELECT COUNT(*) FROM memories"))
+        assertSearchMatchesTables()
+        assertTrue(rows("PRAGMA foreign_key_check").isEmpty())
+    }
+
     /** Vowel signs were cut out of the query, which left single letters that search ignores. */
     @Test
     fun searchFindsWordsInIndianScripts() {

@@ -498,6 +498,8 @@ fun ChatScreen(
     }
 
     if (showHistorySheet) {
+        // Chats and projects may have changed since the words were typed.
+        LaunchedEffect(state.activeProjectId) { if (searchQuery.isNotBlank()) onSearchMessages(searchQuery) }
         ModalBottomSheet(
             containerColor = Elvyn.Surface,
             onDismissRequest = { showHistorySheet = false },
@@ -533,13 +535,23 @@ fun ChatScreen(
                                 Text("No messages match \"$searchQuery\".", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
-                        items(state.searchResults, key = { "srch_${it.id}" }) { m ->
+                        items(state.searchResults, key = { "srch_${it.message.id}" }) { hit ->
+                            val m = hit.message
                             Panel(
                                 onClick = { onSelectConversation(m.conversationId); showHistorySheet = false },
                                 padding = PaddingValues(12.dp),
                                 fill = Elvyn.SurfaceHigh,
                             ) {
                                 Text("${m.role.name}: ${m.content.take(120)}", style = MaterialTheme.typography.bodyMedium)
+                                if (state.activeProjectId == null) {
+                                    Text(
+                                        hit.projectName?.let { "Project: $it" } ?: "Global",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Elvyn.TertiaryReadable,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     } else {

@@ -51,8 +51,11 @@
 | T-047 | Native | The fast maths library loads, replaces the built-in one completely and gives the same results; a missing one changes nothing | Host unit, x86 and ARM + device | Six number formats within 1%; one CPU backend left | **PASSED on x86 and ARM in CI, with the three mode models too; phone pending** | `elvyn_cpu_test`, `elvyn_model_check` |
 | T-048 | Native | After Stop the next answer is right and only new text is read | Host unit + device | Stopped at 10 moments on a plain and a hybrid model; same answer as reading everything | **HOST-TESTED (device pending)** | `elvyn_prompt_cache_test` |
 | T-049 | Chat | The next message costs only its own words | Host unit + native host + device | Same answer as reading everything; 26 tokens read instead of up to 72; another chat does not wait; a failed reply gets no head start | **HOST-TESTED; real models and emulator PASSED in CI (phone pending)** | `elvyn_prompt_cache_test`, `GenerationSessionControllerTest`, `elvyn_model_check`, `emulator.yml` |
+| T-050 | Projects | Search outside a project names each result's project; removing a project keeps or deletes its chats as asked | Host unit + emulator | Two projects, an archived chat and a chat outside any project; inside a project only its own chats are found | **HOST-TESTED; emulator in CI (phone pending)** | `SchemaMigrationTest`, `SqlCipherInstrumentedTest`, `emulator.yml` |
 
-**Current result (2026-12-27, after the clean-up): 136 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build; the full gate runs in CI. 4 native tests pass on x86 and on ARM.
+**Current result (2026-12-27, projects and chats): 138 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build; the full gate runs in CI. 4 native tests pass on x86 and on ARM.
+
+**Earlier (2026-12-27, after the clean-up): 136 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build; the full gate runs in CI. 4 native tests pass on x86 and on ARM.
 
 **Earlier (2026-12-27, licences): 130 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
 
