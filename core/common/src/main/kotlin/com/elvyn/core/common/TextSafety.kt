@@ -28,10 +28,11 @@ object TextSafety {
      */
     fun fenceUntrustedData(label: String, sourceRef: String, content: String): String {
         val safeLabel = label.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val safeRef = sourceRef.replace("\"", "'").replace('\n', ' ').take(120)
-        val escaped = content
-            .replace("</$safeLabel>", "[/$safeLabel]")
-            .replace("</untrusted_data>", "[/untrusted_data]")
+        // A model may read "</UNTRUSTED_DATA >" as a closing tag too, so match any case and inner whitespace.
+        val closingTag = Regex("</\\s*($safeLabel|untrusted_data)\\s*>", RegexOption.IGNORE_CASE)
+        fun escape(text: String) = closingTag.replace(text) { "[/${it.groupValues[1]}]" }
+        val safeRef = escape(sourceRef).replace("\"", "'").replace('\n', ' ').take(120)
+        val escaped = escape(content)
         return buildString {
             append("<untrusted_data kind=\"").append(safeLabel).append("\" source=\"").append(safeRef).append("\">\n")
             if (hasInjectionSignal(content)) {
