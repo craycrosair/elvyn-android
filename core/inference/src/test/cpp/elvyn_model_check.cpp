@@ -5,15 +5,19 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "common.h"
+#include "elvyn_cores.h"
 #include "elvyn_cpu.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "sampling.h"
 
 namespace {
+
+elvyn::CoreRunner cores;
 
 int fail(const std::string &why) {
     std::fprintf(stderr, "FAIL: %s\n", why.c_str());
@@ -28,7 +32,7 @@ bool decode(llama_context *ctx, const std::vector<llama_token> &tokens, size_t f
         for (size_t j = i; j < std::min(to, i + kBatch); ++j) {
             batch.add(tokens[j], static_cast<llama_pos>(j), 0, j + 1 == tokens.size());
         }
-        if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return false;
+        if (cores.process(batch) != 0) return false;
     }
     return true;
 }
@@ -73,6 +77,8 @@ int main(int argc, char **argv) {
     params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     llama_context *ctx = llama_init_from_model(model, params);
     if (ctx == nullptr) return fail("no context with the Balanced profile");
+    cores.attach(ctx, {static_cast<int32_t>(std::thread::hardware_concurrency()), {}}, 6);
+    const elvyn::CoreRunner::Session session(cores);
 
     const common_chat_templates_ptr templates = common_chat_templates_init(model, "");
     if (!templates || !common_chat_templates_was_explicit(templates.get())) return fail("the file has no chat template");
@@ -145,6 +151,10 @@ int main(int argc, char **argv) {
     const int reused = read_prompt(ctx, cache, next_tokens, question_start);
     if (reused < 0) return fail("the second prompt does not decode");
     if (reused != static_cast<int>(open_tokens.size())) return fail("reading ahead did not help the next message");
+    std::printf("cores while answering: %s\n", cores.describe().c_str());
+    for (const auto &m : cores.measure(128, 24)) {
+        std::printf("speed check, %s: read %.1f, write %.1f tokens a second\n", m.name.c_str(), m.read_per_second, m.write_per_second);
+    }
     std::printf("PASS\n");
     return 0;
 }

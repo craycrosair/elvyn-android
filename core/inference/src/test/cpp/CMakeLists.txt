@@ -70,7 +70,8 @@ add_test(NAME elvyn_reply_test COMMAND elvyn_reply_test)
 
 # Needs a downloaded model, so it is not part of ctest. Run it with scripts/check_mode_models.sh.
 add_executable(elvyn_model_check EXCLUDE_FROM_ALL elvyn_model_check.cpp "${ELVYN_CPP}/elvyn_prompt.cpp"
-        "${ELVYN_CPP}/elvyn_prompt_cache.cpp" "${ELVYN_CPP}/elvyn_cpu.cpp")
+        "${ELVYN_CPP}/elvyn_prompt_cache.cpp" "${ELVYN_CPP}/elvyn_cpu.cpp" "${ELVYN_CPP}/elvyn_cores.cpp"
+        "${ELVYN_CPP}/elvyn_speed_tuner.cpp")
 # On an ARM computer it uses the same maths library as a phone, which takes ggml from this program.
 set_target_properties(elvyn_model_check PROPERTIES ENABLE_EXPORTS ON)
 add_dependencies(elvyn_model_check elvyn_fast)
