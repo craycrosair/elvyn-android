@@ -34,8 +34,10 @@ size_t PromptCache::reuse(llama_context *ctx, const std::vector<llama_token> &pr
                                     [&](const Snapshot &s) { return s.n_tokens > common; }),
                      snapshots_.end());
 
+    const bool interrupted = std::exchange(interrupted_, false);
+
     // Everything read so far is still wanted, so nothing has to be dropped.
-    if (common == tokens_.size() && llama_memory_seq_pos_max(mem, 0) == static_cast<llama_pos>(common) - 1) {
+    if (!interrupted && common == tokens_.size() && llama_memory_seq_pos_max(mem, 0) == static_cast<llama_pos>(common) - 1) {
         return common;
     }
     if (common > 0 && !cannot_drop_the_end(ctx) && llama_memory_seq_pos_min(mem, 0) == 0 &&
@@ -78,6 +80,7 @@ void PromptCache::save(llama_context *ctx, size_t n_tokens) {
 
 void PromptCache::clear(llama_context *ctx) {
     tokens_.clear();
+    interrupted_ = false;
     snapshots_.clear();
     if (ctx == nullptr) return;
     if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, false);

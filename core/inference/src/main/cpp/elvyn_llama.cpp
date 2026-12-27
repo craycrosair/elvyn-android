@@ -53,6 +53,7 @@ constexpr jint STATUS_CONTEXT_LIMIT    = 9;
 constexpr jint STATUS_TIMEOUT          = 11;
 
 constexpr int kOverflowHeadroom = 8;
+constexpr int32_t kDecodeAborted = 2; // llama_process: the abort callback stopped it
 
 struct CpuTopology {
     int32_t total_cores = 1;
@@ -498,7 +499,7 @@ jint generate_internal(
         auto next_save = save_points.begin();
         for (size_t i = prefill_start, chunk = 0; i < prompt_tokens.size(); i += chunk) {
             if (s.stop_signal.stopped()) {
-                s.clear_kv_cache_locked();
+                s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
                 return STATUS_CANCELLED;
             }
             batch.clear();
@@ -511,7 +512,12 @@ jint generate_internal(
             }
             const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (rc != 0) {
-                s.clear_kv_cache_locked();
+                // After a Stop, the next message starts from what was read so far instead of from nothing.
+                if (rc == kDecodeAborted) {
+                    s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
+                } else {
+                    s.clear_kv_cache_locked();
+                }
                 if (!s.stop_signal.stopped()) {
                     s.set_last_error("Prefill decode failed with llama_process rc=" + std::to_string(rc));
                 }
@@ -562,6 +568,7 @@ jint generate_internal(
 
         bool model_end = false;
         bool context_end = false;
+        bool context_broken = false;
         const auto generation_start = std::chrono::steady_clock::now();
         for (int32_t step = 0; step < budget; ++step) {
             if (timeout_millis > 0 && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_start).count() >= timeout_millis) {
@@ -606,7 +613,7 @@ jint generate_internal(
             cur_pos++;
             const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
             if (rc != 0) {
-                s.clear_kv_cache_locked();
+                context_broken = rc != kDecodeAborted;
                 if (!s.stop_signal.stopped()) {
                     s.set_last_error("Token decode failed with llama_process rc=" + std::to_string(rc));
                 }
@@ -629,9 +636,11 @@ jint generate_internal(
             exit_code = STATUS_CANCELLED;
         }
 
-        if (exit_code != STATUS_OK) {
-            // Keep KV cache strictly coherent: reset after cancel/error/timeout.
+        if (context_broken) {
             s.clear_kv_cache_locked();
+        } else if (exit_code != STATUS_OK) {
+            // Stopped or out of time. A Stop can land in the middle of a token, so its half-written part is not kept.
+            s.prompt_cache.set_interrupted(std::move(decoded_history));
         } else if (enable_prefix_cache == JNI_TRUE) {
             s.prompt_cache.set_tokens(std::move(decoded_history));
         }
