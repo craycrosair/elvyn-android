@@ -17,10 +17,7 @@ jobs:
           sudo apt-get update -qq; sudo apt-get install -y clang lld ninja-build linux-tools-common linux-tools-$(uname -r) > /dev/null
           C=third_party/llama.cpp/ggml/src/ggml-cpu; cp probe/elvyn_ternary* $C/
           printf '#include "elvyn_ternary.cpp"\n#include "elvyn_ternary_buffer.cpp"\n' >> $C/ggml-cpu.cpp
-          python3 probe/opprof.py $C/ggml-cpu.c
           cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
           cmake --build /tmp/b --target llama-bench | tail -1; wait
       - run: |
-          for m in tern q4; do for t in 1 2 4; do echo "RESULT == $m t=$t"; /tmp/b/bin/llama-bench -m /tmp/$m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 1 -t $t -p 0 -n 32 2>&1 | grep "OPPROF\|tg32" | sed 's/^/RESULT /'; done; done
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 > /dev/null
-          for m in tern q4; do perf record -F 499 -e cpu-clock -o /tmp/p.$m /tmp/b/bin/llama-bench -m /tmp/$m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 3 --no-warmup -t 4 -p 0 -n 64 > /dev/null 2>&1; echo "RESULT perf $m"; perf report -i /tmp/p.$m --stdio --no-children 2>/dev/null | grep -v "^#" | head -25 | sed 's/^/RESULT /'; done
+          for m in tern q4; do for t in 1 2 4; do echo "RESULT == $m t=$t"; /tmp/b/bin/llama-bench -m /tmp/$m.gguf -fa 1 -ctk q8_0 -ctv q8_0 -r 2 -t $t -p 256 -n 32 -b 256 -ub 128 2>&1 | grep "tg32\|pp256" | sed 's/^/RESULT /'; done; done

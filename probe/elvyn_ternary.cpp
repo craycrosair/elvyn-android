@@ -15,7 +15,7 @@ namespace elvyn {
 namespace {
 
 constexpr int kColumns = 128;   // of one block; up to this many columns share one scale per row
-constexpr int kInputColumns = 32; // columns that share one scale per input, as in Q8_0
+constexpr int kInputColumns = 64; // columns that share one scale per input
 constexpr int kInputs = 4;
 constexpr int kInputBlocks = kColumns / kInputColumns;
 constexpr int kStep = 16; // columns of one step of the inner loop
@@ -32,11 +32,20 @@ template <int kScales> struct PackedWeights {
     uint8_t bits[kColumns / kStep][kTernaryRows / kHalf][16];
 };
 
-/** Up to four inputs of 128 columns, rounded to 8 bits. Inputs that do not exist are zero. */
+/**
+ * Up to four inputs of 128 columns, rounded to 8 bits. Inputs that do not exist are zero.
+ *
+ * `values` holds four columns of input 0, the same four of input 1, and so on. A single input, which is what writing a
+ * reply needs, is in one piece at the start instead.
+ */
 struct PreparedInputs {
     float scale[kInputBlocks][kInputs];
     int32_t sum[kInputBlocks][kInputs];
-    int8_t values[kColumns / 4][kInputs][4]; // four columns of input 0, the same four of input 1, and so on
+    int8_t values[kColumns * kInputs];
+
+    static int place(int column, int input, int count) {
+        return count == 1 ? column : (column / 4 * kInputs + input) * 4 + column % 4;
+    }
 };
 
 struct Block {
@@ -109,37 +118,51 @@ inline void add_input(int32x4_t (&acc)[kCount][2], const uint8x16_t (&w)[2][4], 
     }
 }
 
-/** The rounding of Q8_0. Returns the scale, in full precision. */
+/** Rounds 64 inputs and returns their scale. */
 inline float round_inputs(const float *x, int8_t *rounded) {
-    float32x4_t v[8];
-    for (int i = 0; i < 8; ++i) v[i] = vld1q_f32(x + 4 * i);
-    float32x4_t peaks = vabsq_f32(v[0]);
-    for (int i = 1; i < 8; ++i) peaks = vmaxq_f32(peaks, vabsq_f32(v[i]));
+    float32x4_t peaks = vdupq_n_f32(0.0f);
+    for (int j = 0; j < kInputColumns; j += 4) peaks = vmaxq_f32(peaks, vabsq_f32(vld1q_f32(x + j)));
     const float scale = vmaxvq_f32(peaks) / 127.0f;
     const float inverse = scale != 0.0f ? 1.0f / scale : 0.0f;
-    int16x8_t w[4];
-    for (int i = 0; i < 4; ++i) {
-        w[i] = vcombine_s16(vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(v[2 * i], inverse))),
-                            vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(v[2 * i + 1], inverse))));
-    }
-    vst1q_s8(rounded, vcombine_s8(vqmovn_s16(w[0]), vqmovn_s16(w[1])));
-    vst1q_s8(rounded + 16, vcombine_s8(vqmovn_s16(w[2]), vqmovn_s16(w[3])));
+    const auto eight = [&](const float *from) {
+        return vqmovn_s16(vcombine_s16(vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(vld1q_f32(from), inverse))),
+                                       vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(vld1q_f32(from + 4), inverse)))));
+    };
+    for (int j = 0; j < kInputColumns; j += 8) vst1_s8(rounded + j, eight(x + j));
     return scale;
 }
 
-/** Eight rows and one input. Here the four columns that belong together sit in one lane of the input's register. */
-inline void add_single(int32x4_t (&acc)[2], const uint8x16_t (&w)[2][4], int8x16_t y) {
+/**
+ * Eight rows and one input, 64 columns. The four columns that belong together sit in one lane of the input.
+ *
+ * Two of the four groups of weights stay where they are in their byte, 4 or 16 times too large, and are summed on their
+ * own. Dividing the sums at the end takes far fewer steps than moving every weight.
+ */
+inline void multiply_single(int32x4_t (&acc)[2], const uint8_t (*bits)[kTernaryRows / kHalf][16], const int8_t *values, int32_t sum) {
+    const uint8x16_t low = vdupq_n_u8(3), second = vdupq_n_u8(3 << 2), third = vdupq_n_u8(3 << 4);
+    int32x4_t fours[2], sixteens[2];
     for (int half = 0; half < 2; ++half) {
-        acc[half] = vdotq_laneq_s32(acc[half], vreinterpretq_s8_u8(w[half][0]), y, 0);
-        acc[half] = vdotq_laneq_s32(acc[half], vreinterpretq_s8_u8(w[half][1]), y, 1);
-        acc[half] = vdotq_laneq_s32(acc[half], vreinterpretq_s8_u8(w[half][2]), y, 2);
-        acc[half] = vdotq_laneq_s32(acc[half], vreinterpretq_s8_u8(w[half][3]), y, 3);
+        acc[half] = vdupq_n_s32(-sum); // The weights are one too high, which adds the sum of the inputs to every result.
+        fours[half] = sixteens[half] = vdupq_n_s32(0);
+    }
+    for (int step = 0; step < kInputColumns / kStep; ++step) {
+        const int8x16_t y = vld1q_s8(values + step * kStep);
+        for (int half = 0; half < 2; ++half) {
+            const uint8x16_t v = vld1q_u8(bits[step][half]);
+            acc[half] = vdotq_laneq_s32(acc[half], vreinterpretq_s8_u8(vandq_u8(v, low)), y, 0);
+            fours[half] = vdotq_laneq_s32(fours[half], vreinterpretq_s8_u8(vandq_u8(v, second)), y, 1);
+            sixteens[half] = vdotq_laneq_s32(sixteens[half], vreinterpretq_s8_u8(vandq_u8(v, third)), y, 2);
+            acc[half] = vdotq_laneq_s32(acc[half], vreinterpretq_s8_u8(vshrq_n_u8(v, 6)), y, 3);
+        }
+    }
+    for (int half = 0; half < 2; ++half) {
+        acc[half] = vsraq_n_s32(vsraq_n_s32(acc[half], fours[half], 2), sixteens[half], 4);
     }
 }
 
 template <int kScales, int kCount>
 void multiply_rows(const PackedWeights<kScales> *w, const PreparedInputs *y, int64_t n_blocks, float *out, size_t stride) {
-    const uint8x16_t low = vdupq_n_u8(3);
+    [[maybe_unused]] const uint8x16_t low = vdupq_n_u8(3);
     float32x4_t total[kCount][2];
     for (auto &t : total) t[0] = t[1] = vdupq_n_f32(0.0f);
 
@@ -149,22 +172,22 @@ void multiply_rows(const PackedWeights<kScales> *w, const PreparedInputs *y, int
             float32x4_t part[kCount][2];
             for (auto &p : part) p[0] = p[1] = vdupq_n_f32(0.0f);
             for (int k = s * kInputBlocks / kScales; k < (s + 1) * kInputBlocks / kScales; ++k) {
-                // The weights are one too high, which adds the sum of the inputs to every result.
+                constexpr int kSteps = kInputColumns / kStep;
                 int32x4_t acc[kCount][2];
-                for (int i = 0; i < kCount; ++i) acc[i][0] = acc[i][1] = vdupq_n_s32(-y->sum[k][i]);
-                for (int at = k * kInputColumns / kStep; at < (k + 1) * kInputColumns / kStep; ++at) {
-                    uint8x16_t bits[2][4];
-                    for (int half = 0; half < 2; ++half) {
-                        const uint8x16_t v = vld1q_u8(w->bits[at][half]);
-                        bits[half][0] = vandq_u8(v, low);
-                        bits[half][1] = vandq_u8(vshrq_n_u8(v, 2), low);
-                        bits[half][2] = vandq_u8(vshrq_n_u8(v, 4), low);
-                        bits[half][3] = vshrq_n_u8(v, 6);
-                    }
-                    const int8_t *values = &y->values[at * (kStep / 4)][0][0];
-                    if constexpr (kCount == 1) {
-                        add_single(acc[0], bits, vreinterpretq_s8_s32(vld4q_s32(reinterpret_cast<const int32_t *>(values)).val[0]));
-                    } else {
+                if constexpr (kCount == 1) {
+                    multiply_single(acc[0], w->bits + k * kSteps, y->values + k * kInputColumns, y->sum[k][0]);
+                } else {
+                    for (int i = 0; i < kCount; ++i) acc[i][0] = acc[i][1] = vdupq_n_s32(-y->sum[k][i]);
+                    for (int at = k * kSteps; at < (k + 1) * kSteps; ++at) {
+                        uint8x16_t bits[2][4];
+                        for (int half = 0; half < 2; ++half) {
+                            const uint8x16_t v = vld1q_u8(w->bits[at][half]);
+                            bits[half][0] = vandq_u8(v, low);
+                            bits[half][1] = vandq_u8(vshrq_n_u8(v, 2), low);
+                            bits[half][2] = vandq_u8(vshrq_n_u8(v, 4), low);
+                            bits[half][3] = vshrq_n_u8(v, 6);
+                        }
+                        const int8_t *values = y->values + at * kStep * kInputs;
                         add_input<kCount, 0>(acc, bits, {vld1q_s8(values), vld1q_s8(values + 16), vld1q_s8(values + 32), vld1q_s8(values + 48)});
                     }
                 }
@@ -189,7 +212,7 @@ void multiply_rows(const PackedWeights<kScales> *w, const PreparedInputs *y, int
 
 #else
 
-/** The rounding of Q8_0. Returns the scale, in full precision. */
+/** Rounds 64 inputs and returns their scale. */
 inline float round_inputs(const float *x, int8_t *rounded) {
     float peak = 0.0f;
     for (int j = 0; j < kInputColumns; ++j) peak = std::max(peak, std::fabs(x[j]));
@@ -214,7 +237,8 @@ void multiply_rows(const PackedWeights<kScales> *w, const PreparedInputs *y, int
                         int32_t acc = -y->sum[k][i];
                         for (int j = k * kInputColumns; j < (k + 1) * kInputColumns; ++j) {
                             const uint8_t byte = w->bits[j / kStep][r / kHalf][4 * (r % kHalf) + j % 4];
-                            acc += ((byte >> (2 * (j % kStep / 4))) & 3) * y->values[j / 4][i][j % 4];
+                            const int8_t value = y->values[PreparedInputs::place(j, i, kCount)];
+                            acc += ((byte >> (2 * (j % kStep / 4))) & 3) * value;
                         }
                         part[i][r] += static_cast<float>(acc) * y->scale[k][i];
                     }
@@ -291,7 +315,7 @@ void ternary_prepare(const float *inputs, size_t input_stride, int64_t n_columns
                 const float scale = round_inputs(x, rounded);
                 int32_t sum = 0;
                 for (int j = 0; j < kInputColumns; ++j) {
-                    out->values[(k * kInputColumns + j) / 4][i][j % 4] = rounded[j];
+                    out->values[PreparedInputs::place(k * kInputColumns + j, i, count)] = rounded[j];
                     sum += rounded[j];
                 }
                 out->scale[k][i] = scale;
