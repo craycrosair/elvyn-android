@@ -2,10 +2,6 @@
 
 In order. Each item says what must be true to call it done. Finding details are in [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md).
 
-## 0. Get CI running
-
-Owner: resolve the GitHub billing or spending-limit problem, then re-run the failed workflow. Done when both jobs pass.
-
 ## 1. Run on a device or emulator
 
 Everything below depends on this. Use a test install with no real data.

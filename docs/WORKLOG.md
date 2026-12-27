@@ -75,3 +75,6 @@
 | Full gate | `./gradlew test :app:assembleDebug :app:assembleRelease :core:database:assembleDebugAndroidTest :app:lintDebug :app:lintRelease --continue` | 0 | 5m 34s; 45/45 tests; lint 0 errors / 25 warnings per variant. |
 | Secret scan | gitleaks 8.30.1 | 0 | No leaks. LAN address and home paths in older notes were replaced by placeholders. |
 | Device | `adb devices -l` | 0 | None attached. No device tests run. |
+| Publish | `git push` to `craycrosair/elvyn-android` | 0 | Initial commit `655f02f`. Created private, then made public at the owner's request. |
+| Fresh clone | Same full gate in a new clone | 0 | 10m 52s; 45/45 tests; APKs and lint pass. An earlier attempt failed because it filled the RAM-backed `/tmp`. APK hashes differ from the main checkout, so builds are not reproducible across paths. |
+| CI | GitHub Actions run 52105740177 | 0 | Both jobs passed. |

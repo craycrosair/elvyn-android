@@ -35,7 +35,7 @@ Use a test install. Factory reset and instrumentation can delete app data.
 
 `.github/workflows/ci.yml` runs on pushes to `main` and `develop`, on pull requests and on demand: secret scan, static checks, unit tests, all three APK builds and lint. It uses no signing keys, publishes no APKs and has no device tests. Actions are pinned to commit hashes.
 
-**CI has never run.** The first run ([52103507911](https://github.com/craycrosair/elvyn-android/actions/runs/52103507911)) was rejected before any step started because of a billing or spending-limit problem on the GitHub account. The owner must fix that under Billing & plans, then use Re-run jobs. Treat the workflow as unproven until a run passes.
+**CI works.** The first successful run was [52105740177](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177) on commit `7ba8061`, 2026-12-27: both jobs passed, the build in 19 minutes. The run before it was refused because of an account billing problem while the repository was private; that may return if it is made private again.
 
 ## Record keeping
 

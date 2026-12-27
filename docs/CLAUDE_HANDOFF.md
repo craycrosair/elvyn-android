@@ -2,7 +2,7 @@
 
 Last updated 2026-12-27, when the repository was created. For the commit, use `git log`.
 
-**CI has never run.** The first run ([52103507911](https://github.com/craycrosair/elvyn-android/actions/runs/52103507911)) was rejected before any step started because of a billing or spending-limit problem on the GitHub account. The owner must fix that under Billing & plans, then use Re-run jobs. Treat the workflow as unproven until a run passes.
+**CI works.** The first successful run was [52105740177](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177) on commit `7ba8061`, 2026-12-27: both jobs passed, the build in 19 minutes. The run before it was refused because of an account billing problem while the repository was private; that may return if it is made private again.
 
 **1. Overview.** ELVYN is a local-first Android assistant. See [README](../README.md).
 
