@@ -1,0 +1,28 @@
+name: Speed probe
+on:
+  push:
+    branches: [chore/speed-probe]
+permissions:
+  contents: read
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: ./scripts/bootstrap_native.sh
+      - run: |
+          lscpu | head -20; grep -m1 Features /proc/cpuinfo; nproc
+          sudo apt-get install -y clang ninja-build > /dev/null
+          i=0
+          for v in armv8-a armv8.2-a+dotprod+fp16 armv8.6-a+dotprod+fp16+i8mm; do
+            cmake -S third_party/llama.cpp -B /tmp/b$i -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+              -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_KLEIDIAI=ON -DGGML_CPU_ARM_ARCH=$v -DBUILD_SHARED_LIBS=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF | grep -i "arm\|kleidi" | head -5
+            cmake --build /tmp/b$i --target llama-bench 2>&1 | tail -1
+            ls -l /tmp/b$i/ggml/src/libggml-cpu.a; i=$((i+1))
+          done
+      - run: |
+          curl -sfL -o /tmp/a.gguf https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf
+          curl -sfL -o /tmp/b.gguf https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
+          for m in a b; do for i in 0 1 2; do echo "== $m variant $i"; $(find /tmp/b$i -name llama-bench -type f) -m /tmp/$m.gguf -p 256 -n 32 -t 4 -r 2 -b 256 -ub 128 2>/dev/null | grep "pp\|tg"; done; done
