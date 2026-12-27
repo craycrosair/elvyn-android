@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads the default model of each work mode, or only the catalog ids given, checks size and SHA-256 against
-# ModelCatalog.kt, then loads it with the pinned llama.cpp and asks it one question.
+# ModelCatalog.kt, then loads it with the pinned llama.cpp and asks it two questions.
 # Needs about 3 GB of free disk per model, cmake, a C++20 compiler and the checkout from scripts/bootstrap_native.sh.
 # Files go under build/, which Git ignores, and each model is removed after its check.
 set -euo pipefail

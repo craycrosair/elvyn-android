@@ -7,7 +7,7 @@ flowchart TD
   UI["Compose screens + MainViewModel (:app)"] --> C["ElvynContainer (manual DI, one per process)"]
   C --> GEN["GenerationSessionController"]
   GEN --> INF[":core:inference InferenceCoordinator"]
-  INF --> JNI["LlamaNativeBridge (JNI)"] --> CPP["elvyn_llama.cpp + elvyn_prompt.cpp"] --> LL["llama.cpp v1.2.0"]
+  INF --> JNI["LlamaNativeBridge (JNI)"] --> CPP["elvyn_llama.cpp + elvyn_prompt.cpp + elvyn_prompt_cache.cpp"] --> LL["llama.cpp v1.2.0"]
   C --> MEM[":core:memory MemoryEngine"]
   C --> AG[":core:agent ToolPolicyExecutor, AgentTaskRunner, ContextAssembler"]
   C --> DOC[":core:documents LocalDocumentParser"]
@@ -52,14 +52,13 @@ This is the stable conceptual architecture. `MAP.md` records actual module and f
 
 ## Context assembly order
 
-Build a deterministic prompt within the selected model's actual token budget. The blueprint proposes this priority order:
-1. Identity and personality instructions.
+Build a deterministic prompt within the selected model's actual token budget. What stays the same between messages comes first, because the model skips a beginning it has already read (ADR-020):
+1. Identity and personality instructions, then the work mode's instructions.
 2. Active project instructions.
-3. Pinned global identity and relevant project decisions.
-4. Relevant retrieved memories and document chunks with provenance.
-5. Active skill instructions, loaded progressively.
-6. Rolling conversation/project summaries.
-7. Recent verbatim messages, reserving output tokens.
+3. Pinned memories, fenced.
+4. Rolling conversation summary.
+5. Recent verbatim messages, reserving output tokens. The start moves four messages at a time.
+6. The newest message: skill instructions, retrieved memories and document chunks with provenance (both fenced), then the user's words.
 
 The exact token allocations must be tuned per model/template and verified against real tokenization. Do not assume the same tokenizer or chat template across models.
 

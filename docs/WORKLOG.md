@@ -103,3 +103,14 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Full gate | CI run 52117442710 on `037d05c` | 0 | Unit tests (54 in the source), native host test, three APKs and lint. |
 | Real models | Mode models run 52117442781 on `037d05c` | 0 | Three downloads match size and SHA-256, load and answer one question without thinking. |
 | Device | `adb` not available | - | No device tests run. The new screens have no automated UI test. |
+
+## 2026-12-27 — Faster Reply Start
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Reproduction | `elvyn_prompt_cache_test` with snapshots switched off | 1 | The Qwen3.5-type model read all 416 tokens of the chat again (BUG-042). |
+| Fix | `elvyn_prompt_cache.cpp`, `SkillsAndContext.kt` | - | Snapshots of the recurrent state; stable beginning of the prompt (ADR-020). |
+| Native host tests | `./scripts/native_host_tests.sh` | 0 | Both tests pass; at most 66 of up to 416 tokens read per message. |
+| Real models | Mode models run 52118699895 on `3b142f6` | 0 | Second question: 44 of 107 tokens read on both Qwen3.5-4B files, 16 of 105 on Granite. Snapshots: 105 MB for Qwen, none for Granite. |
+| Full gate | CI run 52118699901 on `3b142f6` | 0 | Unit tests (56 in the source), native host tests, three APKs and lint. |
+| Device | `adb` not available | - | No device tests run. |

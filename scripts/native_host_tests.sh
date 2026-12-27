@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds and runs the native tests that need no Android SDK, device or model weights.
-# Unoptimised on purpose: it compiles much faster and the tests only tokenise.
+# Unoptimised on purpose: it compiles much faster and the test models are tiny.
 # Needs cmake, a C++20 compiler and the checkout from scripts/bootstrap_native.sh.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -11,5 +11,5 @@ cmake -S core/inference/src/test/cpp -B "$BUILD" \
     -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
     -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF \
     -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
-cmake --build "$BUILD" --target elvyn_prompt_test --parallel "$(nproc)"
+cmake --build "$BUILD" --target elvyn_prompt_test elvyn_prompt_cache_test --parallel "$(nproc)"
 ctest --test-dir "$BUILD" --output-on-failure --no-tests=error
