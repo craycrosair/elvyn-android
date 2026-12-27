@@ -1,0 +1,79 @@
+name: Emulator
+
+# Runs the database tests and the optimised app on an x86_64 emulator. It shows that things work, not how fast a phone is.
+on:
+  pull_request:
+    paths:
+      - app/**
+      - core/**
+      - gradle/**
+      - '*.gradle.kts'
+      - gradle.properties
+      - scripts/emulator_self_test.sh
+      - third_party/llama.cpp.pin
+      - .github/workflows/emulator.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install Android packages
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          "$SDK" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.31.6" \
+            "platform-tools" "emulator" "system-images;android-34;default;x86_64" > /dev/null
+
+      - name: Fetch pinned llama.cpp
+        run: ./scripts/bootstrap_native.sh
+
+      - name: Build the optimised app with its self-test
+        run: >
+          ./gradlew :app:assembleRelease :core:database:assembleDebugAndroidTest
+          -Pelvyn.abis=x86_64 -Pelvyn.selfTest=true --console=plain
+
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name test \
+            --package "system-images;android-34;default;x86_64" --device pixel_7 > /dev/null
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -cores 4 -memory 6144 -partition-size 8192 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' \
+            || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell settings put global window_animation_scale 0
+
+      - name: Database tests and app self-test
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          ./scripts/emulator_self_test.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-self-test
+          retention-days: 7
+          if-no-files-found: ignore
+          path: build/emulator-self-test/

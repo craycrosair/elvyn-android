@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Adds the end-to-end self-test to the release build. Only scripts/emulator_self_test.sh sets it.
+val selfTest = (findProperty("elvyn.selfTest") as String?).toBoolean()
+
 android {
     namespace = "com.elvyn.app"
     compileSdk = 36
@@ -43,6 +46,19 @@ android {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (selfTest) {
+                // An emulator installs only signed packages. This is the machine's own throwaway debug key.
+                signingConfig = signingConfigs.getByName("debug")
+                applicationIdSuffix = ".selftest"
+            }
+        }
+    }
+
+    if (selfTest) {
+        sourceSets.getByName("release") {
+            manifest.srcFile("src/selftest/AndroidManifest.xml")
+            kotlin.srcDir("src/selftest/kotlin")
+            assets.srcDir("src/selftest/assets")
         }
     }
 

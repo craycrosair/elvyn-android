@@ -1,0 +1,226 @@
+package com.elvyn.app.selftest
+
+import android.os.Bundle
+import android.util.Log
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
+import com.elvyn.app.ElvynApplication
+import com.elvyn.app.ElvynContainer
+import com.elvyn.app.ElvynUiState
+import com.elvyn.app.MainViewModel
+import com.elvyn.core.common.ChatMessage
+import com.elvyn.core.common.DocumentParseStatus
+import com.elvyn.core.common.MemoryLayer
+import com.elvyn.core.common.MessageRole
+import com.elvyn.core.common.MessageStatus
+import com.elvyn.core.models.ModelCatalog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.concurrent.thread
+
+/**
+ * Drives the real app, in the same optimised build people install, on an emulator or a test phone with no data on it.
+ * It ends with a factory reset. Started by scripts/emulator_self_test.sh; no normal build contains it.
+ */
+class SelfTestActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+    private val state: ElvynUiState get() = vm.state.value
+    private val container: ElvynContainer get() = checkNotNull((application as ElvynApplication).container) { "no container" }
+    private var failures = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val phase = intent.getStringExtra("phase") ?: "first"
+        if (savedInstanceState != null) return
+        thread(name = "self-test") {
+            runBlocking {
+                step("the encrypted database opens") { await(60) { !it.isInitializing && it.initError == null } }
+                if (phase == "first") firstRun() else afterProcessDeath()
+            }
+            Log.i(TAG, "DONE phase=$phase failures=$failures")
+        }
+    }
+
+    private suspend fun firstRun() {
+        ui { vm.completeOnboarding() }
+        step("onboarding is remembered") { await(10) { it.onboardingCompleted == true } }
+        documents()
+        memories()
+        step("a model downloads, passes its hash check and loads") {
+            ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
+            val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transferLabel == null }.installedModels.first { it.id == MODEL }
+            ui {
+                vm.updateDefaultSettings(state.defaultSettings.copy(maxNewTokens = 300, contextLength = 2048, enableThinking = false))
+                vm.loadModel(installed, state.defaultSettings.copy(maxNewTokens = 300, contextLength = 2048, enableThinking = false))
+            }
+            await(300) { it.loadedModel?.modelId == MODEL || it.errorBanner != null }
+            await(10) { it.defaultSettings.maxNewTokens == 300 }.let { check(it.loadedModel != null) { it.errorBanner.orEmpty() } }
+            state.loadedModel!!.backendDescription
+        }
+        replies()
+    }
+
+    private suspend fun documents() {
+        val expected = listOf(
+            Triple("plain.pdf", DocumentParseStatus.OK, listOf("blue heron", "copper kettles")),
+            Triple("cjk.pdf", DocumentParseStatus.OK, listOf("北京的秋天很美", "臺灣的夜市很熱鬧", "東京の春は美しい", "서울의 가을 하늘")),
+            Triple("embedded-font.pdf", DocumentParseStatus.OK, listOf("Привет", "Ωmega", "naïve café")),
+            Triple("owner-locked.pdf", DocumentParseStatus.ENCRYPTED, emptyList()),
+            Triple("password.pdf", DocumentParseStatus.ENCRYPTED, emptyList()),
+            Triple("scanned.pdf", DocumentParseStatus.SCANNED_NO_TEXT, emptyList()),
+            Triple("note.docx", DocumentParseStatus.OK, listOf("green lantern")),
+        )
+        for ((name, status, texts) in expected) step("document $name") {
+            val uri = SelfTestFiles.copyAsset(this, name)
+            ui { vm.importDocumentFromUri(uri) }
+            val record = await(60) { s -> s.documents.any { it.displayName == name } }.documents.first { it.displayName == name }
+            check(record.parseStatus == status) { "${record.parseStatus}: ${record.parseMessage}" }
+            val parsed = container.documentParser.parseBytes(SelfTestFiles.file(this, name).readBytes(), name, "", null)
+            val all = parsed.chunks.joinToString("\n") { it.content }
+            for (text in texts) check(text in all) { "'$text' missing in: ${all.take(200)}" }
+            record.parseMessage
+        }
+        step("document text can be searched") {
+            check(container.repository.searchDocumentChunksScoped("heron", null).single().documentName == "plain.pdf")
+        }
+    }
+
+    private suspend fun memories() {
+        step("a memory survives an encrypted backup, a delete and an import") {
+            ui { vm.addManualMemory("my favourite tea is lapsang", MemoryLayer.SEMANTIC, false) }
+            val saved = await(10) { s -> s.memories.any { "lapsang" in it.content } }.memories.first { "lapsang" in it.content }
+            val backup = SelfTestFiles.uri(this, "backup.elvyn")
+            ui { vm.exportEncryptedMemories(backup, "correct horse battery") }
+            await(60) { it.statusBanner?.contains("backup exported") == true || it.errorBanner != null }.let { check(it.errorBanner == null) { it.errorBanner!! } }
+            ui { vm.deleteMemory(saved.id) }
+            await(10) { s -> s.memories.none { "lapsang" in it.content } }
+            ui { vm.importEncryptedMemories(backup, "wrong password") }
+            await(60) { it.errorBanner != null }
+            ui { vm.clearBanners(); vm.importEncryptedMemories(backup, "correct horse battery") }
+            await(60) { s -> s.memories.any { "lapsang" in it.content } }
+            "ok"
+        }
+    }
+
+    private suspend fun replies() {
+        step("a long reply appears while it is being written") {
+            send("Write a long story about a lighthouse keeper. Use many paragraphs.")
+            val lengths = mutableSetOf<Int>()
+            await(300) { lengths += vm.peekStreamingFrame().first.length; !it.isGenerating }
+            val reply = lastReply()
+            check(lengths.size > 10) { "only ${lengths.size} updates were visible" }
+            check(reply.status == MessageStatus.COMPLETE || reply.status == MessageStatus.INCOMPLETE) { "${reply.status}: ${reply.content}" }
+            val tokens = reply.tokenStats?.decodeTokens ?: 0
+            check(tokens > 70) { "$tokens tokens: ${reply.content}" }
+            "$tokens tokens, ${lengths.size} updates"
+        }
+        step("the next message reads only what is new") {
+            send("Give the keeper a name. Answer in one sentence.")
+            await(300) { !it.isGenerating }
+            val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
+            check(stats.prefixReusedTokens > stats.promptTokens / 2) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+            "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens"
+        }
+        step("Stop ends a reply that is being written and keeps its text") {
+            send("Write a long poem about the sea with at least forty lines.")
+            await(120) { vm.peekStreamingFrame().first.length > 20 }
+            val ms = stopAndMeasure()
+            val reply = lastReply()
+            check(reply.status == MessageStatus.CANCELLED && reply.content.length > 20) { "${reply.status}: ${reply.content}" }
+            "$ms ms"
+        }
+        step("Stop works before the first word") {
+            send("Write another long poem about mountains.")
+            val ms = stopAndMeasure()
+            check(lastReply().status == MessageStatus.CANCELLED) { "${lastReply().status}: ${lastReply().content}" }
+            "$ms ms"
+        }
+        step("a double tap sends once") {
+            val before = questions()
+            ui { vm.sendMessage("Say hello."); vm.sendMessage("Say hello.") }
+            await(20) { it.isGenerating }
+            await(300) { !it.isGenerating }
+            check(questions() == before + 1) { "$before questions became ${questions()}" }
+        }
+        step("Regenerate answers the same question again") {
+            val before = questions()
+            val old = lastReply().id
+            ui { vm.regenerateLast() }
+            await(20) { it.isGenerating }
+            await(300) { !it.isGenerating }
+            check(questions() == before) { "$before questions became ${questions()}" }
+            check(lastReply().id != old && state.messages.none { it.id == old }) { "the old answer is still in the chat" }
+        }
+        step("a message that is too long says so") {
+            send((1..6000).joinToString(" ") { "word$it" }, starts = false)
+            await(120) { !it.isGenerating && it.errorBanner != null }
+            check(lastReply().status == MessageStatus.ERROR) { lastReply().status.name }
+            state.errorBanner.orEmpty()
+        }
+    }
+
+    private suspend fun afterProcessDeath() {
+        step("the chat and the documents are still there") {
+            await(20) { it.messages.isNotEmpty() && it.documents.isNotEmpty() }
+            check(state.messages.any { "lighthouse" in it.content })
+        }
+        step("the app knows Android closed it and loads the model again") {
+            check(await(20) { it.evictedRecord != null }.evictedRecord?.modelId == MODEL)
+            ui { vm.restoreEvictedModel() }
+            await(300) { it.loadedModel != null || it.errorBanner != null }.let { check(it.loadedModel != null) { it.errorBanner!! } }
+        }
+        step("factory reset leaves nothing and the app starts fresh") {
+            send("Write a very long story about a train.")
+            ui { vm.factoryResetAllData() }
+            val report = await(120) { it.lastResetReport != null }.lastResetReport!!
+            check(report.allClean) { report.steps.filterNot { it.succeeded }.joinToString { "${it.step}: ${it.detail}" } + report.remainingOwnedPaths }
+            await(60) { it.onboardingCompleted == false && it.messages.isEmpty() && it.memories.isEmpty() && it.installedModels.isEmpty() }
+            ui { vm.createProject("After reset", "", "") }
+            await(20) { s -> s.projects.any { it.name == "After reset" } }
+            "ok"
+        }
+    }
+
+    private fun lastReply(): ChatMessage = state.messages.last { it.role == MessageRole.ASSISTANT }
+    private fun questions() = state.messages.count { it.role == MessageRole.USER }
+
+    private suspend fun send(text: String, starts: Boolean = true) {
+        ui { vm.clearBanners(); vm.sendMessage(text) }
+        if (starts) await(30) { it.isGenerating }
+    }
+
+    private suspend fun stopAndMeasure(): Long {
+        val start = System.currentTimeMillis()
+        ui { vm.stopGeneration() }
+        await(20) { !it.isGenerating }
+        return System.currentTimeMillis() - start
+    }
+
+    private suspend fun ui(block: () -> Unit) = withContext(Dispatchers.Main) { block() }
+
+    private suspend fun await(seconds: Int, condition: (ElvynUiState) -> Boolean): ElvynUiState =
+        withTimeoutOrNull(seconds * 1000L) {
+            while (!condition(state)) delay(25)
+            state
+        } ?: error("timed out after $seconds s (error=${state.errorBanner}, status=${state.statusBanner}, inference=${state.inferenceState})")
+
+    private suspend fun step(name: String, block: suspend () -> Any?) {
+        try {
+            val detail = block()
+            Log.i(TAG, "PASS $name" + if (detail is String) " | $detail" else "")
+        } catch (e: Throwable) {
+            failures++
+            Log.e(TAG, "FAIL $name | ${e.message}", e)
+        }
+    }
+
+    private companion object {
+        const val TAG = "ElvynSelfTest"
+        const val MODEL = "qwen3-06b-q4km"
+    }
+}
