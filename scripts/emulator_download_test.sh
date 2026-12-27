@@ -36,6 +36,11 @@ finished() { notes | grep -q "Downloaded '"; }
 checking() { notes | grep -q "Checking the file"; }
 adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r' || true; }
 
+kill_app() { # pidof and kill in one step, because the pid can change
+    adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"
+    sleep 1
+}
+
 moves() { # what happened, seconds, least MiB that must be there already
     local start="" now="" least="${3:-0}" from=$SECONDS
     for _ in $(seq "$2"); do
@@ -157,15 +162,32 @@ sleep 5
 if adb shell am stack list | grep -q "$PKG/"; then fail "the task is still there"; fi
 moves "after swiping the app away" 120 "${before:-1}"
 
-echo "== Killed"
-before=$(seen)
-adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
-moves "after the process was killed" 240 "${before:-1}"
-before=$(seen)
-adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
-moves "after it was killed again at once" 420 "${before:-1}"
-# Which job went on: 1 is the one the user started, 2 the one that steps in for it on Android 14.
-adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | grep -E "(START|STOP).*$PKG" | tail -8 || true
+echo "== Killed while the screen is off"
+# Android 14 and later do not start the job of a killed process again by themselves, and with the screen off they put
+# their own timers back by minutes. With the screen on, luck can hide that.
+adb shell dumpsys battery unplug > /dev/null
+for n in $(seq "${KILLS:-3}"); do
+    adb shell input keyevent KEYCODE_SLEEP; sleep 5
+    before=$(seen)
+    kill_app
+    moves "after kill $n" 150 "${before:-1}"
+done
+adb shell dumpsys battery reset > /dev/null
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | grep -E "(START|STOP).*$PKG" | tail -12 || true
+
+if [ "$sdk" -ge 34 ]; then
+    echo "== Killed, and Android forgot the download"
+    before=$(seen)
+    kill_app
+    adb shell cmd jobscheduler cancel "$PKG" 1; adb shell cmd jobscheduler cancel "$PKG" 2 || true
+    sleep 75
+    if [ -z "$(adb shell pidof "$PKG")" ] && [ -z "$(seen)" ]; then pass "nothing runs"; else fail "this is not the case to test"; fi
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null
+    moves "after opening the app" 60 "${before:-1}"
+    adb shell input keyevent KEYCODE_HOME; sleep 15
+    moves "in another app after that" 20
+fi
 
 echo "== The rest of the file"
 slow off

@@ -1,6 +1,7 @@
 package com.elvyn.app
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,6 +22,7 @@ import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -51,27 +53,12 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun scheduleJob(): Boolean = try {
         // Scheduling the same job again would stop the one that runs.
-        DownloadJobService.isRunning || (scheduler.schedule(
-            jobInfo(JOB_ID)
-                .setUserInitiated(true)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .build(),
-        ) == JobScheduler.RESULT_SUCCESS).also { if (it) scheduler.schedule(spareJob()) }
+        DownloadJobService.JOB_ID in DownloadJobService.running || scheduler.schedule(
+            DownloadJobService.job(context, DownloadJobService.JOB_ID).setUserInitiated(true).build(),
+        ) == JobScheduler.RESULT_SUCCESS
     } catch (_: RuntimeException) {
         false
     }
-
-    /**
-     * After the process of a running job was killed, Android 14 keeps the job as ready but does not start it again. This
-     * ordinary job looks now and then. It ends at once while the other one runs, and otherwise does its work, for the ten
-     * minutes or so that Android gives it each time.
-     */
-    private fun spareJob() = jobInfo(SPARE_JOB_ID)
-        .setMinimumLatency(LOOK_AFTER_MS)
-        .setBackoffCriteria(LOOK_AFTER_MS, JobInfo.BACKOFF_POLICY_LINEAR)
-        .build()
-
-    private fun jobInfo(id: Int) = JobInfo.Builder(id, ComponentName(context, DownloadJobService::class.java))
 
     private fun startService(isDownload: Boolean) {
         try {
@@ -83,14 +70,10 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
 
     override fun release() {
         // The service sees for itself that nothing is left. Stopping it before its first line ran would end the app.
-        scheduler.cancel(JOB_ID)
-        scheduler.cancel(SPARE_JOB_ID)
-    }
-
-    companion object {
-        const val JOB_ID = 1
-        const val SPARE_JOB_ID = 2
-        private const val LOOK_AFTER_MS = 60_000L
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        scheduler.cancel(DownloadJobService.JOB_ID)
+        scheduler.cancel(DownloadJobService.SPARE_JOB_ID)
+        RestartReceiver.stopLooking(context)
     }
 }
 
@@ -101,24 +84,18 @@ class DownloadJobService : JobService() {
     private val work = mutableMapOf<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
-        if (params.jobId == AndroidTransferKeeper.SPARE_JOB_ID) {
-            // Gone when the download is over, and when the user stopped the app in the list of active apps.
-            if (getSystemService(JobScheduler::class.java).getPendingJob(AndroidTransferKeeper.JOB_ID) == null) return false
-            if (isRunning || getSystemService(ConnectivityManager::class.java).activeNetwork == null) {
-                jobFinished(params, true)
-                return true
-            }
-        } else {
-            isRunning = true
-            show(params, null)
-        }
+        if (params.jobId == SPARE_JOB_ID && JOB_ID in running) return false
+        running = running + params.jobId
+        RestartReceiver.lookAgainLater(this)
+        show(params, null)
         work[params.jobId] = scope.launch {
             // Android may have started a new process only for this.
             val transfers = elvyn.awaitContainer()?.transfers
             transfers?.resume()
             transfers?.untilStopped { show(params, it) }
             ended(params)
-            // A paused download is tried again by Android after a while.
+            // It is over, or it gave up for now and Android tries this job again after a while.
+            RestartReceiver.stopLooking(this@DownloadJobService)
             jobFinished(params, transfers?.state?.value != null)
         }
         return true
@@ -130,7 +107,7 @@ class DownloadJobService : JobService() {
 
     private fun ended(params: JobParameters) {
         work.remove(params.jobId)
-        if (params.jobId == AndroidTransferKeeper.JOB_ID) isRunning = false
+        running = running - params.jobId
     }
 
     /** From Wi-Fi to mobile data, for example. The connection breaks, and the download continues on a new one. */
@@ -153,10 +130,54 @@ class DownloadJobService : JobService() {
     }
 
     companion object {
-        /** Whether the job that the user started runs now. */
+        /** The job that the user started. */
+        const val JOB_ID = 1
+
+        /** An ordinary job, which Android gives ten minutes or so at a time. See [RestartReceiver]. */
+        const val SPARE_JOB_ID = 2
+
+        /** The jobs that run in this process now. */
         @Volatile
-        var isRunning = false
+        var running = emptySet<Int>()
             private set
+
+        fun job(context: Context, id: Int): JobInfo.Builder =
+            JobInfo.Builder(id, ComponentName(context, DownloadJobService::class.java)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+    }
+}
+
+/**
+ * Looks once a minute whether a download still runs.
+ *
+ * When the process of a job is killed, Android 14 keeps the job as ready but looks at it again only when something else
+ * happens. The timer of a second job does not help: it waits for up to an hour while the screen is off. This alarm does
+ * not wait, and a job that is scheduled anew is looked at right away. The user's own job cannot be scheduled from here,
+ * because Android accepts it only while the app is visible.
+ */
+class RestartReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        // Gone when the download is over, and when the user stopped the app in the list of active apps.
+        if (scheduler.getPendingJob(DownloadJobService.JOB_ID) == null) return
+        if (DownloadJobService.running.isEmpty()) {
+            scheduler.schedule(DownloadJobService.job(context, DownloadJobService.SPARE_JOB_ID).build())
+            // Without a connection both jobs wait for one, and Android does look at them then.
+            if (context.getSystemService(ConnectivityManager::class.java).activeNetwork == null) return
+        }
+        lookAgainLater(context)
+    }
+
+    companion object {
+        private const val LOOK_AFTER_MS = 60_000L
+
+        fun lookAgainLater(context: Context) = context.getSystemService(AlarmManager::class.java)
+            .setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + LOOK_AFTER_MS, intent(context))
+
+        fun stopLooking(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(intent(context))
+
+        private fun intent(context: Context) =
+            PendingIntent.getBroadcast(context, 0, Intent(context, RestartReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
     }
 }
 
