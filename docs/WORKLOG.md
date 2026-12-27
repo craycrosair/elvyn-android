@@ -179,3 +179,22 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Texts | Licence files in the pinned llama.cpp, the PDFBox 2.0.27 jar, the Bouncy Castle jar, SQLCipher's licence page and the Unicode licence in the JDK | 0 | 12 entries, 35 KB, about 9 KB in the APK. |
 | Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 130 tests, 0 failed (128 before). |
 | Device | `adb` not available | - | The screen has not been opened on a device. |
+
+## 2026-12-27 — A Smaller App (ADR-023)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Measurement | `scripts/apk_size_report.py` on the unsigned release of `main` at `714ed20` | 0 | 32,879,998 bytes: 13.6 MB native for emulators, 12.8 MB native for phones, 4.5 MB code, 1.6 MB PDF character maps and fonts. |
+| Comparison | The engine alone, arm64, five ways in CI | 0 | As before 9.43 MB plus 1.25 MB C++ runtime. Exports hidden and runtime inside 7.24. Cold parts for size 6.94. With link-time optimisation 6.37. |
+| Result | CI build of the branch | 0 | Phone APK 14,158,098 bytes, 57% smaller. No screen, model type, document type or language removed. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-27 — Faster Maths And Stop (ADR-024)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Comparison | `llama-bench` on an ARM server in CI, 4 threads, 8 builds, 4 models | 0 | See ADR-024. KleidiAI stays; matrix instructions add nothing for the catalog models. |
+| Fix | `elvyn_cpu.cpp`, `fast_cpu.cmake`, `exports.map`, `elvyn_prompt_cache.cpp`, `elvyn_llama.cpp` | - | See BUG-048. |
+| Native tests | `scripts/native_host_tests.sh` on x86 and in CI on ARM | 0 | 4 of 4. |
+| Real models | `scripts/check_mode_models.sh` in CI on ARM, with the fast library | 0 | All three load, answer sensibly and reuse the first question. Writing 13.9 (Everyday), 19.5 (Coding) and 16.0 (Pentest) tokens a second on that server, not a phone. |
+| Device | `adb` not available | - | No phone run. |
