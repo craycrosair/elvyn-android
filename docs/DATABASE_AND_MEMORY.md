@@ -44,6 +44,8 @@ flowchart LR
 
 Entries that earlier versions saved by mistake go back to `PENDING_REVIEW` at start-up and on import. Nothing is deleted by that step.
 
+Memories reach the prompt in two places, the pinned block and the newest message (ADR-020). Both are read from the database for every message, so a deleted memory leaves both. The prompt cache reuses only a beginning that is still identical, so what the model read of a deleted memory no longer counts; the text can stay in RAM until the next message or until the model is unloaded.
+
 **What still holds the text:** chats, agent receipts, and exported backups. In the same chat the model can still read it. Importing an older backup restores the memory. The revision history of a memory that was edited to say something else is not searched.
 
 Other open issues: AUD-014, AUD-018, AUD-022, AUD-024.

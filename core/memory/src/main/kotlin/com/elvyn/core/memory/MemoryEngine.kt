@@ -407,8 +407,7 @@ class MemoryEngine(
         var usedTokens = 0
         val sb = StringBuilder()
         for (hit in merged.values) {
-            val line = "- [${hit.memory.layer.label} | ${hit.memory.scope.name} | rev ${hit.memory.revision}] ${hit.memory.content}"
-            val fenced = TextSafety.fenceUntrustedData("memory", hit.memory.id, line)
+            val fenced = renderForPrompt(hit)
             val cost = TextSafety.estimateTokens(fenced)
             if (usedTokens + cost > tokenBudget && selected.isNotEmpty()) break
             selected += hit
@@ -416,6 +415,12 @@ class MemoryEngine(
             sb.appendLine(fenced)
         }
         return selected to sb.toString().trim()
+    }
+
+    /** One memory as fenced data, exactly as [retrieveForContext] writes it. */
+    fun renderForPrompt(hit: MemoryRetrievalHit): String {
+        val line = "- [${hit.memory.layer.label} | ${hit.memory.scope.name} | rev ${hit.memory.revision}] ${hit.memory.content}"
+        return TextSafety.fenceUntrustedData("memory", hit.memory.id, line)
     }
 
     /**

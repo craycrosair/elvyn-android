@@ -168,6 +168,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/ForgetMatcher.kt` | :core:memory | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/ForgetDefectTest.kt` | :core:memory | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/ForgetRequestTest.kt` | :core:memory | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
+| `core/agent/src/test/kotlin/com/elvyn/core/agent/ForgetPromptTest.kt` | :core:agent | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/InMemoryMemoryStore.kt` | :core:memory | REVIEWED_NO_ISSUES | - | Added | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/MemoryBenchmarkEvalTest.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/MemoryEvaluationTest.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests |

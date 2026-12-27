@@ -1,9 +1,11 @@
 # ELVYN Status
 
-## Current (2026-12-27, after the AUD-002 and AUD-003 fixes)
+## Current (2026-12-27, with work modes and Forget)
 
 - **Verdict:** ready for device testing, not release-ready. Nothing in this revision has run on a device.
-- **Verified in CI:** 46/46 unit tests before the AUD-002 fix, which adds 17, and the native prompt test ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)); debug, unsigned release and AndroidTest APKs build; lint passes with 0 errors (25 warnings per variant at the last local run).
+- **Work modes:** a chat can be Everyday, Coding or Pentest, each with its own model (ADR-019). The three models match the catalog, load with the pinned llama.cpp and answer on a CI computer ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52117442781)). Their speed and memory use on the phone are unknown.
+- **Reply start:** a follow-up message reads only the newest part of the chat, also on Qwen3.5 (ADR-020, BUG-042). Checked with the real models on a CI computer ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52118699895)); the time saved on the phone is not measured.
+- **Verified in CI:** all 56 unit tests of `main` and both native tests; the Forget fix adds 18 more ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52118699901)); debug, unsigned release and AndroidTest APKs build; lint passes with 0 errors (25 warnings per variant at the last local run).
 - **CI:** passing ([first good run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)). A fresh clone also builds locally with the same commands.
 - **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-002 (Forget), AUD-003 (control-token injection), 004, 005, 006, 030 and 034.
 - **Forget (AUD-002):** "Forget …" now lists matches and deletes what the owner confirms (ADR-018). Host-tested; the card and the delete have not run on a device.

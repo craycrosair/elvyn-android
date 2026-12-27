@@ -51,4 +51,4 @@ export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/Android/Sdk
 
 ## Opening task for the next session
 
-> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 63 tests pass. If a device or emulator is attached, do NEXT_WORK section 1. If not, start on the medium findings in the order of NEXT_WORK section 3. Work on a branch and report what you verified and what you did not.
+> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 74 tests pass. If a device or emulator is attached, do NEXT_WORK section 1. If not, start on the medium findings in the order of NEXT_WORK section 3. Work on a branch and report what you verified and what you did not.

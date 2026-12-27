@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -65,6 +66,8 @@ import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
+import com.elvyn.core.common.ModelCatalogEntry
+import com.elvyn.core.common.WorkMode
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
@@ -76,6 +79,7 @@ import com.elvyn.core.designsystem.StatusDot
 import com.elvyn.core.designsystem.mascot.ElvynMascot
 import com.elvyn.core.designsystem.rimLight
 import com.elvyn.core.inference.InferenceState
+import com.elvyn.core.models.ModeModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +104,9 @@ fun ChatScreen(
     onImportDocument: (Uri) -> Unit,
     onLoadModel: (InstalledModel, GenerationSettings?) -> Unit,
     onUnloadModel: () -> Unit,
+    onChooseMode: (WorkMode?) -> Unit,
+    onDownloadCatalog: (ModelCatalogEntry) -> Unit,
+    onDismissModeDownload: () -> Unit,
     onSelectProject: (String?) -> Unit,
     onNavigate: (String) -> Unit,
 ) {
@@ -107,6 +114,7 @@ fun ChatScreen(
     var showHistorySheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showProjectSheet by remember { mutableStateOf(false) }
+    var showModeSheet by remember { mutableStateOf(false) }
     var renamingConvId by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("") }
@@ -239,6 +247,12 @@ fun ChatScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ContextChip(
+                glyph = Glyph.CHAT,
+                label = state.activeMode?.let { "${it.label} mode" } ?: "No mode",
+                tint = if (state.activeMode != null) Elvyn.Accent else Elvyn.Dim,
+                onClick = { showModeSheet = true },
+            )
+            ContextChip(
                 glyph = Glyph.CHIP,
                 label = when {
                     loadedDisplayName != null ->
@@ -279,6 +293,11 @@ fun ChatScreen(
                         loadedModelName = loadedDisplayName,
                         installedCount = state.installedModels.size,
                         activeProjectName = activeProject?.name,
+                        mode = state.activeMode,
+                        modeModel = state.activeMode?.let(state::modelFor),
+                        onChooseMode = onChooseMode,
+                        downloadRunning = state.transferLabel != null,
+                        onDownloadCatalog = onDownloadCatalog,
                         onOpenModels = { showModelSheet = true },
                         onOpenLibrary = { onNavigate("LIBRARY") },
                         onSelectPrompt = { prompt -> onSend(prompt) },
@@ -303,6 +322,32 @@ fun ChatScreen(
                         onCopy = { copyText(context, msg.content) },
                         onFork = { onForkMessage(msg.id) },
                     )
+                }
+            }
+
+            val transfer = state.transferProgress
+            if (state.transferLabel != null && state.activeMode?.let(state::modelFor) is ModeModel.NeedsDownload) {
+                item(key = "mode_download") {
+                    val percent = if (transfer != null && transfer.totalBytes > 0) " • ${transfer.bytesTransferred * 100 / transfer.totalBytes}%" else ""
+                    Text(
+                        "${state.transferLabel}$percent. You can cancel it in Library.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Elvyn.Dim,
+                    )
+                }
+            }
+
+            val loadingMode = state.loadingMode
+            if (loadingMode != null) {
+                item(key = "loading_mode") {
+                    Panel(fill = Elvyn.Surface) {
+                        Pill("LOADING MODEL", color = Elvyn.Warning)
+                        Text(
+                            "Loading the model for ${loadingMode.label} mode. Your reply starts after that.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Elvyn.Dim,
+                        )
+                    }
                 }
             }
 
@@ -370,7 +415,7 @@ fun ChatScreen(
             Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(horizontal = 4.dp, vertical = 6.dp)) {
                 if (input.isEmpty()) {
                     Text(
-                        if (state.loadedModel != null) "Message Elvyn…" else "Write a note or load a model to chat…",
+                        if (state.loadedModel != null || state.activeMode != null) "Message Elvyn…" else "Write a note or load a model to chat…",
                         style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                         color = Elvyn.TertiaryReadable,
                         maxLines = 1,
@@ -381,7 +426,7 @@ fun ChatScreen(
                     value = input,
                     onValueChange = onDraftChanged,
                     maxLines = 5,
-                    enabled = !state.isGenerating,
+                    enabled = !state.isGenerating && state.loadingMode == null,
                     textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = Elvyn.Text),
                     cursorBrush = SolidColor(Elvyn.Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -391,7 +436,7 @@ fun ChatScreen(
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Elvyn" },
                 )
             }
-            if (!state.isGenerating && state.messages.any { it.role == MessageRole.USER }) {
+            if (!state.isGenerating && state.loadingMode == null && state.messages.any { it.role == MessageRole.USER }) {
                 Box(
                     Modifier
                         .size(40.dp)
@@ -404,7 +449,7 @@ fun ChatScreen(
                     GlyphIcon(Glyph.RETRY, Elvyn.Accent, size = 18.dp)
                 }
             }
-            val canSend = input.isNotBlank() && !state.isGenerating
+            val canSend = input.isNotBlank() && !state.isGenerating && state.loadingMode == null
             Box(
                 Modifier
                     .size(40.dp)
@@ -589,6 +634,74 @@ fun ChatScreen(
         }
     }
 
+    if (showModeSheet) {
+        ModalBottomSheet(
+            containerColor = Elvyn.Surface,
+            onDismissRequest = { showModeSheet = false },
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Elvyn.Gutter, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Mode", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
+                Text(
+                    if (state.messages.isEmpty()) {
+                        "Each mode answers with its own model."
+                    } else {
+                        "This chat keeps its mode. Picking another one starts a new chat."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Elvyn.Dim,
+                )
+                for (mode in listOf<WorkMode?>(null) + WorkMode.entries) {
+                    val active = mode == state.activeMode
+                    Panel(
+                        onClick = {
+                            if (!active) onChooseMode(mode)
+                            showModeSheet = false
+                        },
+                        fill = if (active) Elvyn.SurfaceHigh else Elvyn.Background,
+                        padding = PaddingValues(12.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(mode?.label ?: "No mode", style = MaterialTheme.typography.titleMedium, color = Elvyn.Text)
+                                Text(
+                                    mode?.summary ?: "Uses whichever model is loaded",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Elvyn.Dim,
+                                )
+                                if (mode != null) {
+                                    Text(
+                                        modeModelLine(state.modelFor(mode)),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Elvyn.TertiaryReadable,
+                                    )
+                                }
+                            }
+                            if (active) Pill("ACTIVE", color = Elvyn.Good)
+                        }
+                    }
+                }
+                QuietAction(
+                    "Change a mode's model in Library",
+                    onClick = { showModeSheet = false; onNavigate("LIBRARY") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.size(16.dp))
+            }
+        }
+    }
+
+    state.modeDownloadRequest?.let { entry ->
+        ModelDownloadDialog(
+            entry = entry,
+            reason = "This chat's mode needs a model that isn't on this phone yet. Your message is kept as a draft.",
+            onConfirm = { onDownloadCatalog(entry); onDismissModeDownload() },
+            onDismiss = onDismissModeDownload,
+        )
+    }
+
     if (showProjectSheet) {
         ModalBottomSheet(
             containerColor = Elvyn.Surface,
@@ -685,6 +798,11 @@ private fun EmptyChatWorkspace(
     loadedModelName: String?,
     installedCount: Int,
     activeProjectName: String?,
+    mode: WorkMode?,
+    modeModel: ModeModel?,
+    onChooseMode: (WorkMode?) -> Unit,
+    downloadRunning: Boolean,
+    onDownloadCatalog: (ModelCatalogEntry) -> Unit,
     onOpenModels: () -> Unit,
     onOpenLibrary: () -> Unit,
     onSelectPrompt: (String) -> Unit,
@@ -694,20 +812,24 @@ private fun EmptyChatWorkspace(
         "Remember I prefer concise Kotlin examples with clear tests.",
         "Give a 3-point plan to structure my active project cleanly.",
     )
+    var confirmDownload by remember { mutableStateOf<ModelCatalogEntry?>(null) }
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = if (loadedModelName != null) "Ready on $loadedModelName"
+                text = if (mode != null) "${mode.label} mode"
+                else if (loadedModelName != null) "Ready on $loadedModelName"
                 else if (activeProjectName != null) "Workspace: $activeProjectName"
                 else "Local encrypted workspace",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Elvyn.Text,
             )
             Text(
-                text = if (loadedModelName != null) {
+                text = if (modeModel != null) {
+                    modeModelLine(modeModel)
+                } else if (loadedModelName != null) {
                     "Conversations, indexed docs, and 8-layer memory run locally and survive model switches."
                 } else {
                     "No model is currently loaded in RAM. Pick or import a GGUF file in Library to generate replies offline."
@@ -717,7 +839,28 @@ private fun EmptyChatWorkspace(
             )
         }
 
-        if (loadedModelName == null) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (option in WorkMode.entries) {
+                FilterChip(
+                    selected = option == mode,
+                    onClick = { onChooseMode(option.takeIf { it != mode }) },
+                    label = { Text(option.label) },
+                )
+            }
+        }
+
+        if (modeModel is ModeModel.NeedsDownload) {
+            if (!downloadRunning) {
+                PrimaryAction(
+                    "Download ${modeModel.entry.displayName}",
+                    onClick = { confirmDownload = modeModel.entry },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else if (modeModel == null && loadedModelName == null) {
             if (installedCount > 0) {
                 PrimaryAction("Load an installed model ($installedCount)", onClick = onOpenModels, modifier = Modifier.fillMaxWidth())
             } else {
@@ -736,6 +879,23 @@ private fun EmptyChatWorkspace(
             }
         }
     }
+
+    confirmDownload?.let { entry ->
+        ModelDownloadDialog(
+            entry = entry,
+            onConfirm = { onDownloadCatalog(entry); confirmDownload = null },
+            onDismiss = { confirmDownload = null },
+        )
+    }
+}
+
+/** What a mode answers with, in one line. Sizes come from the catalog; nothing here claims a measured speed. */
+internal fun modeModelLine(target: ModeModel): String = when (target) {
+    is ModeModel.Installed ->
+        if (target.isLoaded) "${target.model.displayName} is loaded"
+        else "${target.model.displayName}, loads when you send a message"
+    is ModeModel.NeedsDownload ->
+        "${target.entry.displayName}, needs a ${target.entry.expectedSizeBytes / (1024 * 1024)} MiB download"
 }
 
 @Composable

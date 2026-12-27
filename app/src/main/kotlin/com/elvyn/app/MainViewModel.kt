@@ -42,6 +42,7 @@ import com.elvyn.core.common.RuntimeMemorySnapshot
 import com.elvyn.core.common.SkillManifest
 import com.elvyn.core.common.ToolCallRequest
 import com.elvyn.core.common.ToolDefinition
+import com.elvyn.core.common.WorkMode
 import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceState
 import com.elvyn.core.inference.LifecycleTransitionEvent
@@ -51,8 +52,10 @@ import com.elvyn.core.memory.ForgetMatcher
 import com.elvyn.core.memory.ForgetRequestOutcome
 import com.elvyn.core.memory.ProcessOutcome
 import com.elvyn.core.memory.isForgetRequest
+import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.TransferProgress
+import com.elvyn.core.models.WorkModes
 import com.elvyn.core.security.ExportCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,7 +120,18 @@ data class ElvynUiState(
     val mood: PersonaMood = PersonaMood.SLEEPY,
     val statusBanner: String? = null,
     val errorBanner: String? = null,
-)
+    /** Mode of the open chat, or null for a chat that uses whichever model is loaded. */
+    val activeMode: WorkMode? = null,
+    /** The user's own model per mode, by installed model id. A missing entry means the mode's default model. */
+    val chosenModeModels: Map<WorkMode, String> = emptyMap(),
+    /** The mode whose model is being loaded for a message that was just sent. */
+    val loadingMode: WorkMode? = null,
+    /** Set when a message could not be sent because its mode's model is not on this device. */
+    val modeDownloadRequest: ModelCatalogEntry? = null,
+) {
+    fun modelFor(mode: WorkMode): ModeModel =
+        WorkModes.resolve(mode, chosenModeModels[mode], installedModels, loadedModel?.modelId)
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ElvynApplication
@@ -278,10 +292,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val docs = repo.listDocuments(activeProj, filterByProject = activeProj != null)
             val models = repo.listInstalledModels()
             val autoCap = repo.getSetting("auto_memory_capture", "true").toBooleanStrictOrNull() ?: true
+            val activeMode = convId?.let { repo.getConversation(it) }?.generationSettings?.workMode
+            val chosenModeModels = WorkMode.entries.mapNotNull { mode ->
+                repo.getSetting(modeModelKey(mode), "").takeIf { it.isNotBlank() }?.let { mode to it }
+            }.toMap()
             val memSnap = c.captureMemorySnapshot()
 
             _state.update {
                 it.copy(
+                    chosenModeModels = chosenModeModels,
+                    activeMode = activeMode,
                     projects = projects,
                     conversations = conversations,
                     activeConversationId = convId,
@@ -378,7 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Projects ---
 
     fun selectProject(projectId: String?) {
-        _state.update { it.copy(activeProjectId = projectId, activeConversationId = null) }
+        _state.update { it.copy(activeProjectId = projectId, activeConversationId = null, activeMode = null) }
         refreshAll()
     }
 
@@ -419,7 +439,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             c.repository.deleteProject(projectId)
             if (_state.value.activeProjectId == projectId) {
-                _state.update { it.copy(activeProjectId = null, activeConversationId = null) }
+                _state.update { it.copy(activeProjectId = null, activeConversationId = null, activeMode = null) }
             }
             refreshAll()
         }
@@ -427,7 +447,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Conversations & Streaming Chat ---
 
-    fun newConversation() {
+    /** A new chat keeps the mode of the chat it was started from; the mode can be changed until the first message. */
+    fun newConversation() = startConversation(_state.value.activeMode)
+
+    private fun startConversation(mode: WorkMode?) {
         val c = containerRef ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val now = c.clock.nowMs()
@@ -437,21 +460,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 projectId = s.activeProjectId,
                 title = "New conversation",
                 modelId = s.loadedModel?.modelId,
-                generationSettings = s.defaultSettings,
+                generationSettings = WorkModes.settingsFor(mode, s.defaultSettings),
                 createdAtMs = now,
                 updatedAtMs = now,
             )
             c.repository.upsertConversation(conv)
-            _state.update { it.copy(activeConversationId = conv.id, messages = emptyList()) }
+            _state.update { it.copy(activeConversationId = conv.id, messages = emptyList(), activeMode = mode) }
             refreshAll()
         }
     }
+
+    /** Sets the mode of an empty chat. A chat that already has messages keeps its mode, so this starts a new one. */
+    fun chooseMode(mode: WorkMode?) {
+        val c = containerRef ?: return
+        val convId = _state.value.activeConversationId
+        if (convId == null || _state.value.messages.isNotEmpty()) {
+            startConversation(mode)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val conv = c.repository.getConversation(convId) ?: return@launch
+            // Read again here: a message may have been sent since the tap.
+            if (c.repository.getActiveBranchMessages(convId).isNotEmpty()) return@launch
+            c.repository.upsertConversation(
+                conv.copy(
+                    generationSettings = WorkModes.settingsFor(mode, _state.value.defaultSettings),
+                    updatedAtMs = c.clock.nowMs(),
+                ),
+            )
+            _state.update { if (it.activeConversationId == convId) it.copy(activeMode = mode) else it }
+            refreshAll()
+        }
+    }
+
+    /** Null returns the mode to its default model. */
+    fun setModeModel(mode: WorkMode, modelId: String?) {
+        val c = containerRef ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            c.repository.setSetting(modeModelKey(mode), modelId.orEmpty())
+            refreshAll()
+        }
+    }
+
+    fun dismissModeDownload() {
+        _state.update { it.copy(modeDownloadRequest = null) }
+    }
+
+    private fun modeModelKey(mode: WorkMode) = "mode_model_${mode.name.lowercase()}"
 
     fun selectConversation(conversationId: String) {
         val c = containerRef ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val msgs = c.repository.getActiveBranchMessages(conversationId)
-            _state.update { it.copy(activeConversationId = conversationId, messages = msgs) }
+            val mode = c.repository.getConversation(conversationId)?.generationSettings?.workMode
+            _state.update { it.copy(activeConversationId = conversationId, messages = msgs, activeMode = mode) }
         }
     }
 
@@ -478,7 +540,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val res = c.repository.setConversationArchived(conversationId, archived)) {
                 is ElvynResult.Ok -> {
                     if (archived && _state.value.activeConversationId == conversationId) {
-                        _state.update { it.copy(activeConversationId = null, messages = emptyList()) }
+                        _state.update { it.copy(activeConversationId = null, messages = emptyList(), activeMode = null) }
                     }
                     _state.update { it.copy(statusBanner = if (archived) "Conversation archived." else "Conversation restored.") }
                     refreshAll()
@@ -521,7 +583,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             c.repository.deleteConversation(conversationId, deleteLinkedMemories)
             if (_state.value.activeConversationId == conversationId) {
-                _state.update { it.copy(activeConversationId = null, messages = emptyList()) }
+                _state.update { it.copy(activeConversationId = null, messages = emptyList(), activeMode = null) }
             }
             refreshAll()
         }
@@ -535,7 +597,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         val repo = c.repository
         val text = rawText.trim()
-        if (text.isEmpty() || _state.value.isGenerating) return
+        val before = _state.value
+        if (text.isEmpty() || before.isGenerating || before.loadingMode != null) return
+
+        // A mode answers only with its own model, so ask for the download and keep the draft instead of sending.
+        val mode = before.activeMode
+        val modeModel = mode?.let(before::modelFor)
+        if (modeModel is ModeModel.NeedsDownload) {
+            _state.update { it.copy(composerDraft = text, modeDownloadRequest = modeModel.entry) }
+            return
+        }
+        val modelToLoad = (modeModel as? ModeModel.Installed)?.takeUnless { it.isLoaded }?.model
+        // Set before anything runs, because loading takes seconds and a second tap must not send twice.
+        if (modelToLoad != null) _state.update { it.copy(loadingMode = mode) }
 
         // Clear persisted draft only once accepted for dispatch.
         updateComposerDraft("")
@@ -544,7 +618,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val now = c.clock.nowMs()
             val projId = _state.value.activeProjectId
             val proj = projId?.let { repo.getProject(it) }
-            val activeModel = _state.value.loadedModel
+            var activeModel = _state.value.loadedModel
 
             val convId = _state.value.activeConversationId ?: run {
                 val created = Conversation(
@@ -570,7 +644,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 parentMessageId = parentId,
                 role = MessageRole.USER,
                 content = text,
-                modelId = activeModel?.modelId,
+                modelId = modelToLoad?.id ?: activeModel?.modelId,
                 status = MessageStatus.COMPLETE,
                 createdAtMs = now,
             )
@@ -613,9 +687,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
+            if (modelToLoad != null) {
+                val settings = repo.getConversation(convId)?.generationSettings ?: _state.value.defaultSettings
+                try {
+                    loadInstalledModel(
+                        c = c,
+                        model = modelToLoad,
+                        settings = settings,
+                        runSmokeTest = !modelToLoad.verificationState.hasLoadedHere(),
+                        isRestore = false,
+                    )
+                } finally {
+                    _state.update { it.copy(loadingMode = null) }
+                }
+                // Read the runtime itself: the user may have unloaded or switched models while this one loaded.
+                activeModel = c.inferenceCoordinator.loadedModel.value?.takeIf { it.modelId == modelToLoad.id }
+                if (activeModel == null) {
+                    _state.update {
+                        // An error hides the status banner, so the Forget result has to be said here too.
+                        val loadError = it.errorBanner ?: "Your message was saved, but '${modelToLoad.displayName}' is no longer loaded. Tap Regenerate to try again."
+                        it.copy(errorBanner = listOfNotNull(forgetNotice, loadError).joinToString(" "))
+                    }
+                    refreshAll()
+                    return@launch
+                }
+                // Loading the model replaced the Forget result with its own message.
+                if (forgetNotice != null) _state.update { it.copy(statusBanner = forgetNotice) }
+            }
+
             if (activeModel == null) {
                 _state.update {
-                    // An error hides the status banner, so the Forget result has to be said here too.
                     it.copy(errorBanner = listOfNotNull(forgetNotice, "Your message was saved locally, but no GGUF model is loaded. Import or select a model in Library to generate replies.").joinToString(" "))
                 }
                 refreshAll()
@@ -623,7 +724,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Assemble bounded, project-isolated multi-turn context with untrusted-data fencing.
-            val (memHits, memBlock) = c.memoryEngine.retrieveForContext(
+            val (memHits, _) = c.memoryEngine.retrieveForContext(
                 query = text,
                 projectId = projId,
                 tokenBudget = 550,
@@ -631,9 +732,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val docCitations = repo.searchDocumentChunksScoped(text, projId, limit = 4)
             val activeSkills = BuiltInSkills.selectRelevant(text)
             val convSettings = repo.getConversation(convId)?.generationSettings ?: _state.value.defaultSettings
+            val (pinnedHits, relevantHits) = memHits.partition { it.matchedBy == "PINNED_IDENTITY" }
+            // The whole chat goes in; ContextAssembler decides how much of it fits.
             val recentPairs = branch
                 .filter { it.status == MessageStatus.COMPLETE || it.status == MessageStatus.INCOMPLETE }
-                .takeLast(12)
                 .map { it.role.name.lowercase() to it.content }
 
             val assembled = ContextAssembler.assemble(
@@ -641,7 +743,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 projectName = proj?.name,
                 projectInstructions = proj?.instructions,
                 memoryHits = memHits,
-                memoryBlockFenced = memBlock,
+                memoryBlockFenced = relevantHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
                 docCitations = docCitations,
                 activeSkills = activeSkills,
                 rollingSummary = repo.getConversation(convId)?.rollingSummary,
@@ -650,6 +752,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 reservedOutputTokens = convSettings.maxNewTokens,
                 systemOverride = convSettings.systemPromptOverride,
                 mood = PersonaMood.FOCUSED,
+                modeInstructions = convSettings.workMode?.let(WorkModes::instructions),
+                pinnedMemoryBlock = pinnedHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
             )
 
             val turns = assembled.turns.map { PromptTurn(it.first, it.second) }
@@ -977,40 +1081,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (settingsOverride != null) {
                 saveDefaultSettingsSync(c, settingsOverride)
             }
-            val loadConfig = EngineLoadConfig.fromSettings(s)
-            val res = c.inferenceCoordinator.loadOrSwitchModel(
-                modelId = model.id,
-                filePath = model.filePath,
-                contextLength = loadConfig.contextLength,
-                threads = loadConfig.threads,
-                runSmokeTest = runSmokeTest,
-                configOverride = loadConfig,
-                displayName = model.displayName,
-                isRestore = isRestore,
-            )
-            when (res) {
-                is ElvynResult.Ok -> {
-                    val hasTrustedHash = !model.sha256.isNullOrBlank() &&
-                        model.sha256.equals(model.expectedSha256, ignoreCase = true)
-                    val newState = if (hasTrustedHash) ModelVerificationState.VERIFIED_HASH_AND_LOAD else ModelVerificationState.VERIFIED_LOAD_ONLY
-                    c.repository.upsertInstalledModel(
-                        model.copy(
-                            verificationState = newState,
-                            verificationNote = "Loaded via ${res.value.backendDescription} in ${res.value.loadTimeMs} ms (ctx=${res.value.contextLength}, kv=${res.value.kvCacheType}, RSS=${res.value.rssMbAfterLoad} MiB).",
-                            isActive = true,
-                            lastUsedAtMs = c.clock.nowMs(),
-                        ),
-                    )
-                    c.repository.setActiveModel(model.id)
-                    _state.update {
-                        it.copy(statusBanner = "Loaded '${model.displayName}' in ${res.value.loadTimeMs} ms (${res.value.performanceProfile.label}, KV ${res.value.kvCacheType}).")
-                    }
-                }
-                is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
-            }
-            refreshAll()
+            loadInstalledModel(c, model, s, runSmokeTest, isRestore)
         }
     }
+
+    /** Loads [model] with [settings] without changing the saved defaults, and returns when it is ready or has failed. */
+    private suspend fun loadInstalledModel(
+        c: ElvynContainer,
+        model: InstalledModel,
+        settings: GenerationSettings,
+        runSmokeTest: Boolean,
+        isRestore: Boolean,
+    ) {
+        val loadConfig = EngineLoadConfig.fromSettings(settings)
+        val res = c.inferenceCoordinator.loadOrSwitchModel(
+            modelId = model.id,
+            filePath = model.filePath,
+            contextLength = loadConfig.contextLength,
+            threads = loadConfig.threads,
+            runSmokeTest = runSmokeTest,
+            configOverride = loadConfig,
+            displayName = model.displayName,
+            isRestore = isRestore,
+        )
+        when (res) {
+            is ElvynResult.Ok -> {
+                val hasTrustedHash = !model.sha256.isNullOrBlank() &&
+                    model.sha256.equals(model.expectedSha256, ignoreCase = true)
+                val newState = if (hasTrustedHash) ModelVerificationState.VERIFIED_HASH_AND_LOAD else ModelVerificationState.VERIFIED_LOAD_ONLY
+                c.repository.upsertInstalledModel(
+                    model.copy(
+                        verificationState = newState,
+                        verificationNote = "Loaded via ${res.value.backendDescription} in ${res.value.loadTimeMs} ms (ctx=${res.value.contextLength}, kv=${res.value.kvCacheType}, RSS=${res.value.rssMbAfterLoad} MiB).",
+                        isActive = true,
+                        lastUsedAtMs = c.clock.nowMs(),
+                    ),
+                )
+                c.repository.setActiveModel(model.id)
+                _state.update {
+                    it.copy(statusBanner = "Loaded '${model.displayName}' in ${res.value.loadTimeMs} ms (${res.value.performanceProfile.label}, KV ${res.value.kvCacheType}).")
+                }
+            }
+            is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
+        }
+        refreshAll()
+    }
+
+    /** Only a real load on this device sets these two states, so a model in one of them can skip the smoke test. */
+    private fun ModelVerificationState.hasLoadedHere(): Boolean =
+        this == ModelVerificationState.VERIFIED_HASH_AND_LOAD || this == ModelVerificationState.VERIFIED_LOAD_ONLY
 
     fun restoreEvictedModel() {
         val evicted = _state.value.evictedRecord ?: return

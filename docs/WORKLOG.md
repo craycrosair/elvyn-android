@@ -102,4 +102,28 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Fix | `ForgetMatcher.kt`, `MemoryEngine.kt`, `Tier0DeterministicExtractor.kt`, `ElvynDatabaseRepository.kt`, `MainViewModel.kt`, `ProjectsAndMemoryScreens.kt`, `SkillsAndContext.kt` | - | See ADR-018. |
 | Host tests | JVM build of `:core:common`, `:core:memory` and `:core:agent` sources with their tests | 0 | 28/28, including 17 new. The Android modules cannot be built in that environment, so they are left to CI. |
 | Schema check | Repository schema in host SQLite 3.45.1 | 0 | Deleting a memory removed its sources, revisions, relations, decision and search row. |
+| Merge of `main` | Work modes and faster reply start brought in; both behaviours kept | - | Loading a mode's model hid the Forget result, so it is shown again after the load. |
+| Prompt paths | `ForgetPromptTest`; `./scripts/native_host_tests.sh` with a memory removed from the beginning | 0 | A deleted memory leaves the pinned block, the newest message and the prompt cache, on a plain and a Qwen3.5-type model. Host tests 33/33. |
 | Device | - | - | None attached. The card, the SQLCipher delete test and regenerate have not been run. |
+
+## 2026-12-27 — Work Modes
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Research | Model cards, licences and pinned llama.cpp support | - | One model picked per mode; owner approved all three (RESEARCH_LOG R-20261227-01). |
+| Change | `WorkModes.kt`, catalog, `MainViewModel.kt`, Chat and Library screens | - | Mode per chat, own model and instructions, download offer (ADR-019). |
+| Static checks | `./scripts/static_checks.sh` | 0 | All four checks ok. |
+| Full gate | CI run 52117442710 on `037d05c` | 0 | Unit tests (54 in the source), native host test, three APKs and lint. |
+| Real models | Mode models run 52117442781 on `037d05c` | 0 | Three downloads match size and SHA-256, load and answer one question without thinking. |
+| Device | `adb` not available | - | No device tests run. The new screens have no automated UI test. |
+
+## 2026-12-27 — Faster Reply Start
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Reproduction | `elvyn_prompt_cache_test` with snapshots switched off | 1 | The Qwen3.5-type model read all 416 tokens of the chat again (BUG-042). |
+| Fix | `elvyn_prompt_cache.cpp`, `SkillsAndContext.kt` | - | Snapshots of the recurrent state; stable beginning of the prompt (ADR-020). |
+| Native host tests | `./scripts/native_host_tests.sh` | 0 | Both tests pass; at most 66 of up to 416 tokens read per message. |
+| Real models | Mode models run 52118699895 on `3b142f6` | 0 | Second question: 44 of 107 tokens read on both Qwen3.5-4B files, 16 of 105 on Granite. Snapshots: 105 MB for Qwen, none for Granite. |
+| Full gate | CI run 52118699901 on `3b142f6` | 0 | Unit tests (56 in the source), native host tests, three APKs and lint. |
+| Device | `adb` not available | - | No device tests run. |

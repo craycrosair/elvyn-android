@@ -202,6 +202,9 @@ class MainActivity : ComponentActivity() {
                                         onImportDocument = viewModel::importDocumentFromUri,
                                         onLoadModel = { mdl, cfg -> viewModel.loadModel(mdl, cfg) },
                                         onUnloadModel = viewModel::unloadModel,
+                                        onChooseMode = viewModel::chooseMode,
+                                        onDownloadCatalog = viewModel::downloadCatalogModel,
+                                        onDismissModeDownload = viewModel::dismissModeDownload,
                                         onSelectProject = viewModel::selectProject,
                                         onNavigate = { target ->
                                             route = when (target) {
@@ -246,6 +249,7 @@ class MainActivity : ComponentActivity() {
                                         onRemoveModel = viewModel::removeModel,
                                         onImportDocument = viewModel::importDocumentFromUri,
                                         onDeleteDocument = viewModel::deleteDocument,
+                                        onSetModeModel = viewModel::setModeModel,
                                     )
                                     ElvynRoute.AGENT -> AgentScreen(
                                         state = state,

@@ -14,4 +14,5 @@
 | LIM-010 | Release APK (`app-release-unsigned.apk`) is unsigned | Cannot install release APK on Android without signing | Install `app-debug.apk` for testing; sign release only with owner approval | Owner approval for signing | Governance gate |
 | LIM-011 | The model cannot propose or run tools; tools run from UI actions only | Agent features are user-driven | Use the Agent screen | After AUD-013 is fixed | By design today |
 | LIM-012 | Forgetting a memory does not remove the same text from chats, agent receipts or exported backups | The model can still read it in the same chat, and importing an old backup restores it. "Forget that", with nothing named, does nothing | Delete the chat; export a new backup | Owner asks for it | Accepted by the owner with ADR-018 |
+| LIM-014 | Work modes are untested on the phone, and a 4B model may write only a few tokens a second there (estimate) | Slow replies; a mode change also waits for the model to load | Assign a smaller installed model to the mode in Library | Speed measured on the phone | Open |
 | LIM-013 | No in-app licence attribution (AUD-019) | Blocks distribution | None | Before any release | Open |

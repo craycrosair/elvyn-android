@@ -63,6 +63,7 @@ add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/build-llama" EXCLUD
 add_library(elvyn_llama SHARED
     elvyn_llama.cpp
     elvyn_prompt.cpp
+    elvyn_prompt_cache.cpp
 )
 
 target_compile_definitions(elvyn_llama PRIVATE

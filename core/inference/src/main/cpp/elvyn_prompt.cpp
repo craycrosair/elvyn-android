@@ -79,7 +79,8 @@ common_chat_prompt render_prompt(
     return format_messages_fallback(messages);
 }
 
-std::vector<llama_token> tokenize_prompt(const llama_vocab *vocab, const common_chat_prompt &prompt) {
+std::vector<llama_token> tokenize_prompt(
+        const llama_vocab *vocab, const common_chat_prompt &prompt, size_t *question_start) {
     // BOS and EOS go around the whole prompt, not around each part, unless the template already wrote BOS.
     bool add_special = true;
     const llama_token bos_tok = llama_vocab_bos(vocab);
@@ -92,7 +93,10 @@ std::vector<llama_token> tokenize_prompt(const llama_vocab *vocab, const common_
 
     std::vector<llama_token> tokens;
     if (add_special && llama_vocab_get_add_bos(vocab)) tokens.push_back(bos_tok);
+    if (question_start != nullptr) *question_start = 0;
     for (const auto &part : prompt.parts) {
+        // Roles and contents are both input, and a content follows its role, so the last one is the newest message.
+        if (question_start != nullptr && part.is_input()) *question_start = tokens.size();
         const auto piece = common_tokenize(vocab, part.text, /* add_special */ false, /* parse_special */ !part.is_input());
         tokens.insert(tokens.end(), piece.begin(), piece.end());
     }

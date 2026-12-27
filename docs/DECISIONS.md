@@ -75,3 +75,17 @@
 - **Decision:** A request to forget shows the memories it may mean, and only what the owner ticks is deleted, permanently. Identical wording starts ticked; similar wording is listed unticked. A request reaches Global memories and its own project, never another project. Chats keep their text.
 - **Rejected:** deleting on an exact key match (misses almost every reworded request, and one "Remember …" can be stored twice), deleting whatever keyword search finds ("I live in Kochi" also finds "my sister lives in Kochi"), and letting the model choose.
 - **Consequences:** No schema change: the `forget.` entity key marks a request, and it is removed when confirmed or cancelled because it repeats the fact. Entries that earlier versions saved by mistake return to review; those also offer "Keep as a memory", since the owner may have edited them.
+
+### ADR-019 — Work Modes With Their Own Models
+- **Date:** 2026-12-27 | **Status:** Accepted (owner chose the modes and models; device verification pending)
+- **Decision:** A chat can have a mode: Everyday (Qwen3.5-4B), Coding (Granite-4.1-3B) or Pentest (Qwen3.5-4B-Uncensored), all Q4_K_M and Apache-2.0. The mode is fixed once the chat has messages and lives in `GenerationSettings.workMode`, so the database schema is unchanged. Mode instructions are added after the base prompt, never instead of it, so the untrusted-data rule holds in every mode.
+- **A mode never answers with another model.** If its model is missing, the app offers the download and keeps the draft.
+- **Limits:** a mode raises the reply time limit from two to ten minutes, because an estimated 4 tokens a second would otherwise cut long replies. Coding and Pentest lower the temperature. Everything else follows the user's defaults.
+- **Rejected:** MiniCPM5-2B (needs long thinking and loops when quantised), Qwen2.5-Coder-3B (research-only licence), Qwen2.5-Coder-7B (too large for comfort on the target phone). Evidence is in RESEARCH_LOG R-20261227-01.
+
+### ADR-020 — Read Only What Is New In A Chat
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending). Extends ADR-011.
+- **Decision:** Keep snapshots of the recurrent state for models that cannot drop part of what they have read, and keep the beginning of the prompt the same from one message to the next. Text chosen for one message moves out of the system prompt into that message. It stays fenced, and the untrusted-data rule stays in the system prompt.
+- **Why:** Qwen3.5 read the whole chat again for every message, so the wait before the first word grew with the chat. Retrieved memories in the system prompt caused the same on every model whenever they changed.
+- **Cost:** two snapshots in RAM, 105 MB together for Qwen3.5-4B, on top of the 2.7 GB model. Granite needs none. `scripts/check_mode_models.sh` prints the size.
+- **Rejected:** another Everyday model (the owner chose this one), and saving snapshots to storage (writes private data to disk for little gain).

@@ -7,7 +7,7 @@ flowchart TD
   UI["Compose screens + MainViewModel (:app)"] --> C["ElvynContainer (manual DI, one per process)"]
   C --> GEN["GenerationSessionController"]
   GEN --> INF[":core:inference InferenceCoordinator"]
-  INF --> JNI["LlamaNativeBridge (JNI)"] --> CPP["elvyn_llama.cpp + elvyn_prompt.cpp"] --> LL["llama.cpp v1.2.0"]
+  INF --> JNI["LlamaNativeBridge (JNI)"] --> CPP["elvyn_llama.cpp + elvyn_prompt.cpp + elvyn_prompt_cache.cpp"] --> LL["llama.cpp v1.2.0"]
   C --> MEM[":core:memory MemoryEngine"]
   C --> AG[":core:agent ToolPolicyExecutor, AgentTaskRunner, ContextAssembler"]
   C --> DOC[":core:documents LocalDocumentParser"]
@@ -21,7 +21,7 @@ flowchart TD
 
 - **Dependency rule:** every module may depend on `:core:common`. `:core:memory` and `:core:agent` are pure JVM and reach the database only through interfaces that `ElvynContainer` implements. Only `:app` sees all modules.
 - **No DI framework, no Room, no Navigation library in use.** Routes are an enum in `MainActivity`.
-- **One message:** `MainViewModel.sendMessage` stores the user message, `ContextAssembler` builds the prompt from instructions, memories, document chunks and history, `GenerationSessionController` inserts a `STREAMING` row, the coordinator streams tokens, the text is checkpointed to the database about every 1.5 s, and the row is finalised. Memory capture then runs on the user's text.
+- **One message:** `MainViewModel.sendMessage` stores the user message, loads the model of the chat's work mode if it has one and another model is resident, `ContextAssembler` builds the prompt from instructions, memories, document chunks and history, `GenerationSessionController` inserts a `STREAMING` row, the coordinator streams tokens, the text is checkpointed to the database about every 1.5 s, and the row is finalised. Memory capture then runs on the user's text.
 - **Agent scope:** seven tools exist (`search_memory`, `search_conversations`, `search_documents`, `get_project_context`, `save_memory_note`, `record_decision`, `delete_memory`). They run from UI actions only. The model does not propose tool calls yet.
 
 Details: [NATIVE_INFERENCE](NATIVE_INFERENCE.md), [MODEL_LIFECYCLE](MODEL_LIFECYCLE.md), [DATABASE_AND_MEMORY](DATABASE_AND_MEMORY.md), [SECURITY_AND_PRIVACY](SECURITY_AND_PRIVACY.md), [STORAGE_ARCHITECTURE](STORAGE_ARCHITECTURE.md), [ANDROID_LIFECYCLE](ANDROID_LIFECYCLE.md), [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
@@ -52,14 +52,13 @@ This is the stable conceptual architecture. `MAP.md` records actual module and f
 
 ## Context assembly order
 
-Build a deterministic prompt within the selected model's actual token budget. The blueprint proposes this priority order:
-1. Identity and personality instructions.
+Build a deterministic prompt within the selected model's actual token budget. What stays the same between messages comes first, because the model skips a beginning it has already read (ADR-020):
+1. Identity and personality instructions, then the work mode's instructions.
 2. Active project instructions.
-3. Pinned global identity and relevant project decisions.
-4. Relevant retrieved memories and document chunks with provenance.
-5. Active skill instructions, loaded progressively.
-6. Rolling conversation/project summaries.
-7. Recent verbatim messages, reserving output tokens.
+3. Pinned memories, fenced.
+4. Rolling conversation summary.
+5. Recent verbatim messages, reserving output tokens. The start moves four messages at a time.
+6. The newest message: skill instructions, retrieved memories and document chunks with provenance (both fenced), then the user's words.
 
 The exact token allocations must be tuned per model/template and verified against real tokenization. Do not assume the same tokenizer or chat template across models.
 

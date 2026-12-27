@@ -5,13 +5,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -40,6 +44,7 @@ import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelCategory
 import com.elvyn.core.common.ModelVerificationState
 import com.elvyn.core.common.PerformanceProfile
+import com.elvyn.core.common.WorkMode
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.inference.InferenceState
 import com.elvyn.core.designsystem.Fact
@@ -50,6 +55,8 @@ import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.ScreenTitle
 import com.elvyn.core.designsystem.SectionLabel
 import com.elvyn.core.models.GgufMetadataParser
+import com.elvyn.core.models.ModeModel
+import com.elvyn.core.models.WorkModes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +71,7 @@ fun LibraryScreen(
     onRemoveModel: (InstalledModel) -> Unit,
     onImportDocument: (Uri) -> Unit,
     onDeleteDocument: (String) -> Unit,
+    onSetModeModel: (WorkMode, String?) -> Unit,
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf<ModelCategory?>(null) }
@@ -73,6 +81,7 @@ fun LibraryScreen(
     var customName by remember { mutableStateOf("") }
     var customSha by remember { mutableStateOf("") }
     var configuringModel by remember { mutableStateOf<InstalledModel?>(null) }
+    var changingMode by remember { mutableStateOf<WorkMode?>(null) }
     var confirmRemoveModel by remember { mutableStateOf<InstalledModel?>(null) }
 
     val ggufPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -140,6 +149,24 @@ fun LibraryScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PrimaryAction("Import .gguf", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
                         QuietAction("From URL", onClick = { showCustomUrlDialog = true }, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            item(key = "sec_modes") { SectionLabel("Modes") }
+            items(WorkMode.entries, key = { "mode_${it.name}" }) { mode ->
+                val target = state.modelFor(mode)
+                Panel {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(mode.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (target is ModeModel.NeedsDownload) Pill("NOT DOWNLOADED", color = Elvyn.Warning)
+                    }
+                    Text(mode.summary, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                    Text(modeModelLine(target), style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (target is ModeModel.NeedsDownload) {
+                            PrimaryAction("Download", onClick = { consentEntry = target.entry }, modifier = Modifier.weight(1f))
+                        }
+                        QuietAction("Change model", onClick = { changingMode = mode }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -262,24 +289,21 @@ fun LibraryScreen(
         item(key = "bottom_pad") { Text("", modifier = Modifier.padding(bottom = 8.dp)) }
     }
 
-    if (consentEntry != null) {
-        val e = consentEntry!!
-        AlertDialog(
-            containerColor = Elvyn.Surface,
-            onDismissRequest = { consentEntry = null },
-            title = { Text("Download ${e.displayName}?", color = Elvyn.Text) },
-            text = {
-                Text(
-                    "Continuing issues a temporary single-host consent token for huggingface.co only.\n\n" +
-                        "File: ${e.filename} (${e.expectedSizeBytes / (1024 * 1024)} MiB)\nLicense: ${e.license}\nSHA-256: ${e.expectedSha256}\n\n" +
-                        "No conversations, memories, or documents leave this phone.",
-                    color = Elvyn.Dim,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { onDownloadCatalog(e); consentEntry = null }) { Text("Download now", color = Elvyn.Accent) }
-            },
-            dismissButton = { TextButton(onClick = { consentEntry = null }) { Text("Cancel", color = Elvyn.Dim) } },
+    consentEntry?.let { e ->
+        ModelDownloadDialog(
+            entry = e,
+            onConfirm = { onDownloadCatalog(e); consentEntry = null },
+            onDismiss = { consentEntry = null },
+        )
+    }
+
+    changingMode?.let { mode ->
+        ModeModelDialog(
+            mode = mode,
+            installed = state.installedModels,
+            chosenModelId = state.chosenModeModels[mode],
+            onChoose = { modelId -> onSetModeModel(mode, modelId); changingMode = null },
+            onDismiss = { changingMode = null },
         )
     }
 
@@ -338,6 +362,76 @@ fun LibraryScreen(
             },
             dismissButton = { TextButton(onClick = { confirmRemoveModel = null }) { Text("Keep", color = Elvyn.Dim) } },
         )
+    }
+}
+
+/** The one consent dialog for a catalog download, used wherever a model can be fetched. */
+@Composable
+internal fun ModelDownloadDialog(
+    entry: ModelCatalogEntry,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    reason: String? = null,
+) {
+    AlertDialog(
+        containerColor = Elvyn.Surface,
+        onDismissRequest = onDismiss,
+        title = { Text("Download ${entry.displayName}?", color = Elvyn.Text) },
+        text = {
+            Text(
+                reason?.let { "$it\n\n" }.orEmpty() +
+                    "Continuing issues a temporary single-host consent token for huggingface.co only.\n\n" +
+                    "File: ${entry.filename} (${entry.expectedSizeBytes / (1024 * 1024)} MiB)\nLicense: ${entry.license}\nSHA-256: ${entry.expectedSha256}\n\n" +
+                    "No conversations, memories, or documents leave this phone.",
+                color = Elvyn.Dim,
+            )
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Download now", color = Elvyn.Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },
+    )
+}
+
+@Composable
+private fun ModeModelDialog(
+    mode: WorkMode,
+    installed: List<InstalledModel>,
+    chosenModelId: String?,
+    onChoose: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val default = WorkModes.defaultModel(mode)
+    val chosen = installed.find { it.id == chosenModelId }
+    AlertDialog(
+        containerColor = Elvyn.Surface,
+        onDismissRequest = onDismiss,
+        title = { Text("Model for ${mode.label} mode", color = Elvyn.Text) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ModeModelOption("${default.displayName} (default)", selected = chosen == null) { onChoose(null) }
+                for (mdl in installed.filter { it.catalogId != default.id }) {
+                    ModeModelOption(mdl.displayName, selected = mdl.id == chosen?.id) { onChoose(mdl.id) }
+                }
+                Text(
+                    "Any installed model can be used. Download or import more below.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Elvyn.Dim,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Elvyn.Accent) } },
+    )
+}
+
+@Composable
+private fun ModeModelOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Panel(onClick = onClick, fill = if (selected) Elvyn.SurfaceHigh else Elvyn.Background, padding = PaddingValues(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleMedium, color = Elvyn.Text, modifier = Modifier.weight(1f))
+            if (selected) Pill("IN USE", color = Elvyn.Good)
+        }
     }
 }
 
