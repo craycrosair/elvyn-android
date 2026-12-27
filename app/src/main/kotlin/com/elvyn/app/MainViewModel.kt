@@ -1137,7 +1137,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(errorBanner = "Only HTTPS URLs are permitted.") }
             return
         }
-        val fileName = parsed.path.substringAfterLast('/').ifBlank { "custom_model.gguf" }
+        val fileName = c.modelStorage.sanitizeFileName(parsed.path.substringAfterLast('/').ifBlank { "custom_model" }).dropLast(".gguf".length)
         startDownload(DownloadRequest(normalized, displayName.trim().ifBlank { fileName }, sha256 = expectedSha256.trim().ifBlank { null }))
     }
 

@@ -132,16 +132,18 @@ class ModelTransfers(
     }
 
     fun cancel() {
-        val was = synchronized(lock) {
-            val was = _state.value ?: return
+        val message = synchronized(lock) {
+            if (_state.value == null) return
+            val was = request
             clear()
-            was
+            when {
+                was == null -> "Import cancelled. Nothing was kept."
+                was.sha256 != null -> "Download cancelled. Start it again to continue where it stopped."
+                else -> "Download cancelled. Start it again with the same link; it continues if the server can prove the file is unchanged."
+            }
         }
         keeper.release()
-        _outcome.value = TransferOutcome(
-            if (was.isDownload) "Download cancelled. Start it again to continue where it stopped." else "Import cancelled. Nothing was kept.",
-            isError = false,
-        )
+        _outcome.value = TransferOutcome(message, isError = false)
     }
 
     /** For the factory reset. False when a transfer still had its file open after [timeoutMs]. */
