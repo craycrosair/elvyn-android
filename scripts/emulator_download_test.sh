@@ -62,11 +62,12 @@ explain() { # what Android knows about the app
     echo "-- jobs"
     adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | sed -n '/^Registered\|^ *Registered\|^Job history\|JOB #/,$p' | grep -E "JOB #|$PKG|constraints|Ready|Backoff|failures|Run time|Enqueue|STOP|START|Pending|Active" | cut -c1-220 | head -60 || true
     echo "-- log"
-    adb logcat -b main -b system -b crash -d | grep -E "$PKG|AndroidRuntime|ElvynSelfTest|lowmemorykiller" | grep -v WindowManager | cut -c1-260 | tail -50 || true
+    adb logcat -b main -b system -b crash -d | grep -E "$PKG|AndroidRuntime: [^>US]|ElvynSelfTest|lowmemorykiller" | grep -v WindowManager | cut -c1-260 | tail -50 || true
 }
 
 picture() { adb exec-out screencap -p > "$OUT/$1.png"; }
 look() { # name: what a screen reader would see
+    adb shell rm -f /sdcard/ui.xml
     for _ in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -q "dumped to" && break; sleep 1; done
     adb exec-out cat /sdcard/ui.xml > "$OUT/$1.xml"
 }
@@ -87,6 +88,16 @@ PY
     adb shell input tap $at
     sleep 2
 }
+# 60 Mbit/s for everything this computer receives, so that the download lasts longer than the checks. The emulator's own
+# setting has no effect on its Wi-Fi. Every check fails when the download is over before it.
+slow() {
+    [ -n "${CI:-}" ] || return 0
+    local dev; dev=$(ip route show default | awk '{print $5; exit}')
+    sudo tc qdisc del dev "$dev" ingress 2>/dev/null || true
+    [ "$1" = on ] || return 0
+    sudo tc qdisc add dev "$dev" handle ffff: ingress
+    sudo tc filter add dev "$dev" parent ffff: protocol ip prio 1 u32 match u32 0 0 police rate 60mbit burst 2m drop flowid :1
+}
 online() { adb shell svc wifi "$1"; adb shell svc data "$1"; }
 
 echo "== Android API $sdk"
@@ -99,7 +110,7 @@ adb shell id -u > /dev/null
 adb logcat -G 8M || true
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
-adb emu network speed 60000:60000 || true
+slow on
 adb logcat -c
 phase download 180
 
@@ -151,7 +162,7 @@ adb shell 'kill -9 $(pidof '"$PKG"')' || fail "the app was not running"; sleep 1
 moves "after the process was killed" 240 "${before:-1}"
 
 echo "== The rest of the file"
-adb emu network speed full || true
+slow off
 for _ in $(seq 96); do if finished; then break; fi; sleep 5; done
 if finished; then pass "it finished with the app closed"; else fail "it did not finish"; explain; fi
 adb shell cmd statusbar expand-notifications; sleep 2; picture finished; adb shell cmd statusbar collapse
@@ -172,8 +183,11 @@ echo "== Cancel in the notification"
 adb shell pm clear "$PKG" > /dev/null
 [ "$sdk" -lt 33 ] || adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 adb logcat -c
+slow on
 phase download 180
 adb shell input keyevent KEYCODE_HOME; sleep 2
+# The screen can only be read while nothing on it moves. Without a connection this notification waits.
+if [ "$sdk" -lt 34 ]; then online disable; fi
 adb shell cmd statusbar expand-notifications; sleep 3
 picture shade; look shade
 if ! tap shade "Cancel"; then
@@ -186,6 +200,7 @@ if ! tap shade "Cancel"; then
     fi
 fi
 sleep 4
+online enable
 if notes | grep -qE "Downloading|Waiting"; then fail "the notification is still there"; else pass "Cancel ends the download and its notification"; fi
 adb shell cmd statusbar collapse
 sleep 5
