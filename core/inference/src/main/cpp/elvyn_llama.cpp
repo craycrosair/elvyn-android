@@ -425,19 +425,24 @@ jint generate_internal(
         jboolean enable_prefix_cache,
         jobject callback
 ) {
-    if (messages.empty() || !callback) return STATUS_INVALID_ARG;
+    if (messages.empty()) return STATUS_INVALID_ARG;
+    // Without a callback nobody waits for an answer: only read what comes before the newest message, so that the reply
+    // to it can start sooner. The numbers of the last real reply stay as they are.
+    const bool read_ahead = callback == nullptr;
     auto &s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
-    s.clear_last_error();
-    s.last_prompt_tokens = 0;
-    s.last_prefix_reused_tokens = 0;
-    s.last_decode_tokens = 0;
-    s.last_requested_budget = std::max(1, static_cast<int32_t>(max_new_tokens));
-    s.last_effective_budget = 0;
-    s.last_available_context = 0;
-    s.last_prompt_eval_ms = 0;
-    s.last_ttft_ms = 0;
-    s.last_decode_ms = 0;
+    if (!read_ahead) {
+        s.clear_last_error();
+        s.last_prompt_tokens = 0;
+        s.last_prefix_reused_tokens = 0;
+        s.last_decode_tokens = 0;
+        s.last_requested_budget = std::max(1, static_cast<int32_t>(max_new_tokens));
+        s.last_effective_budget = 0;
+        s.last_available_context = 0;
+        s.last_prompt_eval_ms = 0;
+        s.last_ttft_ms = 0;
+        s.last_decode_ms = 0;
+    }
 
     if (!s.model || !s.ctx) {
         s.set_last_error("Model is not loaded");
@@ -446,13 +451,16 @@ jint generate_internal(
     s.stop_signal.begin(reply_number);
 
     JniLocalRefGuard cb_cls_guard;
-    jclass cb_cls = env->GetObjectClass(callback);
-    cb_cls_guard.env = env;
-    cb_cls_guard.ref = cb_cls;
-    jmethodID on_token = env->GetMethodID(cb_cls, "onToken", "(Ljava/lang/String;)Z");
-    if (!on_token) {
-        s.set_last_error("Missing onToken JNI callback");
-        return STATUS_INVALID_ARG;
+    jmethodID on_token = nullptr;
+    if (!read_ahead) {
+        jclass cb_cls = env->GetObjectClass(callback);
+        cb_cls_guard.env = env;
+        cb_cls_guard.ref = cb_cls;
+        on_token = env->GetMethodID(cb_cls, "onToken", "(Ljava/lang/String;)Z");
+        if (!on_token) {
+            s.set_last_error("Missing onToken JNI callback");
+            return STATUS_INVALID_ARG;
+        }
     }
 
     try {
@@ -465,13 +473,18 @@ jint generate_internal(
 
         const llama_vocab *vocab = llama_model_get_vocab(s.model);
         size_t question_start = 0;
-        const std::vector<llama_token> prompt_tokens = elvyn::tokenize_prompt(vocab, prompt, &question_start);
+        std::vector<llama_token> prompt_tokens = elvyn::tokenize_prompt(vocab, prompt, &question_start);
+        if (read_ahead) {
+            if (question_start == 0 || enable_prefix_cache != JNI_TRUE) return STATUS_OK;
+            prompt_tokens.resize(question_start);
+        }
         if (prompt_tokens.empty()) {
             s.set_last_error("Tokenized prompt is empty");
             return STATUS_INVALID_ARG;
         }
         const int32_t max_prompt = s.n_ctx - kOverflowHeadroom - 16;
         if (static_cast<int32_t>(prompt_tokens.size()) > max_prompt) {
+            if (read_ahead) return STATUS_CONTEXT_OVERFLOW;
             s.last_prompt_tokens = static_cast<int32_t>(prompt_tokens.size());
             s.set_last_error("Prompt exceeds active context limit");
             return STATUS_CONTEXT_OVERFLOW;
@@ -488,7 +501,7 @@ jint generate_internal(
         } else {
             s.prompt_cache.clear(s.ctx);
         }
-        s.last_prefix_reused_tokens = static_cast<int32_t>(prefill_start);
+        if (!read_ahead) s.last_prefix_reused_tokens = static_cast<int32_t>(prefill_start);
 
         const auto t_prefill_start = std::chrono::steady_clock::now();
         const size_t batch_step = static_cast<size_t>(std::max(64, s.active_batch));
@@ -523,6 +536,12 @@ jint generate_internal(
             if (next_save != save_points.end() && i + chunk == *next_save) s.prompt_cache.save(s.ctx, *next_save);
         }
         const auto t_prefill_end = std::chrono::steady_clock::now();
+        if (read_ahead) {
+            LOGI("Read ahead: %zu tokens, %zu of them known already, in %lld ms", prompt_tokens.size(), prefill_start,
+                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(t_prefill_end - t_prefill_start).count()));
+            s.prompt_cache.set_tokens(std::move(prompt_tokens));
+            return STATUS_OK;
+        }
         s.last_prompt_tokens = static_cast<int32_t>(prompt_tokens.size());
         s.last_prompt_eval_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t_prefill_end - t_prefill_start).count();
 
@@ -967,7 +986,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerateMessages(
         jboolean enable_prefix_cache,
         jobject callback
 ) {
-    if (!jroles || !jcontents || !callback) return STATUS_INVALID_ARG;
+    if (!jroles || !jcontents) return STATUS_INVALID_ARG;
     const jsize n_roles = env->GetArrayLength(jroles);
     if (n_roles <= 0 || n_roles != env->GetArrayLength(jcontents)) return STATUS_INVALID_ARG;
 

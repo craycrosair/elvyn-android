@@ -126,13 +126,25 @@ int main(int argc, char **argv) {
     reply.role = "assistant";
     reply.content = answer;
     common_chat_msg next = question;
+
+    // While nobody waits, the app reads up to the next message, whose text is still open.
+    next.content = "?";
+    const auto open_prompt = elvyn::render_prompt(templates.get(), {rules, question, reply, next}, false, &warnings);
+    std::vector<llama_token> open_tokens = elvyn::tokenize_prompt(vocab, open_prompt, &question_start);
+    open_tokens.resize(question_start);
+    std::printf("ahead: ");
+    const int kept = read_prompt(ctx, cache, open_tokens, question_start);
+    if (kept < 0) return fail("reading ahead does not decode");
+    // The template may rewrite the opening of the past reply, which is shorter than 20 tokens.
+    if (kept + 20 < static_cast<int>(first_size)) return fail("the first question was read again");
+    cache.set_tokens(open_tokens);
+
     next.content = "And what does pwd do?";
     const auto next_prompt = elvyn::render_prompt(templates.get(), {rules, question, reply, next}, false, &warnings);
     const std::vector<llama_token> next_tokens = elvyn::tokenize_prompt(vocab, next_prompt, &question_start);
     const int reused = read_prompt(ctx, cache, next_tokens, question_start);
     if (reused < 0) return fail("the second prompt does not decode");
-    // The template may rewrite the opening of the past reply, which is shorter than 20 tokens.
-    if (reused + 20 < static_cast<int>(first_size)) return fail("the first question was read again");
+    if (reused != static_cast<int>(open_tokens.size())) return fail("reading ahead did not help the next message");
     std::printf("PASS\n");
     return 0;
 }

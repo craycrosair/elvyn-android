@@ -60,6 +60,7 @@ size_t PromptCache::reuse(llama_context *ctx, const std::vector<llama_token> &pr
 std::vector<size_t> PromptCache::save_points(const llama_context *ctx, size_t prompt_size, size_t question_start) {
     std::vector<size_t> points;
     if (!cannot_drop_the_end(ctx)) return points;
+    if (question_start > 0 && question_start == prompt_size) return {prompt_size};
     const size_t end = prompt_size > kReplyOpening ? prompt_size - kReplyOpening : 0;
     if (question_start > 0 && question_start < end) points.push_back(question_start);
     if (end > 0) points.push_back(end);

@@ -50,6 +50,8 @@ Prompts use the model's own chat template through Jinja, then llama.cpp's built-
 
 This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `HistoryWindow` moves the start of the history four messages at a time. Do not put anything that changes per message into the system prompt.
 
+**The next message gets a head start.** A finished reply still has to be read in the form the template gives it in a history, and after a long reply that was most of the wait before the next answer. `InferenceCoordinator.readAhead` now does it right after the reply, up to where the next message will begin (ADR-025). It is a `nativeGenerateMessages` call without a callback: no answer, no events, no change to the metrics of the last reply. It holds the same mutex as a reply, and everything that stops a reply stops it.
+
 A Stop or a timeout keeps what was read (`set_interrupted`). The token that was being worked on may be half written, so the next prompt always drops it or goes back to a snapshot. Only an error clears everything.
 
 `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.

@@ -109,7 +109,6 @@ class SelfTestActivity : ComponentActivity() {
     }
 
     private suspend fun replies() {
-        var firstPrompt = 0
         step("a long reply appears while it is being written") {
             send("Write a long story about a lighthouse keeper. Use many paragraphs.")
             val lengths = mutableSetOf<Int>()
@@ -119,16 +118,15 @@ class SelfTestActivity : ComponentActivity() {
             check(reply.status == MessageStatus.COMPLETE || reply.status == MessageStatus.INCOMPLETE) { "${reply.status}: ${reply.content}" }
             val tokens = reply.tokenStats?.decodeTokens ?: 0
             check(tokens > 70) { "$tokens tokens: ${reply.content}" }
-            firstPrompt = reply.tokenStats!!.promptTokens
             "$tokens tokens, ${lengths.size} updates, ${reply.tokenStats}"
         }
-        step("the next message does not read the first one again") {
+        step("the next message reads only its own words") {
             send("Give the keeper a name. Answer in one sentence.")
             await(300) { !it.isGenerating }
             val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
-            // The template drops the empty thinking block from past replies, so everything before the reply can be kept.
-            check(stats.prefixReusedTokens + 20 >= firstPrompt) { "reused ${stats.prefixReusedTokens}, the first prompt had $firstPrompt" }
-            "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens"
+            // The reply before it was read while nobody waited. What is left is the question and the opening of the answer.
+            check(stats.promptTokens - stats.prefixReusedTokens < 40) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+            "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens, first word after ${stats.ttftMs} ms"
         }
         step("Stop ends a reply that is being written and keeps its text") {
             send("Write a long poem about the sea with at least forty lines.")

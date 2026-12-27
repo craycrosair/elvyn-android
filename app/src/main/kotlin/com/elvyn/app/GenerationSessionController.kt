@@ -69,6 +69,14 @@ class GenerationSessionController(
     @Volatile
     private var activeJob: Job? = null
 
+    /** The prompt that is being read ahead. Its last message is still open. */
+    @Volatile
+    private var readingAhead: List<PromptTurn>? = null
+
+    /** The job that [cancelAndAwait] waits for. It must not begin anything new. */
+    @Volatile
+    private var endingJob: Job? = null
+
     /** The turn that is being prepared or answered. Only one can exist, whoever asks and from whichever thread. */
     private val turnLock = Any()
     private val currentTurn = AtomicReference<TurnSlot?>(null)
@@ -106,7 +114,10 @@ class GenerationSessionController(
         }
     }
 
-    /** The result arrives through [state]: the snapshot after this reply is not generating and holds its error, if any. */
+    /**
+     * The result arrives through [state]: the snapshot after this reply is not generating and holds its error, if any.
+     * [nextTurns] turns the finished reply into the prompt of a next message whose text is still open, for a head start.
+     */
     fun startGeneration(
         slot: TurnSlot,
         conversationId: String,
@@ -117,6 +128,7 @@ class GenerationSessionController(
         settings: GenerationSettings,
         citations: List<DocumentCitation>,
         memoryReceipts: List<PersistenceReceipt>,
+        nextTurns: ((reply: String) -> List<PromptTurn>)? = null,
     ): ElvynResult<Unit> = synchronized(turnLock) {
         if (currentTurn.get() !== slot || !slot.started.compareAndSet(false, true)) {
             return@synchronized ElvynResult.Err(ElvynError.Conflict("This reply was cancelled before it started."))
@@ -148,6 +160,9 @@ class GenerationSessionController(
             currentTurn.compareAndSet(slot, null)
             return@synchronized ElvynResult.Err(ElvynError.DatabaseError("The reply could not be stored: ${placeholderInsert.error.message}"))
         }
+
+        // Reading ahead helps only the message it was meant for. Any other prompt should not wait for it.
+        if (readingAhead?.let { it.dropLast(1) != turns.dropLast(1) } == true) coordinator.cancelGeneration()
 
         // Made before the Stop button appears: Stop covers replies from the moment their stream exists.
         val stream = coordinator.generateStreamMessages(turns, settings)
@@ -273,6 +288,24 @@ class GenerationSessionController(
                 errorMessage = errorMsg,
                 revision = clock.nowMs(),
             )
+            if (nextTurns != null && finalStatus != MessageStatus.ERROR && finalAnswer.isNotBlank()) {
+                try {
+                    val next = nextTurns(finalAnswer)
+                    val work = synchronized(turnLock) {
+                        // A message that is already on its way will read this text itself.
+                        if (currentTurn.get() != null || endingJob === coroutineContext[Job]) return@launch
+                        readingAhead = next
+                        coordinator.readAhead(next, settings)
+                    }
+                    work()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Only a head start: the next message is then read in full.
+                } finally {
+                    readingAhead = null
+                }
+            }
         }
         ElvynResult.Ok(Unit)
     }
@@ -296,6 +329,7 @@ class GenerationSessionController(
         // A message that is still being prepared loses its claim, so it cannot start a reply after this returns.
         synchronized(turnLock) {
             currentTurn.get()?.let(::releaseTurn)
+            endingJob = activeJob
         }
         coordinator.cancelGeneration()
         val job = activeJob

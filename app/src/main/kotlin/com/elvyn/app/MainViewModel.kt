@@ -856,17 +856,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // The whole chat goes in; ContextAssembler decides how much of it fits.
         val recentPairs = ChatTurnPlanner.history(turn.before)
 
-        val assembled = ContextAssembler.assemble(
-            userMessage = text,
+        val summary = repo.getConversation(convId)?.rollingSummary
+        val contextLength = activeModel.contextLength
+        fun assemble(message: String, history: List<Pair<String, String>>, withFinds: Boolean) = ContextAssembler.assemble(
+            userMessage = message,
             projectName = proj?.name,
             projectInstructions = proj?.instructions,
-            memoryHits = memHits,
-            memoryBlockFenced = relevantHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
-            docCitations = docCitations,
-            activeSkills = activeSkills,
-            rollingSummary = repo.getConversation(convId)?.rollingSummary,
-            recentMessages = recentPairs,
-            contextLimitTokens = activeModel.contextLength,
+            memoryHits = if (withFinds) memHits else emptyList(),
+            memoryBlockFenced = if (withFinds) relevantHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt) else "",
+            docCitations = if (withFinds) docCitations else emptyList(),
+            activeSkills = if (withFinds) activeSkills else emptyList(),
+            rollingSummary = summary,
+            recentMessages = history,
+            contextLimitTokens = contextLength,
             reservedOutputTokens = convSettings.maxNewTokens,
             systemOverride = convSettings.systemPromptOverride,
             mood = PersonaMood.FOCUSED,
@@ -874,6 +876,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pinnedMemoryBlock = pinnedHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
         )
 
+        val assembled = assemble(text, recentPairs, withFinds = true)
         val turns = assembled.turns.map { PromptTurn(it.first, it.second) }
         // The old answer gives way to the new one, also after loading a model has refreshed the list.
         _state.update { if (it.activeConversationId == convId) it.copy(messages = shown) else it }
@@ -887,6 +890,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settings = convSettings,
             citations = assembled.usedCitations,
             memoryReceipts = memOutcome.receipts,
+            // The Efficiency profile saves battery, so it only works when there is something to answer.
+            nextTurns = if (convSettings.performanceProfile == PerformanceProfile.EFFICIENCY) null else { reply ->
+                assemble("?", recentPairs + ("user" to text) + ("assistant" to reply), withFinds = false)
+                    .turns.map { PromptTurn(it.first, it.second) }
+            },
         )
         if (!done(started)) refreshAll()
     }

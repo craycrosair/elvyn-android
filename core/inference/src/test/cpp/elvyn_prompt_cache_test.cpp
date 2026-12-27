@@ -170,9 +170,23 @@ void test_model(const std::string &arch, bool hybrid) {
     // The last answer (30), the new question and opening (26), and the 16 tokens before the snapshot.
     check(most_read <= 30 + 26 + 16, arch + ": reads only the newest turn", "at most " + std::to_string(most_read) + " tokens of up to " + std::to_string(prompt.size()));
 
-    // Regenerating asks for the same prompt again.
+    // Reading ahead: the whole chat with the last answer in it, up to where the next message will begin. The message
+    // itself then only costs its own words, and answering it is no different.
+    chat.read(history, history.size());
+    const size_t early = history.size() - chat.reused;
+
+    // Regenerating right after that asks for the last prompt again.
     right = same(chat.read(prompt, prompt.size() - 26), fresh(prompt));
     check(right && prompt.size() - chat.reused <= 16, arch + ": regenerate", "read " + std::to_string(prompt.size() - chat.reused));
+
+    chat.read(history, history.size());
+    Tokens followed = history;
+    append(followed, random_tokens(20, 500));
+    append(followed, opening);
+    right = same(chat.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - chat.reused == 26, arch + ": read ahead",
+          "read " + std::to_string(early) + " early, then " + std::to_string(followed.size() - chat.reused));
+    chat.read(prompt, prompt.size() - 26);
 
     // The question itself can change, for example when it carried a retrieved memory that history leaves out.
     Tokens changed(prompt.begin(), prompt.end() - 26);

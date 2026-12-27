@@ -132,6 +132,12 @@ interface InferenceEngine {
         userPrompt: String,
         settings: GenerationSettings,
     ): Flow<GenerationEvent>
+    /**
+     * Returns the work of reading [turns] up to the text of the last one, which is not written yet, so that the reply
+     * to it can start sooner. The work blocks, belongs on the native thread, and is stopped by [cancelGeneration] from now on.
+     */
+    fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit = {}
+
     fun generateMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,

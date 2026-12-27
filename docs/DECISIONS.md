@@ -105,12 +105,19 @@
 - **Date:** 2026-12-27 | **Status:** Accepted (measured in CI; device verification pending). Extends ADR-002.
 - **Decision:** The default build makes `app-arm64-v8a-…` for phones and `app-x86_64-…` for emulators instead of one APK with both. `libelvyn_llama.so` exports only what others call, uses link-time optimisation and holds its own C++ runtime. R8 may drop PDFBox code that nothing reaches.
 - **Why:** 13.6 MB of the 32.9 MB APK was native code that no phone runs, and the engine exported 10,139 functions, which kept unused code in it.
-- **Consequences:** Paths of built APKs change. `-Pelvyn.abis=<one>` still makes a single `app-debug.apk` or `app-release-unsigned.apk`. R8 cannot see classes that PDFBox creates by name, so its rules are checked by reading real PDFs in the emulator self-test.
+- **Consequences:** Paths of built APKs change. `-Pelvyn.abis=<one>` still makes a single `app-debug.apk` or `app-release-unsigned.apk`. The smaller engine is as fast as before: with Qwen3 1.7B and Qwen3.5 2B on an ARM and an x86 server, three runs of each build differ less from each other than from run to run. R8 cannot see classes that PDFBox creates by name, so its rules are checked by reading real PDFs in the emulator self-test.
 - **Rejected:** Compressing native libraries inside the APK (smaller download, but Android then stores them twice), fewer languages (loses system translations), leaving out model types or PDF character maps (loses features).
 
 ### ADR-024 — A Second Copy Of The Maths For Newer Phones
 - **Date:** 2026-12-27 | **Status:** Accepted (tested on ARM in CI; device verification pending). Extends ADR-003.
 - **Decision:** Ship ggml's processor code twice for phones and choose at start by what Android reports. The slow copy stays the fallback. KleidiAI is only in the fast copy, because its routines need the same instructions.
-- **Why:** The engine was compiled for the oldest 64-bit ARM processors. On an ARM server (Neoverse N2, 4 threads) Qwen3 1.7B Q4_K_M read 40 tokens a second and wrote 26; with the fast copy it reads 134 to 141 and writes 43 to 47. Qwen3.5 2B went from 35 and 23 to 123 and 34 to 36. These are not phone numbers.
+- **Why:** The engine was compiled for the oldest 64-bit ARM processors. On an ARM server (Neoverse N2, 4 threads) Qwen3 1.7B Q4_K_M read 40 tokens a second and wrote 26; with the fast copy it reads 134 to 141 and writes 43 to 47. Qwen3.5 2B went from 35 and 23 to 123 and 34 to 36. These are not phone numbers. It costs 1.3 MB: the phone APK grows from 14,158,098 to 15,452,510 bytes.
 - **Rejected:** Dropping old phones (loses users for no gain), and a third copy with matrix instructions (same speed for the catalog's models in the same test, more than 1 MB larger). KleidiAI was tested without: writing fell to 32 tokens a second, so it stays.
+
+### ADR-025 — Read The Reply Before The Next Message Comes
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; phone pending). Extends ADR-020.
+- **Decision:** After a reply, the engine reads the chat up to the place where the next message will begin. A next message in the same chat waits for the rest of that work, because it needs the same text. A message in another chat, Stop, loading, unloading and factory reset end it. The Efficiency profile does not do it.
+- **Why:** Templates write a past reply differently from how it was generated (Qwen drops the empty thinking block), so each follow-up first read the whole last reply again: 325 of 399 tokens in the emulator test. The text is the same, so answers do not change.
+- **Cost:** The same work happens earlier. It is wasted once per chat, after the last reply.
+- **Rejected:** Keeping the thinking block in the history (another prompt than the model was trained on), and shifting stored positions (not possible for the recurrent layers of Qwen3.5).
 

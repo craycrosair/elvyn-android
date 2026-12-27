@@ -71,7 +71,8 @@ internal object LlamaNativeBridge {
         seed: Int,
         enableThinking: Boolean,
         enablePrefixCache: Boolean,
-        callback: NativeTokenCallback,
+        /** Null only reads what comes before the newest message. */
+        callback: NativeTokenCallback?,
     ): Int
     external fun nativeGetLastMetricsJson(): String
     external fun nativeUnload()
@@ -256,13 +257,28 @@ class LlamaCppEngine : InferenceEngine {
     internal fun replyStream(settings: GenerationSettings, native: NativeReply): Flow<GenerationEvent> =
         nativeReplyStream(replyNumbers.next(), replyNumbers, settings, native)
 
+    override fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit {
+        val number = replyNumbers.next()
+        return {
+            // Once a newer reply was asked for, this text is no longer the end of the chat.
+            if (replyNumbers.isNewest(number) && !replyNumbers.isStopped(number) && ensureNativeInit()) LlamaReply(turns, settings).callNative(number, null)
+        }
+    }
+
     private inner class LlamaReply(
         private val turns: List<PromptTurn>,
         private val settings: GenerationSettings,
     ) : NativeReply {
         override fun isAvailable(): Boolean = ensureNativeInit()
 
-        override fun generate(number: Long, handler: (String) -> Boolean): Int = LlamaNativeBridge.nativeGenerateMessages(
+        override fun generate(number: Long, handler: (String) -> Boolean): Int = callNative(
+            number,
+            object : NativeTokenCallback {
+                override fun onToken(piece: String): Boolean = handler(piece)
+            },
+        )
+
+        fun callNative(number: Long, callback: NativeTokenCallback?): Int = LlamaNativeBridge.nativeGenerateMessages(
             replyNumber = number,
             roles = Array(turns.size) { turns[it].role },
             contents = Array(turns.size) { turns[it].content },
@@ -275,9 +291,7 @@ class LlamaCppEngine : InferenceEngine {
             seed = settings.seed,
             enableThinking = settings.enableThinking,
             enablePrefixCache = settings.enablePrefixCache,
-            callback = object : NativeTokenCallback {
-                override fun onToken(piece: String): Boolean = handler(piece)
-            },
+            callback = callback,
         )
 
         override fun stop(number: Long) = LlamaNativeBridge.nativeStopThrough(number)
@@ -622,6 +636,21 @@ class InferenceCoordinator(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
     ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings))
+
+    /**
+     * Reads the chat up to the next message while nobody waits, so the reply to that message starts sooner. Nothing is
+     * shown or stored. A reply that is asked for meanwhile waits for it, because it would have to read the same text.
+     * Like a reply, it can be stopped as soon as this returns; the returned function does the work.
+     */
+    fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): suspend () -> Unit {
+        val activeId = _loadedModel.value?.modelId ?: return {}
+        val work = engine.readAhead(turns, settings)
+        return {
+            mutex.withLock {
+                if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) { work() }
+            }
+        }
+    }
 
     /** [source] is made by the caller, not here, because a reply can be stopped from the moment its stream exists. */
     private fun runSerializedStream(source: Flow<GenerationEvent>): Flow<GenerationEvent> = flow {
