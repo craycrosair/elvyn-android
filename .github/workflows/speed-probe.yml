@@ -5,31 +5,35 @@ on:
 permissions:
   contents: read
 jobs:
-  arm:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+  ab:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: base-nokleidi, arch: armv8-a, args: "-DGGML_CPU_KLEIDIAI=OFF" }
-          - { name: dot-kleidi, arch: armv8.2-a+dotprod+fp16, args: "-DGGML_CPU_KLEIDIAI=ON" }
-          - { name: dot-nokleidi, arch: armv8.2-a+dotprod+fp16, args: "-DGGML_CPU_KLEIDIAI=OFF" }
-          - { name: i8mm-nokleidi, arch: armv8.6-a+dotprod+fp16+i8mm, args: "-DGGML_CPU_KLEIDIAI=OFF" }
-          - { name: dot-kleidi-lto, arch: armv8.2-a+dotprod+fp16, args: "-DGGML_CPU_KLEIDIAI=ON -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -DCMAKE_POLICY_DEFAULT_CMP0069=NEW" }
+        os: [ubuntu-24.04-arm, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: ./scripts/bootstrap_native.sh
       - run: |
-          lscpu | grep Model
-          sudo apt-get install -y clang lld llvm ninja-build > /dev/null
-          cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-            -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=${{ matrix.arch }} -DBUILD_SHARED_LIBS=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF ${{ matrix.args }} | tail -2
-          cmake --build /tmp/b --target llama-bench 2>&1 | tail -2
+          sudo apt-get install -y clang lld ninja-build > /dev/null; lscpu | grep "Model name"
+          cat >> core/inference/src/test/cpp/CMakeLists.txt <<'X'
+          if(PROBE_SMALL)
+            set_target_properties(ggml-base ggml-cpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+            foreach(t llama-common cpp-httplib)
+              if(TARGET ${t})
+                target_compile_options(${t} PRIVATE -Os)
+              endif()
+            endforeach()
+            target_link_options(elvyn_model_check PRIVATE -Wl,--gc-sections -Wl,--icf=safe)
+          endif()
+          X
+          O="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF"
+          cmake -S core/inference/src/test/cpp -B /tmp/plain $O > /dev/null
+          cmake -S core/inference/src/test/cpp -B /tmp/small $O -DPROBE_SMALL=ON -DCMAKE_POLICY_DEFAULT_CMP0069=NEW -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON > /dev/null
+          for n in plain small; do cmake --build /tmp/$n --target elvyn_fast elvyn_model_check 2>&1 | tail -1; ls -l /tmp/$n/elvyn_model_check; done
       - run: |
-          B=$(find /tmp/b -name llama-bench -type f)
-          for u in Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_0.gguf Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf; do
-            curl -sfL -o /tmp/m.gguf https://huggingface.co/unsloth/$u || { echo "RESULT ${{ matrix.name }} missing $u"; continue; }
-            $B -m /tmp/m.gguf -p 256 -n 32 -t 4 -r 3 -b 256 -ub 128 2>/dev/null | grep "pp\|tg" | awk -F'|' -v n=${{ matrix.name }} '{print "RESULT",n,$2,$9,$10}'
-          done
+          curl -sfL -o /tmp/a.gguf https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf
+          curl -sfL -o /tmp/b.gguf https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf
+          for m in a b; do for i in 1 2 3; do for n in plain small; do echo "RESULT $m $n $(/tmp/$n/elvyn_model_check /tmp/$m.gguf 2>/dev/null | grep "^read\|^wrote" | tr '\n' ';')"; done; done; done
