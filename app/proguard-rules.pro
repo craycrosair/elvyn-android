@@ -11,9 +11,14 @@
 -keep class net.zetetic.database.sqlcipher.** { *; }
 -keep class net.zetetic.database.CursorWindow { *; }
 
-# PDFBox Android font/resource reflection safety
--keep class com.tom_roush.pdfbox.** { *; }
--keep class com.tom_roush.fontbox.** { *; }
+# PDFBox: code that text extraction cannot reach is dropped, names stay. It creates a few classes by reflection through
+# these constructors; its own rules keep the security handlers. scripts/emulator_self_test.sh reads real PDFs with this.
+-keepnames class com.tom_roush.** { *; }
+-keepclassmembers class com.tom_roush.pdfbox.** {
+    <init>(com.tom_roush.pdfbox.cos.COSBase);
+    <init>(com.tom_roush.pdfbox.cos.COSDictionary);
+    <init>(com.tom_roush.pdfbox.cos.COSArray);
+}
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 -dontwarn org.bouncycastle.**

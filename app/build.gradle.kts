@@ -7,6 +7,15 @@ plugins {
 // Adds the end-to-end self-test to the release build. Only scripts/emulator_self_test.sh sets it.
 val selfTest = (findProperty("elvyn.selfTest") as String?).toBoolean()
 
+// -Pelvyn.abis=arm64-v8a builds one APK with the plain name; the default builds one APK for each processor type.
+val requestedAbis = (findProperty("elvyn.abis") as String?)
+    ?.split(",")
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.takeIf { it.isNotEmpty() }
+    ?: listOf("arm64-v8a", "x86_64")
+val oneApkPerAbi = requestedAbis.size > 1
+
 android {
     namespace = "com.elvyn.app"
     compileSdk = 36
@@ -20,15 +29,20 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        val requestedAbis = (findProperty("elvyn.abis") as String?)
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.takeIf { it.isNotEmpty() }
-            ?: listOf("arm64-v8a", "x86_64")
+        if (!oneApkPerAbi) {
+            ndk {
+                abiFilters += requestedAbis
+            }
+        }
+    }
 
-        ndk {
-            abiFilters += requestedAbis
+    // A phone needs only its own native code, which is most of the app. arm64-v8a is for phones, x86_64 for emulators.
+    splits {
+        abi {
+            isEnable = oneApkPerAbi
+            reset()
+            include(*requestedAbis.toTypedArray())
+            isUniversalApk = false
         }
     }
 
@@ -84,6 +98,10 @@ android {
                 "META-INF/LICENSE*",
                 // Dead PQC lookup tables pulled transitively by pdfbox-android (4.15 MB compressed, unused for PDF text extraction)
                 "org/bouncycastle/pqc/**",
+                // Read only by kotlin-reflect and by debuggers, neither of which is in the app.
+                "kotlin/**.kotlin_builtins",
+                "kotlin-tooling-metadata.json",
+                "DebugProbesKt.bin",
             )
         }
     }
