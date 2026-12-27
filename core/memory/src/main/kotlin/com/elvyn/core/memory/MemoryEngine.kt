@@ -35,6 +35,19 @@ data class ProcessOutcome(
     val pendingReviewCount: Int,
     val conflictsDetected: Int,
     val forgetRequests: List<ForgetRequestOutcome> = emptyList(),
+    val failed: Int = 0,
+)
+
+/** What a backup import did with each record, so nothing is left out without a word (AUD-024). */
+data class MemoryImportOutcome(
+    val imported: Int,
+    /** The phone already has this version or a newer one. */
+    val alreadyHere: Int = 0,
+    /** Reads like an instruction to the model. */
+    val unsafe: Int = 0,
+    /** Belongs to a project that is not on this phone. */
+    val withoutProject: Int = 0,
+    val failed: Int = 0,
 )
 
 /** [matchCount] is 0 when nothing saved matches; no request is stored then. [failed] means the request could not be stored. */
@@ -111,6 +124,7 @@ class MemoryEngine(
         var dupes = 0
         var pending = 0
         var conflicts = 0
+        var failed = 0
         val forgets = mutableListOf<ForgetRequestOutcome>()
         val now = clock.nowMs()
 
@@ -129,7 +143,6 @@ class MemoryEngine(
             }
 
             val hasConflict = existing.isNotEmpty()
-            if (hasConflict) conflicts++
 
             // Sensitive identity changes, conflicts, and high-impact decisions
             // always enter PENDING_REVIEW for explicit owner approval.
@@ -138,7 +151,6 @@ class MemoryEngine(
             } else {
                 MemoryStatus.COMMITTED
             }
-            if (status == MemoryStatus.PENDING_REVIEW) pending++
 
             val memId = idGenerator.newId("mem")
             val record = MemoryRecord(
@@ -199,11 +211,16 @@ class MemoryEngine(
                 relation = relation,
                 decision = decision,
             )
-            if (saved is ElvynResult.Ok) {
-                receipts += saved.value
+            when (saved) {
+                is ElvynResult.Ok -> {
+                    receipts += saved.value
+                    if (hasConflict) conflicts++
+                    if (status == MemoryStatus.PENDING_REVIEW) pending++
+                }
+                is ElvynResult.Err -> failed++
             }
         }
-        return ProcessOutcome(receipts, dupes, pending, conflicts, forgets)
+        return ProcessOutcome(receipts, dupes, pending, conflicts, forgets, failed)
     }
 
     /** Stores a request for the owner to confirm. Nothing is deleted here. */
@@ -327,29 +344,33 @@ class MemoryEngine(
         // Supersede conflicting committed memories sharing the same entityKey and scope.
         val peers = store.findActiveByEntityKey(current.entityKey, current.scope, current.projectId)
             .filter { it.id != memoryId && it.status == MemoryStatus.COMMITTED }
-        for (peer in peers) {
-            store.saveMemory(
-                memory = peer.copy(
-                    status = MemoryStatus.SUPERSEDED,
-                    supersededAtMs = now,
-                    supersededById = memoryId,
-                    revision = peer.revision + 1,
-                    updatedAtMs = now,
-                ),
-                sources = emptyList(),
-                reason = "SUPERSEDED_BY_$memoryId",
-            )
-        }
-        return store.saveMemory(
-            memory = current.copy(
-                status = MemoryStatus.COMMITTED,
-                pinned = pin || current.layer == MemoryLayer.IDENTITY,
-                revision = current.revision + 1,
+        val replaced = peers.map { peer ->
+            peer.copy(
+                status = MemoryStatus.SUPERSEDED,
+                supersededAtMs = now,
+                supersededById = memoryId,
+                revision = peer.revision + 1,
                 updatedAtMs = now,
-            ),
-            sources = emptyList(),
-            reason = "USER_APPROVED",
+            ) to "SUPERSEDED_BY_$memoryId"
+        }
+        val approved = current.copy(
+            status = MemoryStatus.COMMITTED,
+            pinned = pin || current.layer == MemoryLayer.IDENTITY,
+            revision = current.revision + 1,
+            updatedAtMs = now,
         )
+        // Together, or a failure in between would leave neither the old value nor the new one in use (AUD-024).
+        return store.saveAll(replaced + (approved to "USER_APPROVED")).map { it.last() }
+    }
+
+    /** For tools. A tool may delete Global memories and those of the project it was called from (AUD-013). */
+    fun deleteFromProject(memoryId: String, projectId: String?): ElvynResult<PersistenceReceipt> {
+        val memory = store.getMemory(memoryId)
+            ?: return ElvynResult.Err(ElvynError.NotFound("Memory", memoryId))
+        if (memory.scope == MemoryScope.PROJECT && memory.projectId != projectId) {
+            return ElvynResult.Err(ElvynError.PermissionDenied("This memory belongs to another project. Nothing was deleted."))
+        }
+        return store.deleteHard(memoryId)
     }
 
     fun rejectPending(memoryId: String): ElvynResult<PersistenceReceipt> {
@@ -368,6 +389,9 @@ class MemoryEngine(
     fun editMemory(memoryId: String, newContent: String, pinned: Boolean): ElvynResult<PersistenceReceipt> {
         val current = store.getMemory(memoryId)
             ?: return ElvynResult.Err(ElvynError.NotFound("Memory", memoryId))
+        if (newContent.isBlank()) {
+            return ElvynResult.Err(ElvynError.Validation("A memory cannot be empty. Use Delete to remove it."))
+        }
         val now = clock.nowMs()
         return store.saveMemory(
             memory = current.copy(
@@ -453,33 +477,43 @@ class MemoryEngine(
         return json.encodeToString(bundle)
     }
 
-    fun importJson(payload: String): ElvynResult<Int> = ElvynResult.catching {
-        val bundle = json.decodeFromString<MemoryExportBundle>(payload)
-        var imported = 0
-        for (mem in bundle.memories) {
-            if (TextSafety.hasInjectionSignal(mem.content)) continue
-            if (mem.scope == MemoryScope.PROJECT && mem.projectId.isNullOrBlank()) continue
-            val saved = store.saveMemory(reopened(mem), mem.sources, "USER_IMPORT")
-            if (saved is ElvynResult.Ok) imported++
+    /**
+     * Adds the memories of a backup. A memory that changed on this phone after the backup was made keeps its newer
+     * version. [projectExists] tells which projects are on this phone, because a memory cannot be stored without its own.
+     */
+    fun importJson(payload: String, projectExists: (String) -> Boolean = { true }): ElvynResult<MemoryImportOutcome> =
+        ElvynResult.catching {
+            val bundle = json.decodeFromString<MemoryExportBundle>(payload)
+            var out = MemoryImportOutcome(imported = 0)
+            for (backup in bundle.memories) {
+                val mem = reopened(backup)
+                val here = store.getMemory(mem.id)
+                val projectId = mem.projectId
+                out = when {
+                    TextSafety.hasInjectionSignal(mem.content) -> out.copy(unsafe = out.unsafe + 1)
+                    mem.scope == MemoryScope.PROJECT && (projectId.isNullOrBlank() || !projectExists(projectId)) ->
+                        out.copy(withoutProject = out.withoutProject + 1)
+                    here != null && !mem.isNewerThan(here) -> out.copy(alreadyHere = out.alreadyHere + 1)
+                    store.saveMemory(mem, mem.sources, "USER_IMPORT").isOk -> out.copy(imported = out.imported + 1)
+                    else -> out.copy(failed = out.failed + 1)
+                }
+            }
+            out
         }
-        imported
-    }
+
+    private fun MemoryRecord.isNewerThan(other: MemoryRecord) =
+        updatedAtMs > other.updatedAtMs || (updatedAtMs == other.updatedAtMs && revision > other.revision)
 
     fun tokenJaccard(a: String, b: String): Double {
         val ta = tokenize(a)
         val tb = tokenize(b)
-        if (ta.isEmpty() && tb.isEmpty()) return 1.0
+        if (ta.isEmpty() && tb.isEmpty()) return if (a.trim().equals(b.trim(), ignoreCase = true)) 1.0 else 0.0
         val inter = ta.intersect(tb).size.toDouble()
         val union = ta.union(tb).size.toDouble()
         return if (union == 0.0) 0.0 else inter / union
     }
 
-    private fun tokenize(text: String): Set<String> =
-        text.lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .split(Regex("\\s+"))
-            .filter { it.length >= 2 }
-            .toSet()
+    private fun tokenize(text: String): Set<String> = TextSafety.words(text).filter { it.length >= 2 }.toSet()
 
     @Suppress("unused")
     private fun recencyBoost(observedAtMs: Long, nowMs: Long): Double {

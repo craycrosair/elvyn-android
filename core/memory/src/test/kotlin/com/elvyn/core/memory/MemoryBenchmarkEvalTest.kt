@@ -28,6 +28,8 @@ class MemoryBenchmarkEvalTest {
             records[memory.id] = memory
             return ElvynResult.Ok(PersistenceReceipt("MEMORY", memory.id, memory.revision, memory.status.name, memory.updatedAtMs))
         }
+        override fun saveAll(changes: List<Pair<MemoryRecord, String>>): ElvynResult<List<PersistenceReceipt>> =
+            ElvynResult.Ok(changes.map { (memory, reason) -> saveMemory(memory, emptyList(), reason, null, null).getOrNull()!! })
         override fun getMemory(id: String) = records[id]
         override fun findActiveByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?) =
             records.values.filter { it.entityKey == entityKey && it.scope == scope && it.projectId == projectId && it.status in setOf(MemoryStatus.COMMITTED, MemoryStatus.PENDING_REVIEW) }

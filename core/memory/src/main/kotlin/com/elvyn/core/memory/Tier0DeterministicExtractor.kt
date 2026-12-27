@@ -10,7 +10,9 @@ import com.elvyn.core.common.TextSafety
  * with zero extra model RAM. Rejects prompt-injection payloads and untrusted document sources.
  */
 object Tier0DeterministicExtractor {
-    private val rememberRegex = Regex("(?i)^(?:please\\s+)?remember(?:\\s+that)?\\s+(.+)$")
+    private val rememberRegex = Regex("(?im)\\A(?:please\\s+)?remember(?:\\s+that)?\\s+(.+)$")
+    /** A note typed into Add memory may have several lines. In a chat message only the line that asks counts. */
+    private val rememberNoteRegex = Regex("(?is)^(?:please\\s+)?remember(?:\\s+that)?\\s+(.+)$")
     // A request at the start of any clause counts: "Can you forget that …", "I moved, so forget that …".
     // "Don't forget …" means the opposite and does not match, because "don't" is not a lead-in.
     // Repeats are bounded because an unbounded group can overflow the stack on a long message.
@@ -73,7 +75,7 @@ object Tier0DeterministicExtractor {
             }
         }
 
-        rememberRegex.find(clean)?.let { m ->
+        (if (sourceType == "CONVERSATION_MESSAGE") rememberRegex else rememberNoteRegex).find(clean)?.let { m ->
             val fact = m.groupValues[1].trim().trimEnd('.', '!')
             if (fact.length >= 4) {
                 val scope = if (activeProjectId != null) MemoryScope.PROJECT else MemoryScope.GLOBAL
@@ -191,9 +193,7 @@ object Tier0DeterministicExtractor {
     }
 
     fun normalizeEntityKey(prefix: String, raw: String): String {
-        val tokens = raw.lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .split(Regex("\\s+"))
+        val tokens = TextSafety.words(raw)
             .filter { it.length >= 2 && it !in STOPWORDS }
             .take(4)
         val suffix = if (tokens.isEmpty()) "general" else tokens.joinToString("_")

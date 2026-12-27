@@ -3,6 +3,8 @@ package com.elvyn.core.database
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.elvyn.core.common.ApprovalRequest
+import com.elvyn.core.common.ApprovalStatus
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.Conversation
 import com.elvyn.core.common.MemoryLayer
@@ -12,6 +14,7 @@ import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.Project
+import com.elvyn.core.common.RiskTier
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -206,11 +209,12 @@ class SqlCipherInstrumentedTest {
                 v1.close()
             }
 
-            // Open with v2 helper -> triggers real SQLCipher V1 -> V2 onUpgrade transaction.
+            // Opening runs the real SQLCipher upgrade from version 1 to the current one in one transaction.
             val migratedHelper = ElvynDatabaseHelper(ctx, key.copyOf(), v1DbName)
             helper = migratedHelper
             val repo = ElvynDatabaseRepository(migratedHelper)
             assertEquals("ok", repo.integrityCheck().getOrNull())
+            assertEquals(ElvynSchema.SCHEMA_VERSION, migratedHelper.writableDatabase.version)
 
             // Verify existing rows survived & INCOMPLETE + generation_diagnostics_json work post-migration.
             val rows = repo.listMessages("c1")
@@ -241,5 +245,81 @@ class SqlCipherInstrumentedTest {
             helper = null
             ElvynDatabaseHelper.deleteDatabaseAndSidecars(ctx, v1DbName)
         }
+    }
+
+    /** AUD-013: a phone on version 2 keeps its data, old open approvals expire and new ones remember their project. */
+    @Test
+    fun migratesVersion2AndApprovalsKeepTheirProject() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        val key = ByteArray(32) { 23 }
+        val dbPath = ctx.getDatabasePath(testDbName).apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(dbPath, key.copyOf(), null, null, null).use { v2 ->
+            ElvynSchema.V1_STATEMENTS.forEach { v2.execSQL(it) }
+            v2.execSQL("INSERT INTO conversations(id,title,generation_settings_json,created_at_ms,updated_at_ms) VALUES ('c1','V2 chat','{}',1,1)")
+            v2.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m1','c1','USER','lighthouse one','COMPLETE',1)")
+            v2.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m2','c1','USER','lighthouse two','COMPLETE',2)")
+            v2.execSQL("INSERT INTO approval_requests(id,tool_name,risk_tier,summary,arguments_json,idempotency_key,status,created_at_ms) VALUES ('old','delete_memory','DESTRUCTIVE_LOCAL_WRITE','','{}','k_old','PENDING',1)")
+            v2.version = 2
+        }
+
+        helper = ElvynDatabaseHelper(ctx, key.copyOf(), testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        assertEquals(ElvynSchema.SCHEMA_VERSION, helper!!.writableDatabase.version)
+        assertEquals(listOf("m1", "m2"), repo.listMessages("c1").map { it.id })
+        assertTrue(repo.insertMessage(repo.listMessages("c1").first().copy(content = "harbour one"), updateActiveLeaf = false).isOk)
+        assertEquals(listOf("m2"), repo.searchMessages("lighthouse", null).map { it.id })
+        assertEquals(listOf("m1"), repo.searchMessages("harbour", null).map { it.id })
+        assertTrue(repo.listApprovals(ApprovalStatus.PENDING).isEmpty())
+
+        val request = ApprovalRequest(
+            id = "new", taskId = null, toolName = "delete_memory", riskTier = RiskTier.DESTRUCTIVE_LOCAL_WRITE, summary = "",
+            argumentsJson = "{}", idempotencyKey = "k_new", status = ApprovalStatus.PENDING, createdAtMs = 2, projectId = "atlas",
+        )
+        repo.upsertApproval(request)
+        assertEquals(listOf(request), repo.listApprovals(ApprovalStatus.PENDING))
+        assertTrue(repo.decideApproval("new", ApprovalStatus.APPROVED, 3))
+        assertFalse("One answer only", repo.decideApproval("new", ApprovalStatus.REJECTED, 4))
+        assertEquals("ok", repo.integrityCheck().getOrNull())
+    }
+
+    /** AUD-015: a late read used to create a new database with an all-zero key. */
+    @Test
+    fun aClosedDatabaseIsNeverOpenedAgain() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        helper = ElvynDatabaseHelper(ctx, ByteArray(32) { 5 }, testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        repo.setSetting("probe", "x")
+        repo.closeDatabase()
+        assertTrue(ElvynDatabaseHelper.deleteDatabaseAndSidecars(ctx, testDbName).isEmpty())
+
+        assertTrue(runCatching { repo.getSetting("probe", "") }.isFailure)
+        assertTrue(repo.deleteConversation("c").isErr)
+        assertFalse(ctx.getDatabasePath(testDbName).exists())
+    }
+
+    /** AUD-022: an expired memory was still put into prompts, and sources were read one memory at a time. */
+    @Test
+    fun expiredMemoriesStayOutOfSearchAndEveryMemoryKeepsItsSources() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        helper = ElvynDatabaseHelper(ctx, ByteArray(32) { 9 }, testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        for (id in listOf("valid", "expired")) {
+            val memory = MemoryRecord(
+                id = id, layer = MemoryLayer.IDENTITY, scope = MemoryScope.GLOBAL, projectId = null, entityKey = "pref.$id",
+                content = "Lantern $id", status = MemoryStatus.COMMITTED, importance = 0.5f, confidence = 0.5f, pinned = true,
+                observedAtMs = 1, validFromMs = 1, updatedAtMs = 1, validUntilMs = if (id == "expired") 2L else null,
+            )
+            val sources = (1..2).map { MemorySource("$id$it", id, "USER_DIRECT", "m$it", "part $it", 1) }
+            assertTrue(repo.upsertMemoryWithProvenance(memory, sources, "INIT").isOk)
+        }
+        assertEquals(listOf("valid"), repo.searchMemoriesScoped("Lantern", projectId = null).map { it.memory.id })
+        assertEquals(listOf("valid"), repo.listPinnedIdentityMemories().map { it.id })
+        assertEquals(
+            mapOf("valid" to listOf("valid1", "valid2"), "expired" to listOf("expired1", "expired2")),
+            repo.listMemories().associate { m -> m.id to m.sources.map { it.id } },
+        )
     }
 }

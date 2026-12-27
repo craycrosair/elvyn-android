@@ -4,7 +4,7 @@ Specification: [MEMORY_SPEC](MEMORY_SPEC.md). Background notes: [DATABASE_NOTES]
 
 ## Database
 
-- `elvyn_encrypted.db`, schema version 2, SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
+- `elvyn_encrypted.db`, schema version 3 (ADR-022), SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
 - `ElvynSchema.kt` holds the DDL, `ElvynDatabaseHelper.kt` opens and migrates, and `ElvynDatabaseRepository.kt` is the only query layer.
 - Groups of tables: settings; projects and instructions; conversations and messages; memories with sources, revisions, relations and extraction queue; decisions; documents and chunks; skills; agent tasks, steps, receipts, approvals and tool calls; model registry and installations; audit events.
 - FTS5 tables index messages, memories and document chunks with the `porter unicode61` tokenizer, kept in sync by triggers.
@@ -16,7 +16,7 @@ Specification: [MEMORY_SPEC](MEMORY_SPEC.md). Background notes: [DATABASE_NOTES]
 3. Every change of schema needs a version bump, a transactional migration and an instrumented test.
 4. Scope queries by project in SQL, not in the prompt.
 
-**Migration status:** V1 to V2 passed on host SQLite in an earlier session. The instrumented SQLCipher test exists and builds, but has not been run since it was added.
+**Migration status:** V1 to V2 passed on host SQLite in an earlier session, and `SchemaMigrationTest` runs V2 to V3 on host SQLite with every unit test run. The instrumented SQLCipher test exists and builds, but has not been run since it was added.
 
 ## Memory
 

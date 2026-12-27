@@ -67,8 +67,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.net.URL
@@ -189,9 +191,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun detachContainerObservers() {
-        containerObserverJobs.forEach { it.cancel() }
+    private fun detachContainerObservers(): List<Job> {
+        val jobs = containerObserverJobs.toList()
+        jobs.forEach { it.cancel() }
         containerObserverJobs.clear()
+        return jobs
     }
 
     private fun attachContainer(c: ElvynContainer) {
@@ -927,7 +931,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun rejectMemory(memoryId: String) {
         val c = containerRef ?: return
         launchIo {
-            c.memoryEngine.rejectPending(memoryId)
+            done(c.memoryEngine.rejectPending(memoryId))
             refreshAll()
         }
     }
@@ -951,11 +955,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             val projId = if (projectScoped) _state.value.activeProjectId else null
             val out = c.memoryEngine.processTurnTier0("Remember ${content.trim()}", "USER_DIRECT", c.idGenerator.newId("manual"), projId)
+            val message = SaveMessages.manualMemory(out)
             _state.update {
-                it.copy(
-                    statusBanner = "Saved ${out.receipts.size} memory (${out.pendingReviewCount} pending review).",
-                    mood = PersonaMood.CONTENT,
-                )
+                if (out.receipts.isEmpty()) it.copy(errorBanner = message) else it.copy(statusBanner = message, mood = PersonaMood.CONTENT)
             }
             refreshAll()
         }
@@ -1024,9 +1026,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (dec) {
                     is ElvynResult.Err -> _state.update { it.copy(errorBanner = dec.error.message) }
                     is ElvynResult.Ok -> {
-                        val imported = c.memoryEngine.importJson(String(dec.value, Charsets.UTF_8))
+                        val known = c.repository.listProjects().map { it.id }.toSet()
+                        val imported = c.memoryEngine.importJson(String(dec.value, Charsets.UTF_8)) { it in known }
                         when (imported) {
-                            is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Imported ${imported.value} memory record(s).") }
+                            is ElvynResult.Ok -> _state.update { it.copy(statusBanner = SaveMessages.memoryImport(imported.value)) }
                             is ElvynResult.Err -> _state.update { it.copy(errorBanner = imported.error.message) }
                         }
                     }
@@ -1302,28 +1305,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         if (_state.value.isResetting) return
         _state.update { it.copy(isResetting = true, lastResetReport = null, errorBanner = null) }
+        // From here on nothing in this screen can reach the old container, so nothing reads the database while it is
+        // closed and deleted (AUD-015).
+        val observers = detachContainerObservers()
+        containerRef = null
         launchIo {
+            observers.joinAll()
             val report = c.factoryResetManager.executeReset(
                 inferenceCoordinator = c.inferenceCoordinator,
                 repository = c.repository,
                 modelStorage = c.modelStorage,
-                cancelTransfers = { transferJob?.cancel() },
+                cancelTransfers = {
+                    transferJob?.cancel()
+                    withTimeoutOrNull(TRANSFER_STOP_TIMEOUT_MS) { transferJob?.join(); true } ?: false
+                },
                 cancelGeneration = { c.generationController.cancelAndAwait() },
                 stopOwnedServices = { /* No persistent background keepalive service is owned. */ },
             )
-            _state.update {
-                it.copy(
-                    isResetting = false,
-                    lastResetReport = report,
-                    statusBanner = if (report.allClean) "All ELVYN-owned data wiped cleanly." else "Factory reset completed with warnings; review report.",
-                    errorBanner = if (report.allClean) null else "Some ELVYN-owned items could not be deleted.",
-                )
-            }
-            if (report.allClean) {
-                detachContainerObservers()
-                containerRef = null
-                app.reinitializeAfterFactoryReset()
-            }
+            // Everything on screen is gone, the open project and chat included. Keeping them would aim new chats at them.
+            _state.value = ElvynUiState(
+                lastResetReport = report,
+                statusBanner = if (report.allClean) "All ELVYN-owned data wiped cleanly." else "Factory reset completed with warnings; review report.",
+                errorBanner = if (report.allClean) null else "Some ELVYN-owned items could not be deleted.",
+            )
+            // Also after a reset with warnings: the old container has no database and no key any more.
+            app.reinitializeAfterFactoryReset()
         }
     }
 
@@ -1394,12 +1400,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun decideApproval(request: ApprovalRequest, approve: Boolean) {
         val c = containerRef ?: return
         launchIo {
-            val updated = request.copy(
-                status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED,
-                decidedAtMs = c.clock.nowMs(),
-            )
-            c.repository.upsertApproval(updated)
-            if (approve) {
+            val answer = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
+            if (!c.repository.decideApproval(request.id, answer, c.clock.nowMs())) {
+                _state.update { it.copy(errorBanner = "This request was already answered or has expired.") }
+            } else if (approve) {
                 val res = c.toolExecutor.invoke(
                     ToolCallRequest(
                         callId = c.idGenerator.newId("call"),
@@ -1407,7 +1411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         idempotencyKey = request.idempotencyKey,
                         toolName = request.toolName,
                         argumentsJson = request.argumentsJson,
-                        projectId = _state.value.activeProjectId,
+                        projectId = request.projectId,
                         origin = "USER_EXPLICIT",
                     ),
                     explicitApprovalId = request.id,
@@ -1533,5 +1537,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         /** Far below what one database row can hold. A longer draft stays on screen and is only lost if the app is closed. */
         const val MAX_STORED_DRAFT_CHARS = 200_000
+
+        /** A transfer notices that it was cancelled after its current read, which gives up after 30 seconds. */
+        const val TRANSFER_STOP_TIMEOUT_MS = 35_000L
     }
 }

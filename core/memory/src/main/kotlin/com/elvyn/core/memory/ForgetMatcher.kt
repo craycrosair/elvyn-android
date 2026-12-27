@@ -2,6 +2,7 @@ package com.elvyn.core.memory
 
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryScope
+import com.elvyn.core.common.TextSafety
 
 /** Only a request to forget has this key, so it needs no column of its own (AUD-002). */
 const val FORGET_KEY_PREFIX = "forget."
@@ -47,19 +48,16 @@ object ForgetMatcher {
         memory.scope == MemoryScope.GLOBAL ||
             (request.scope == MemoryScope.PROJECT && memory.projectId == request.projectId)
 
-    fun normalize(text: String): String = words(text).joinToString(" ")
-
-    private fun words(text: String) = WORD.findAll(text.lowercase()).map { it.value }
+    fun normalize(text: String): String = TextSafety.words(text).joinToString(" ")
 
     private fun meaningfulWords(text: String): Set<String> =
-        words(text).filter { it.length >= 2 && it !in FILLER }.map(::stem).toSet()
+        TextSafety.words(text).filter { it.length >= 2 && it !in FILLER }.map(::stem).toSet()
 
     private fun stem(word: String): String {
         val suffix = SUFFIXES.firstOrNull { word.length - it.length >= 3 && word.endsWith(it) } ?: return word
         return word.dropLast(suffix.length)
     }
 
-    private val WORD = Regex("[\\p{L}\\p{N}]+")
     private val SUFFIXES = listOf("ences", "ence", "ing", "ed", "es", "s", "e")
     private val FILLER = setOf(
         "the", "an", "in", "on", "at", "to", "is", "are", "was", "were", "be", "been", "am", "of", "my", "me", "mine",

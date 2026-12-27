@@ -50,7 +50,7 @@ object TextSafety {
     fun toSafeFtsQuery(raw: String, maxTerms: Int = 8): String {
         val terms = raw
             .lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}_\\s-]"), " ")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}\u200C\u200D_\\s-]"), " ")
             .split(Regex("\\s+"))
             .map { it.trim('-') }
             .filter { it.length >= 2 }
@@ -60,6 +60,14 @@ object TextSafety {
         if (terms.isEmpty()) return ""
         return terms.joinToString(" OR ") { "\"${it.replace("\"", "")}\"*" }
     }
+
+    /**
+     * The words of [text] in lower case, in any script. Vowel signs and joiners belong to their word: without them
+     * Malayalam or Hindi falls apart into single letters, and different words look the same.
+     */
+    fun words(text: String): List<String> = WORD.findAll(text.lowercase()).map { it.value }.toList()
+
+    private val WORD = Regex("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}\u200C\u200D]*")
 
     private val FTS_RESERVED = setOf("and", "or", "not", "near")
 

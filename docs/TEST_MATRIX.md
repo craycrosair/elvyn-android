@@ -42,8 +42,12 @@
 | T-038 | Replies | A prompt that does not fit, an empty reply and a failed save are errors with a reason | Host unit + device | Never stored as a complete message; partial text is kept | **HOST-TESTED (device pending)** | `GenerationSessionControllerTest`, `TokenEstimateTest` |
 | T-039 | Chat | Regenerate answers the stored question again without the old turn in the prompt | Host unit + device | Same question message; history ends before it; stopped replies count as far as they got | **HOST-TESTED (device pending)** | `ChatTurnPlannerTest` |
 | T-040 | Chat | Only one message can be prepared or answered at a time | Host unit + device | 8 simultaneous claims give 1; nothing is written after shutdown waited | **HOST-TESTED (device pending)** | `GenerationSessionControllerTest` |
+| T-041 | Database | Upgrade to version 3 keeps every row, search follows later changes, no trigger reads a whole search table | Host unit (plain SQLite) + device | Rows and rowids unchanged; index used for every delete and lookup | **HOST-TESTED (device pending)** | `SchemaMigrationTest`, `SqlCipherInstrumentedTest` |
+| T-042 | Memory | Approve, import, delete and duplicate checks cannot lose or mix up memories, in any script | Host unit | All or nothing; newer version wins; other projects are out of reach | **HOST-TESTED** | `MemorySafetyTest`, `AgentCoreTest` |
 
-**Current result (2026-12-27, chat turns): 97 unit tests, 0 failed, on a development machine.** They ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
+**Current result (2026-12-27, stored data): 115 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build. The database module has 7 instrumented tests.
+
+**Earlier (2026-12-27, chat turns): 97 unit tests, 0 failed, on a development machine.** They ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
 
 **Earlier (2026-12-27, reply engine fixes): 90 unit tests, 0 failed, and 3 native host tests pass on a development machine.** The unit tests ran there against the Android 16 classes, without the Android build. The full gate runs in CI on the pull request.
 

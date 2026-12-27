@@ -94,3 +94,9 @@
 - **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending). Extends ADR-019.
 - **Decision:** A message claims the next reply before anything is stored. Regenerate adds a second answer under the same question instead of storing the question again. Every chat gets the ten minutes that ADR-019 gave to modes, because a 4B model is just as slow without one. Text of a reply the user stopped counts as part of the chat.
 - **Consequences:** The old answer stays in the database beside the new one and is not shown. A message in a project's chat always belongs to that project, also when the chat was opened from the overview.
+
+### ADR-022 — Schema Version 3
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested on plain SQLite; device verification pending). Extends ADR-005.
+- **Decision:** Search rows are found by rowid, child tables have the indexes that deletes need, and an approval stores its project. New installs run the version 2 statements and then the same migration as an upgrade, so there is only one way to reach version 3.
+- **Why:** SQLite cannot look up an unindexed column of a search table, so each autosave of a reply read the whole index. On the host with 20,000 messages an autosave took 9.8 ms and now takes 0.15 ms; deleting a chat of 100 messages took 1.7 s and now takes 2 ms.
+- **Consequences:** Rowids tie a row to its search entry even more firmly than before: never run `VACUUM`, and keep rowids in every migration. Approvals that were open before the upgrade expire, because nothing records which project they were for.

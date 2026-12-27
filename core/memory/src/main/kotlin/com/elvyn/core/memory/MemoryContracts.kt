@@ -24,6 +24,9 @@ interface MemoryStore {
         decision: DecisionRecord? = null,
     ): ElvynResult<PersistenceReceipt>
 
+    /** Stores every change or none of them. Each pair is a memory and the reason for its new revision. */
+    fun saveAll(changes: List<Pair<MemoryRecord, String>>): ElvynResult<List<PersistenceReceipt>>
+
     fun getMemory(id: String): MemoryRecord?
     fun findActiveByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?): List<MemoryRecord>
     fun searchScoped(query: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit>

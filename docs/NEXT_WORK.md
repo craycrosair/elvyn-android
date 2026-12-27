@@ -6,7 +6,7 @@ In order. Each item says what must be true to call it done. Finding details are 
 
 Everything below depends on this. Use a test install with no real data.
 
-1. **SQLCipher migration tests.** `./gradlew :core:database:connectedDebugAndroidTest`. Done when all 4 tests pass.
+1. **SQLCipher migration tests.** `./gradlew :core:database:connectedDebugAndroidTest`. Done when all 7 tests pass.
 2. **Streaming check for AUD-001.** Load a small model and ask for a reply of 500 or more tokens. Done when text appears live, the reply finishes, and Stop works mid-reply.
 3. **Key storage check for AUD-005.** Fresh install, add a chat, force-stop, reopen, reboot, reopen. Done when the data is still there.
 4. **Work modes (T-033, T-034).** Download the three models, send a message in each mode, and check that the right model loads and answers, that a missing model offers its download, and that old chats still open and reply.

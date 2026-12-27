@@ -19,6 +19,9 @@ import com.elvyn.core.common.PersistenceReceipt
 internal class InMemoryMemoryStore : MemoryStore {
     val records = linkedMapOf<String, MemoryRecord>()
 
+    /** Makes every later write fail, like a full disk. */
+    var writesFail = false
+
     override fun saveMemory(
         memory: MemoryRecord,
         sources: List<MemorySource>,
@@ -26,8 +29,14 @@ internal class InMemoryMemoryStore : MemoryStore {
         relation: MemoryRelation?,
         decision: DecisionRecord?,
     ): ElvynResult<PersistenceReceipt> {
+        if (writesFail) return ElvynResult.Err(ElvynError.DatabaseError("disk full"))
         records[memory.id] = memory
         return ElvynResult.Ok(PersistenceReceipt("MEMORY", memory.id, memory.revision, memory.status.name, memory.updatedAtMs))
+    }
+
+    override fun saveAll(changes: List<Pair<MemoryRecord, String>>): ElvynResult<List<PersistenceReceipt>> {
+        if (writesFail) return ElvynResult.Err(ElvynError.DatabaseError("disk full"))
+        return ElvynResult.Ok(changes.map { (memory, reason) -> saveMemory(memory, emptyList(), reason, null, null).getOrNull()!! })
     }
 
     override fun getMemory(id: String) = records[id]
