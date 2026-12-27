@@ -85,7 +85,7 @@ Assumes 12,288 MiB total RAM (`5,529 MiB` usable budget at 45% headroom), `ctx =
 adb devices -l
 # Clean any crashed state from prior debug APK before installing fixed APK:
 adb uninstall com.elvyn.app.debug || true
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 adb logcat -c
 adb shell monkey -p com.elvyn.app.debug -c android.intent.category.LAUNCHER 1
 adb logcat -d -s ElvynLlama AndroidRuntime SQLiteDatabase | head -n 120

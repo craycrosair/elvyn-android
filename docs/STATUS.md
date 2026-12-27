@@ -1,17 +1,14 @@
 # ELVYN Status
 
-## Current (2026-12-27, with work modes and Forget)
+## Current (2026-12-27, after the clean-up)
 
-- **Verdict:** ready for device testing, not release-ready. Nothing in this revision has run on a device.
-- **Work modes:** a chat can be Everyday, Coding or Pentest, each with its own model (ADR-019). The three models match the catalog, load with the pinned llama.cpp and answer on a CI computer ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52117442781)). Their speed and memory use on the phone are unknown.
-- **Reply start:** a follow-up message reads only the newest part of the chat, also on Qwen3.5 (ADR-020, BUG-042). Checked with the real models on a CI computer ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52118699895)); the time saved on the phone is not measured.
-- **Verified in CI:** all 56 unit tests of `main` and both native tests; the Forget fix adds 18 more ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52118699901)); debug, unsigned release and AndroidTest APKs build; lint passes with 0 errors (25 warnings per variant at the last local run).
-- **CI:** passing ([first good run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)). A fresh clone also builds locally with the same commands.
-- **Audit:** every tracked file reviewed, 35 findings. The critical streaming deadlock (AUD-001) is fixed, along with AUD-002 (Forget), AUD-003 (control-token injection), 004, 005, 006, 030 and 034.
-- **Forget (AUD-002):** "Forget …" now lists matches and deletes what the owner confirms (ADR-018). Host-tested; the card and the delete have not run on a device.
-- **Replies:** Stop, odd characters, prompts that do not fit and empty replies are handled honestly (BUG-043). Regenerate, double taps and failed saves behave (BUG-044). Host-tested only.
-- **Open and high:** none. The medium findings are next.
-- **Blocked:** device tests need a phone or emulator; signing needs owner approval.
+- **Verdict:** ready for testing on the phone, not release-ready. No revision has run on the target phone yet.
+- **Audit:** 36 findings. All high and medium ones are fixed with tests, except AUD-014 (search outside a project) and AUD-018 (chats of a deleted project), which need the owner's decision.
+- **Tests:** 132 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
+- **Size:** the unsigned release for phones is one APK of its own (ADR-023). See [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md) for the size by part.
+- **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message, also after Stop, reads only what is new.
+- **Database:** schema version 3 (ADR-022). Upgrading is tested with real SQLCipher files on the emulator.
+- **Blocked:** speed, heat, memory and layout on the phone; signing and publishing need owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 
 ---
@@ -47,4 +44,4 @@
 
 ## Remaining Blockers
 1. **No ADB device or emulator connected:** `adb devices -l` empty and `<emulator-ip>` unreachable; live execution of `SqlCipherInstrumentedTest` (3 tests), residency/eviction/restore, `Unload & Exit`, `Factory Reset`, cold-start/KV-prefix/profile benchmarks, IME, and `tcpdump` offline capture must run on hardware.
-2. **Release signing:** `app-release-unsigned.apk` remains intentionally unsigned pending explicit owner approval.
+2. **Release signing:** `app-arm64-v8a-release-unsigned.apk` remains intentionally unsigned pending explicit owner approval.

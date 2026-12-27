@@ -58,12 +58,19 @@ else()
     endforeach()
 endif()
 
+# Let the linker see the whole engine at once, so unused code goes and small functions are joined.
+set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+
 # Only the JNI functions leave the library (exports.map), so everything inside may be hidden, merged or dropped.
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/build-llama" EXCLUDE_FROM_ALL)
+
+# The maths is compiled as its authors do it.
+set_target_properties(ggml-base ggml-cpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
 
 # The maths is in ggml and stays at -O3. What runs once per message or less is built for size.
 option(ELVYN_SMALL_COLD_CODE "Build the rarely used parts of llama.cpp for size" ON)
@@ -76,13 +83,13 @@ if(ELVYN_SMALL_COLD_CODE)
 endif()
 
 add_library(elvyn_llama SHARED
+    elvyn_cpu.cpp
     elvyn_llama.cpp
     elvyn_prompt.cpp
     elvyn_prompt_cache.cpp
 )
 
 target_compile_definitions(elvyn_llama PRIVATE
-    GGML_CPU_KLEIDIAI=$<BOOL:${GGML_CPU_KLEIDIAI}>
     ELVYN_ANDROID_ABI="${ANDROID_ABI}"
 )
 
@@ -119,3 +126,18 @@ target_link_libraries(elvyn_llama PRIVATE
     android
     log
 )
+
+# Every phone can run the engine. Phones from about 2018 on also get a copy of the maths built for them, with KleidiAI,
+# whose routines need such a processor anyway.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # exports.map can only list symbols that are not hidden already.
+    set_target_properties(ggml-base PROPERTIES C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
+
+    include(fast_cpu.cmake)
+    elvyn_add_fast_cpu_library(elvyn_fast elvyn_llama -march=armv8.2-a+dotprod+fp16)
+    elvyn_move_kleidiai(elvyn_fast)
+    target_link_options(elvyn_fast PRIVATE
+        "-Wl,-z,max-page-size=16384"
+        "-Wl,-z,common-page-size=16384"
+    )
+endif()

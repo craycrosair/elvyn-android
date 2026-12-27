@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -197,7 +196,7 @@ class LlamaCppEngine : InferenceEngine {
         val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: System.getProperty("os.arch") ?: "unknown"
         val sysInfo = LlamaNativeBridge.nativeSystemInfo()
         val backendDesc = when {
-            sysInfo.contains("KLEIDIAI", ignoreCase = true) || abi == "arm64-v8a" ->
+            sysInfo.contains("KLEIDIAI", ignoreCase = true) ->
                 "llama.cpp ($abi / CPU + KleidiAI)"
             abi == "x86_64" -> "llama.cpp (x86_64 CPU SSE4.2)"
             else -> "llama.cpp ($abi CPU)"
@@ -248,21 +247,21 @@ class LlamaCppEngine : InferenceEngine {
     override fun generateMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> {
-        val stream = nativeReplyStream(replyNumbers.next(), replyNumbers, settings, LlamaReply(turns, settings))
-        return flow {
-            if (ensureNativeInit()) {
-                emitAll(stream)
-            } else {
-                emit(GenerationEvent.Failed(ElvynError.NativeError(-1, "Native inference library is not loaded on this ABI.")))
-            }
-        }
-    }
+    ): Flow<GenerationEvent> = replyStream(settings, LlamaReply(turns, settings))
+
+    /**
+     * Must return the stream itself. The coordinator starts it on the native thread, and any flow around it would be
+     * collected on that same blocked thread: text would arrive only at the end, and a long reply never (AUD-001).
+     */
+    internal fun replyStream(settings: GenerationSettings, native: NativeReply): Flow<GenerationEvent> =
+        nativeReplyStream(replyNumbers.next(), replyNumbers, settings, native)
 
     private inner class LlamaReply(
         private val turns: List<PromptTurn>,
         private val settings: GenerationSettings,
     ) : NativeReply {
+        override fun isAvailable(): Boolean = ensureNativeInit()
+
         override fun generate(number: Long, handler: (String) -> Boolean): Int = LlamaNativeBridge.nativeGenerateMessages(
             replyNumber = number,
             roles = Array(turns.size) { turns[it].role },

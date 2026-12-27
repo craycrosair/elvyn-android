@@ -10,11 +10,12 @@ APK=app/build/outputs/apk/release/app-release.apk
 OUT="${1:-build/emulator-self-test}"
 TAG=ElvynSelfTest
 mkdir -p "$OUT"
+result=0
 
 echo "== SQLCipher tests"
 adb install -r -t core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk > /dev/null
 adb shell am instrument -w com.elvyn.core.database.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/sqlcipher.txt"
-grep -q "^OK (" "$OUT/sqlcipher.txt"
+grep -q "^OK (" "$OUT/sqlcipher.txt" || result=1
 
 run_phase() { # name, seconds
     adb logcat -c
@@ -29,6 +30,8 @@ run_phase() { # name, seconds
     if ! grep -q "DONE phase=$1 failures=0" "$OUT/$1.txt"; then
         echo "phase $1 did not pass after $waited s"
         grep -E "FATAL EXCEPTION|AndroidRuntime|libc    :|DEBUG   :" -A25 "$OUT/logcat-$1.txt" | head -120 || true
+        echo "-- what the engine and the PDF library said"
+        grep -E "ElvynLlama|PdfBox" "$OUT/logcat-$1.txt" | cut -c1-240 | tail -60 || true
         return 1
     fi
 }
@@ -88,7 +91,6 @@ ui_checks() {
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
-result=0
 run_phase first 2400 || result=1
 
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null

@@ -28,7 +28,16 @@ public:
     void save(llama_context *ctx, size_t n_tokens);
 
     // Call with everything the context has read once a reply has finished.
-    void set_tokens(std::vector<llama_token> tokens) { tokens_ = std::move(tokens); }
+    void set_tokens(std::vector<llama_token> tokens) {
+        tokens_ = std::move(tokens);
+        interrupted_ = false;
+    }
+
+    // Call when the context was stopped while reading. `tokens` is what it had read completely before that.
+    void set_interrupted(std::vector<llama_token> tokens) {
+        tokens_ = std::move(tokens);
+        interrupted_ = true;
+    }
 
     // Forgets everything, in the context too when one is given.
     void clear(llama_context *ctx);
@@ -41,6 +50,7 @@ private:
         std::vector<uint8_t> state;
     };
     std::vector<llama_token> tokens_;
+    bool interrupted_ = false; // the newest part of the context may be half written
     std::vector<Snapshot> snapshots_; // oldest first, never more than kMaxSnapshots
 };
 

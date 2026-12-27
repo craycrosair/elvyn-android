@@ -95,7 +95,8 @@ class SelfTestActivity : ComponentActivity() {
             ui { vm.addManualMemory("my favourite tea is lapsang", MemoryLayer.SEMANTIC, false) }
             val saved = await(10) { s -> s.memories.any { "lapsang" in it.content } }.memories.first { "lapsang" in it.content }
             val backup = SelfTestFiles.uri(this, "backup.elvyn")
-            ui { vm.exportEncryptedMemories(backup, "correct horse battery") }
+            // The last document left a warning on the screen, which is not about the backup.
+            ui { vm.clearBanners(); vm.exportEncryptedMemories(backup, "correct horse battery") }
             await(60) { it.statusBanner?.contains("backup exported") == true || it.errorBanner != null }.let { check(it.errorBanner == null) { it.errorBanner!! } }
             ui { vm.deleteMemory(saved.id) }
             await(10) { s -> s.memories.none { "lapsang" in it.content } }
@@ -215,7 +216,7 @@ class SelfTestActivity : ComponentActivity() {
             Log.i(TAG, "PASS $name" + if (detail is String) " | $detail" else "")
         } catch (e: Throwable) {
             failures++
-            Log.e(TAG, "FAIL $name | ${e.message}", e)
+            Log.e(TAG, "FAIL $name | ${e.message?.replace('\n', '/')}", e)
         }
     }
 

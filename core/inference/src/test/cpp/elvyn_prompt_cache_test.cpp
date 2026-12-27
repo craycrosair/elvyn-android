@@ -62,6 +62,11 @@ llama_model_ptr tiny_model(const std::string &arch) {
     return model;
 }
 
+// Lets a decode run for `work_before_stop` graph steps, then stops it the way the app's Stop button does.
+int work_before_stop = -1;
+
+bool stop_now(void *) { return work_before_stop >= 0 && work_before_stop-- == 0; }
+
 llama_context_ptr new_context(llama_model *model) {
     llama_context_params params = llama_context_default_params();
     params.n_ctx = 1024;
@@ -69,6 +74,7 @@ llama_context_ptr new_context(llama_model *model) {
     params.n_ubatch = 32;
     params.n_threads = 2;
     params.n_threads_batch = 2;
+    params.abort_callback = stop_now;
     return llama_context_ptr(llama_init_from_model(model, params));
 }
 
@@ -179,6 +185,48 @@ void test_model(const std::string &arch, bool hybrid) {
     forgotten.insert(forgotten.end(), changed.begin() + 32, changed.end());
     right = same(chat.read(forgotten, forgotten.size() - 50), fresh(forgotten));
     check(right && chat.reused <= 20 + 1, arch + ": forgotten memory leaves the cache", "kept " + std::to_string(chat.reused));
+
+    // Stop while the reply is written. Whatever half of a token was done must not reach the next answer.
+    Tokens stopped_prompt = changed;
+    size_t stops = 0;
+    right = true;
+    most_read = 0;
+    for (int work : {0, 2, 7, 13, 25}) {
+        chat.read(stopped_prompt, stopped_prompt.size() - 20);
+        Tokens all = stopped_prompt;
+        append(all, random_tokens(10, 300 + static_cast<unsigned>(work)));
+        size_t done = stopped_prompt.size();
+        for (; done < all.size(); ++done) {
+            if (done == stopped_prompt.size() + 5) work_before_stop = work;
+            if (!decode(chat.ctx.get(), all, done, done + 1)) break;
+        }
+        stops += done < all.size() ? 1 : 0;
+        work_before_stop = -1;
+        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)});
+        Tokens next(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done));
+        append(next, random_tokens(20, 400));
+        right = right && same(chat.read(next, done), fresh(next));
+        most_read = std::max(most_read, next.size() - chat.reused);
+    }
+    check(right && stops >= 4, arch + ": stop while writing", std::to_string(stops) + " stops, then read at most " + std::to_string(most_read) + " tokens");
+    check(most_read <= 10 + 20 + 16, arch + ": a stopped reply does not make it read the chat again");
+
+    // Stop while a long message is read.
+    Tokens longer = changed;
+    append(longer, random_tokens(64, 11));
+    stops = 0;
+    right = true;
+    for (int work : {0, 2, 7, 13, 25}) {
+        chat.read(changed, changed.size() - 20);
+        const size_t from = chat.cache.reuse(chat.ctx.get(), longer);
+        work_before_stop = work;
+        stops += decode(chat.ctx.get(), longer, from, std::min(longer.size(), from + 64)) ? 0 : 1;
+        work_before_stop = -1;
+        chat.cache.set_interrupted({longer.begin(), longer.begin() + static_cast<std::ptrdiff_t>(from)});
+        right = right && same(chat.read(longer, changed.size()), fresh(longer));
+        right = right && longer.size() - chat.reused <= 64 + 16;
+    }
+    check(right && stops >= 4, arch + ": stop while reading", std::to_string(stops) + " stops");
 
     // Another chat shares nothing, and nothing of the old one may leak into it.
     const Tokens other = random_tokens(90, 9);

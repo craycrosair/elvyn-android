@@ -8,12 +8,7 @@ import com.elvyn.core.common.TokenStats
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -24,12 +19,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * AUD-001 regression. LlamaCppEngine produces tokens from a callbackFlow whose body blocks inside JNI.
- * The coordinator must never collect that flow on the same single thread, or tokens cannot stream and
- * the producer deadlocks once the channel buffer (64 events) is full.
+ * AUD-001 regression. LlamaCppEngine's stream blocks inside JNI for the whole reply. Nothing may collect it on the same
+ * single thread, or tokens cannot stream and the producer deadlocks once the channel buffer (64 events) is full.
+ * The stream under test is the engine's own, because a copy of its shape missed a wrapper that brought the hang back.
  */
 class BlockingProducerStreamTest {
-    /** Same flow shape as LlamaCppEngine.runNativeGenerate, with a loop standing in for native decode. */
+    /** The real engine's stream, with a loop standing in for native decode. */
     private class BlockingEngine(
         private val tokenCount: Int,
         private val afterFirstToken: () -> Unit = {},
@@ -63,19 +58,23 @@ class BlockingProducerStreamTest {
         override fun generate(systemPrompt: String, userPrompt: String, settings: GenerationSettings) = stream()
         override fun generateMessages(turns: List<PromptTurn>, settings: GenerationSettings) = stream()
 
-        private fun stream(): Flow<GenerationEvent> = callbackFlow {
-            producerThread = Thread.currentThread().name
-            trySend(GenerationEvent.PrefillStarted)
-            val text = StringBuilder()
-            for (i in 0 until tokenCount) {
-                text.append("t")
-                trySendBlocking(GenerationEvent.Token("t", false)).getOrThrow()
-                if (i == 0) afterFirstToken()
-            }
-            trySendBlocking(GenerationEvent.Completed(text.toString(), null, TokenStats(decodeTokens = tokenCount)))
-            close()
-            awaitClose { }
-        }.buffer(Channel.BUFFERED)
+        private fun stream(): Flow<GenerationEvent> = LlamaCppEngine().replyStream(
+            GenerationSettings(),
+            object : NativeReply {
+                override fun generate(number: Long, handler: (String) -> Boolean): Int {
+                    producerThread = Thread.currentThread().name
+                    for (i in 0 until tokenCount) {
+                        handler("t")
+                        if (i == 0) afterFirstToken()
+                    }
+                    return NativeStatus.OK
+                }
+
+                override fun stop(number: Long) = Unit
+                override fun metrics() = NativeReplyMetrics(TokenStats(decodeTokens = tokenCount))
+                override fun error(code: Int, metrics: NativeReplyMetrics) = error("not expected")
+            },
+        )
     }
 
     private fun collect(engine: BlockingEngine, onToken: () -> Unit = {}): List<GenerationEvent>? = runBlocking {
