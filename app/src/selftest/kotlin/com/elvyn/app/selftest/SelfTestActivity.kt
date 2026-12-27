@@ -216,7 +216,7 @@ class SelfTestActivity : ComponentActivity() {
             Log.i(TAG, "PASS $name" + if (detail is String) " | $detail" else "")
         } catch (e: Throwable) {
             failures++
-            Log.e(TAG, "FAIL $name | ${e.message}", e)
+            Log.e(TAG, "FAIL $name | ${e.message?.replace('\n', '/')}", e)
         }
     }
 
