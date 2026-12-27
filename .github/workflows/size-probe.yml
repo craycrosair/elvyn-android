@@ -1,0 +1,41 @@
+name: Size probe
+on:
+  push:
+    branches: [chore/size-probe2]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: o3, args: "-DELVYN_SMALL_COLD_CODE=OFF" }
+          - { name: small-cold, args: "" }
+          - { name: small-cold-lto, args: "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON -DCMAKE_POLICY_DEFAULT_CMP0069=NEW" }
+          - { name: small-llama, args: "-DELVYN_PROBE_LLAMA_OS=ON" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null || true
+          "$SDK" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
+      - run: ./scripts/bootstrap_native.sh
+      - run: |
+          NDK=$ANDROID_HOME/ndk/28.2.13676358; CM=$ANDROID_HOME/cmake/3.31.6/bin
+          if [ "${{ matrix.name }}" = small-llama ]; then sed -i 's/foreach(_cold llama-common cpp-httplib)/foreach(_cold llama llama-common cpp-httplib)/' core/inference/src/main/cpp/CMakeLists.txt; fi
+          $CM/cmake -S core/inference/src/main/cpp -B /tmp/b -G Ninja -DCMAKE_MAKE_PROGRAM=$CM/ninja \
+            -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DBUILD_SHARED_LIBS=OFF \
+            -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_APP=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_BACKEND_DL=OFF -DGGML_LLAMAFILE=OFF ${{ matrix.args }} | tail -3
+          $CM/cmake --build /tmp/b --target elvyn_llama 2>&1 | tail -3
+          B=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin; F=$(find /tmp/b -name libelvyn_llama.so)
+          cp $F /tmp/s.so; $B/llvm-strip --strip-unneeded /tmp/s.so
+          echo "RESULT ${{ matrix.name }} $(stat -c %s /tmp/s.so)"
+          $B/llvm-readelf -SW /tmp/s.so | awk '{print $2,$3,$6,$7}'
+          $B/llvm-nm -D --defined-only /tmp/s.so
+          $B/llvm-nm -S -C --size-sort -r $F | head -40
