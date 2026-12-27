@@ -1,0 +1,114 @@
+package com.elvyn.core.models
+
+import com.elvyn.core.common.GenerationSettings
+import com.elvyn.core.common.InstalledModel
+import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.common.WorkMode
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WorkModesTest {
+    private fun installed(id: String, catalogId: String? = null, sha256: String? = null) = InstalledModel(
+        id = id,
+        catalogId = catalogId,
+        displayName = id,
+        publisher = "test",
+        sourceLabel = "test",
+        filePath = "/models/$id.gguf",
+        fileSizeBytes = 1L,
+        sha256 = sha256,
+        expectedSha256 = null,
+        license = "test",
+        verificationState = ModelVerificationState.NOT_VERIFIED,
+        verificationNote = "",
+        metadata = null,
+        installedAtMs = 0L,
+    )
+
+    @Test
+    fun eachModeHasItsOwnLoadablePinnedModelAndInstructions() {
+        val defaults = WorkMode.entries.map(WorkModes::defaultModel)
+        assertEquals(WorkMode.entries.size, defaults.map { it.id }.toSet().size)
+        assertEquals(WorkMode.entries.size, WorkMode.entries.map(WorkModes::instructions).toSet().size)
+        for (entry in defaults) {
+            assertTrue(entry.id, GgufMetadataParser.isArchitectureSupported(entry.architecture))
+            assertTrue("${entry.id} must pin a revision", Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(entry.downloadUrl))
+            assertTrue(entry.id, entry.downloadUrl.endsWith("/${entry.filename}"))
+        }
+    }
+
+    @Test
+    fun missingModelAsksForADownloadEvenWhenAnotherModelIsLoaded() {
+        val other = installed("other", catalogId = "qwen3-06b-q4km")
+        for (mode in WorkMode.entries) {
+            val target = WorkModes.resolve(mode, chosenModelId = null, installed = listOf(other), loadedModelId = "other")
+            assertEquals(ModeModel.NeedsDownload(WorkModes.defaultModel(mode)), target)
+        }
+    }
+
+    @Test
+    fun modeUsesItsOwnModelAndSaysWhetherItMustBeLoaded() {
+        val coding = installed("granite41-3b-q4km", catalogId = "granite41-3b-q4km")
+        val everyday = installed("qwen35-4b-q4km", catalogId = "qwen35-4b-q4km")
+        val both = listOf(everyday, coding)
+        assertEquals(
+            ModeModel.Installed(coding, isLoaded = false),
+            WorkModes.resolve(WorkMode.CODING, null, both, loadedModelId = everyday.id),
+        )
+        assertEquals(
+            ModeModel.Installed(coding, isLoaded = true),
+            WorkModes.resolve(WorkMode.CODING, null, both, loadedModelId = coding.id),
+        )
+    }
+
+    @Test
+    fun chosenModelWinsUntilItIsRemoved() {
+        val default = installed("qwen35-4b-uncensored-q4km", catalogId = "qwen35-4b-uncensored-q4km")
+        val own = installed("mdl_own")
+        assertEquals(
+            ModeModel.Installed(own, isLoaded = false),
+            WorkModes.resolve(WorkMode.PENTEST, own.id, listOf(default, own), loadedModelId = null),
+        )
+        assertEquals(
+            ModeModel.Installed(default, isLoaded = false),
+            WorkModes.resolve(WorkMode.PENTEST, own.id, listOf(default), loadedModelId = null),
+        )
+    }
+
+    @Test
+    fun importedCopyOfTheDefaultIsRecognisedByDigest() {
+        val copy = installed("mdl_copy", sha256 = WorkModes.defaultModel(WorkMode.CODING).expectedSha256!!.uppercase())
+        assertEquals(
+            ModeModel.Installed(copy, isLoaded = false),
+            WorkModes.resolve(WorkMode.CODING, null, listOf(copy), loadedModelId = null),
+        )
+    }
+
+    @Test
+    fun modeSettingsKeepTheUsersDefaultsAndAllowSlowReplies() {
+        val defaults = GenerationSettings(contextLength = 2048, threads = 6, maxNewTokens = 700, temperature = 0.9f)
+        val coding = WorkModes.settingsFor(WorkMode.CODING, defaults)
+        assertEquals(WorkMode.CODING, coding.workMode)
+        assertEquals(2048, coding.contextLength)
+        assertEquals(6, coding.threads)
+        assertEquals(700, coding.maxNewTokens)
+        assertEquals(WorkModes.MIN_TIMEOUT_MILLIS, coding.timeoutMillis)
+        assertEquals(0.9f, WorkModes.settingsFor(WorkMode.EVERYDAY, defaults).temperature)
+        assertEquals(defaults, WorkModes.settingsFor(null, defaults))
+        assertEquals(900_000L, WorkModes.settingsFor(WorkMode.PENTEST, defaults.copy(timeoutMillis = 900_000L)).timeoutMillis)
+    }
+
+    @Test
+    fun chatsSavedBeforeModesHaveNoneAndAModeSurvivesSaving() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val old = json.decodeFromString<GenerationSettings>("""{"temperature":0.6,"contextLength":4096,"timeoutMillis":120000}""")
+        assertNull(old.workMode)
+        assertEquals(120_000L, old.timeoutMillis)
+        val saved = WorkModes.settingsFor(WorkMode.PENTEST, GenerationSettings())
+        assertEquals(saved, json.decodeFromString<GenerationSettings>(json.encodeToString(saved)))
+    }
+}

@@ -145,6 +145,14 @@ data class RuntimeMemorySnapshot(
     val lastTrimAtMs: Long? = null,
 )
 
+/** The kind of work a chat is for. Each one has its own model and instructions; see `WorkModes` in `:core:models`. */
+@Serializable
+enum class WorkMode(val label: String, val summary: String) {
+    EVERYDAY("Everyday", "Questions, writing and planning"),
+    CODING("Coding", "Writing, explaining and fixing code"),
+    PENTEST("Pentest", "Authorised security testing, labs and CTFs; uncensored model"),
+}
+
 @Serializable
 data class GenerationSettings(
     val temperature: Float = 0.6f,
@@ -161,6 +169,8 @@ data class GenerationSettings(
     val timeoutMillis: Long = 120_000L,
     val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
     val enablePrefixCache: Boolean = true,
+    /** Set per chat, never in the saved defaults. Null means the chat uses whichever model is loaded. */
+    val workMode: WorkMode? = null,
 )
 
 @Serializable
