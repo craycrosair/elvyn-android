@@ -18,13 +18,20 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 class GenerationSessionControllerTest {
     private class ScriptedEngine(private val events: Flow<GenerationEvent>) : InferenceEngine {
@@ -59,15 +66,16 @@ class GenerationSessionControllerTest {
         )
     }
 
-    private fun GenerationSessionController.run(): Pair<ChatMessage, String?> = runBlocking {
-        val banner = CompletableDeferred<String?>()
-        assertTrue(
-            startGeneration("conv", null, "user-msg", "m", listOf(PromptTurn("user", "hi")), GenerationSettings(), emptyList(), emptyList()) { _, error ->
-                banner.complete(error)
-            },
-        )
-        val error = withTimeout(5_000) { banner.await() }
-        saved.last().first to error
+    private fun GenerationSessionController.start(slot: GenerationSessionController.TurnSlot = claimTurn()!!) = startGeneration(
+        slot, "conv", null, "user-msg", "m", listOf(PromptTurn("user", "hi")), GenerationSettings(), emptyList(), emptyList(),
+    )
+
+    private fun GenerationSessionController.awaitEnd() = runBlocking { withTimeout(5_000) { state.first { !it.isGenerating && it.revision > 0 } } }
+
+    private fun GenerationSessionController.run(): Pair<ChatMessage, String?> {
+        assertTrue(start().isOk)
+        val end = awaitEnd()
+        return saved.last().first to end.errorMessage
     }
 
     private fun done(text: String, thinking: String? = null, reason: GenerationFinishReason = GenerationFinishReason.MODEL_END_TOKEN) =
@@ -113,5 +121,51 @@ class GenerationSessionControllerTest {
     fun aReplyThatCouldNotBeSavedIsReported() {
         val (_, banner) = controller(done("hello"), saveFails = { it.status == MessageStatus.COMPLETE }).run()
         assertTrue(banner!!.contains("could not be saved"))
+    }
+
+    @Test
+    fun onlyOneMessageCanBePreparedAtATime() {
+        val controller = controller(done("hello"))
+        val pool = Executors.newFixedThreadPool(8)
+        val go = CountDownLatch(1)
+        val claims = (1..8).map { pool.submit<Boolean> { go.await(); controller.claimTurn() != null } }
+        go.countDown()
+        assertEquals("A double tap must not send twice", 1, claims.count { it.get() })
+        pool.shutdown()
+    }
+
+    @Test
+    fun aClaimIsFreeAgainAfterTheReplyOrWhenNoReplyWasStarted() {
+        val controller = controller(done("hello"))
+        val unused = controller.claimTurn()!!
+        assertNull(controller.claimTurn())
+        controller.releaseTurn(unused)
+
+        val slot = controller.claimTurn()!!
+        assertTrue(controller.start(slot).isOk)
+        controller.awaitEnd()
+        assertNotNull(controller.claimTurn())
+    }
+
+    @Test
+    fun releasingAStartedReplyDoesNotLetASecondOneIn() {
+        val hold = CompletableDeferred<Unit>()
+        val controller = controller(flow { hold.await(); emitAll(done("hello")) })
+        val slot = controller.claimTurn()!!
+        controller.start(slot)
+        controller.releaseTurn(slot)
+        assertNull(controller.claimTurn())
+        assertTrue("The same claim cannot start two replies", controller.start(slot).isErr)
+        hold.complete(Unit)
+        controller.awaitEnd()
+    }
+
+    @Test
+    fun aMessageStillBeingPreparedCannotReplyAfterShutdownWaited() = runBlocking {
+        val controller = controller(done("hello"))
+        val slot = controller.claimTurn()!!
+        controller.cancelAndAwait()
+        assertTrue(controller.start(slot).isErr)
+        assertTrue("Nothing may be written once the database is about to close", saved.isEmpty())
     }
 }

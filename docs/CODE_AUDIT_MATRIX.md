@@ -29,8 +29,8 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-007 | One invalid UTF-8 byte in the middle of native output collapses all later text into a single U+FFFD. | By reading | **FIXED** on host (`elvyn_reply_test`); needs a device run |
 | AUD-008 | A cancel request that arrives before generation takes the native lock is cleared and lost. Cancelling only the collector during prefill does not stop native work. | By reading | **FIXED** on host (`NativeReplyStreamTest`, `elvyn_reply_test`); needs a device run |
 | AUD-009 | Prompt overflow (native status 4) is reported as a completed, empty answer. | By reading | **FIXED** on host (`NativeReplyStreamTest`, `GenerationSessionControllerTest`, `TokenEstimateTest`); needs a device run |
-| AUD-010 | Regenerate replays the old user turn and the old answer as context. Regenerating the first message appends instead of branching. | By reading | OPEN |
-| AUD-011 | `sendMessage` / `startGeneration` check then act, so a fast double send can store the user message twice. | By reading | OPEN |
+| AUD-010 | Regenerate replays the old user turn and the old answer as context. Regenerating the first message appends instead of branching. | By reading | **FIXED** on host (`ChatTurnPlannerTest`): the new answer hangs under the stored question and the old turn stays out of the prompt; needs a device run |
+| AUD-011 | `sendMessage` / `startGeneration` check then act, so a fast double send can store the user message twice. | By reading | **FIXED** on host (`GenerationSessionControllerTest`): a message claims its reply before anything is stored; needs a device run |
 | AUD-012 | Document import reads the whole file before applying the 32 MiB cap, backup import has no cap, and `OutOfMemoryError` / `StackOverflowError` from PDFBox are not caught. | By reading | OPEN |
 | AUD-013 | Approving an agent tool runs it against the project that is active now, not the project that requested it. `delete_memory` ignores project scope. | By reading | OPEN |
 | AUD-014 | In Global scope `searchMessages(projectId = null)` applies no filter, so the UI search and the `search_conversations` tool return messages from every project. | By reading | OPEN: confirm the intended policy |
@@ -44,14 +44,14 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 
 | ID | Finding | State |
 |---|---|---|
-| AUD-020 | `loadModel` stores override settings as defaults even if the load fails. | OPEN |
+| AUD-020 | `loadModel` stores override settings as defaults even if the load fails. | **FIXED**, compile-verified only: settings become the defaults after a successful load, never when restoring |
 | AUD-021 | JNI robustness: a model can leak if an exception occurs between load and assignment, `NewString` results are not null-checked, and status and metrics calls block on the generation mutex. | **FIXED**, compile-verified only: the model is owned from the moment it loads, `NewString` and prompt copies are checked, is-loaded no longer waits for a reply. Metrics still wait, and are only read after one. |
 | AUD-022 | Database: `createProject` performs two inserts without a transaction, FTS triggers delete by an unindexed id, `loadSources` is N+1, and memory search ignores `valid_until_ms`. FTS relies on implicit rowids, so never run `VACUUM`. | OPEN |
 | AUD-023 | Custom downloads without a digest have no completeness or free-space check and can leave `.part` files. The full URL, including any query string, is stored as the source label. Quarantine is never cleaned. | OPEN |
 | AUD-024 | Memory: supersede plus commit is not one transaction, import keeps `COMMITTED` and pinned status, and "I prefer / I hate / I live in" is committed as identity without review. | OPEN |
 | AUD-025 | UI privacy: export passphrase is shown in plain text, conversation delete has no confirmation, copied text is not marked sensitive, and `FLAG_SECURE` is not set. | OPEN |
 | AUD-026 | PBKDF2 default is 120,000 iterations, and the redirect allowlist accepts any `*.cloudfront.net` host. | OPEN |
-| AUD-027 | Composer drafts are saved with one unordered coroutine per keystroke, so an older draft can win. | OPEN |
+| AUD-027 | Composer drafts are saved with one unordered coroutine per keystroke, so an older draft can win. | **FIXED**, compile-verified only: one conflated writer |
 | AUD-028 | `IncrementalMarkdownState.update` returns only frozen blocks if called twice with identical text. The caller's `remember` currently hides this. | OPEN |
 | AUD-029 | PDFs with only an empty user password are reported as encrypted. | OPEN |
 | AUD-030 | The Gradle distribution had no pinned checksum. | **FIXED**: `distributionSha256Sum` added |
@@ -91,10 +91,10 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/kotlin/com/elvyn/app/ElvynApplication.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/ElvynContainer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-013, 014, 032 | None | Compiles |
 | `app/src/main/kotlin/com/elvyn/app/ElvynFactoryResetManager.kt` | :app | NEEDS_TESTING | AUD-015 | None | Compiles; device pending |
-| `app/src/main/kotlin/com/elvyn/app/GenerationSessionController.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-008, 011 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/GenerationSessionController.kt` | :app | FIXED | AUD-008, 009, 011 | Fixed | Host tests; device pending |
 | `app/src/main/kotlin/com/elvyn/app/LibraryAndAgentScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/MainActivity.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-016 | None | Compiles |
-| `app/src/main/kotlin/com/elvyn/app/MainViewModel.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-010, 011, 012, 013, 017, 020, 027 | None | Compiles |
+| `app/src/main/kotlin/com/elvyn/app/MainViewModel.kt` | :app | FIXED | AUD-010, 011, 012, 013, 017, 020, 027 | AUD-010, 011, 020, 027 fixed | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/MarkdownRenderer.kt` | :app | REVIEWED_WITH_FINDINGS | AUD-028 | None | Host tests |
 | `app/src/main/kotlin/com/elvyn/app/OnboardingScreen.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
 | `app/src/main/kotlin/com/elvyn/app/ProjectsAndMemoryScreens.kt` | :app | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |
@@ -112,6 +112,8 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/res/xml/data_extraction_rules.xml` | :app | REVIEWED_NO_ISSUES | - | None | Build |
 | `app/src/test/kotlin/com/elvyn/app/MarkdownParserTest.kt` | :app | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/GenerationSessionControllerTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-009 | Added | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/ChatTurnPlanner.kt` | :app | REVIEWED_NO_ISSUES | AUD-010 | Added | Host tests |
+| `app/src/test/kotlin/com/elvyn/app/ChatTurnPlannerTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-010 | Added | Host tests |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |

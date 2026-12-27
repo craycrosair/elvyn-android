@@ -46,6 +46,9 @@ object TextSafety {
     /**
      * Converts free-form user search text into a safe FTS5 MATCH expression.
      * Strips FTS5 operators/punctuation so user input cannot throw SQLite syntax errors.
+     *
+     * One matching word is enough for a hit, so words like "about" and "the" only count when nothing else was typed.
+     * Otherwise they fetch unrelated memories and documents for every message and use up [maxTerms].
      */
     fun toSafeFtsQuery(raw: String, maxTerms: Int = 8): String {
         val terms = raw
@@ -56,12 +59,21 @@ object TextSafety {
             .filter { it.length >= 2 }
             .filterNot { it in FTS_RESERVED }
             .distinct()
+            .let { all -> all.filterNot { it in COMMON_WORDS }.ifEmpty { all } }
             .take(maxTerms)
         if (terms.isEmpty()) return ""
         return terms.joinToString(" OR ") { "\"${it.replace("\"", "")}\"*" }
     }
 
     private val FTS_RESERVED = setOf("and", "or", "not", "near")
+
+    private val COMMON_WORDS = (
+        "about after again all also am an any are as at be because been before being but by can could did do does doing " +
+            "for from get give had has have he her him his how if in into is it its just let like make me more most much my " +
+            "no of off on one only other our out over please she should so some such tell than thank thanks that the " +
+            "their them then there these they this those to too up very want was we were what when where which while " +
+            "who why will with would yes you your"
+        ).split(" ").toSet()
 
     /**
      * Estimates how many tokens [text] takes, on the high side, for when the model's tokenizer is out of reach.

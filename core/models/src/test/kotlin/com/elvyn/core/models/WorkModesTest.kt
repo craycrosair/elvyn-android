@@ -98,7 +98,11 @@ class WorkModesTest {
         assertEquals(700, coding.maxNewTokens)
         assertEquals(WorkModes.MIN_TIMEOUT_MILLIS, coding.timeoutMillis)
         assertEquals(0.9f, WorkModes.settingsFor(WorkMode.EVERYDAY, defaults).temperature)
-        assertEquals(defaults, WorkModes.settingsFor(null, defaults))
+        assertEquals(
+            "A chat without a mode keeps every default but gets the same time to answer",
+            defaults.copy(timeoutMillis = WorkModes.MIN_TIMEOUT_MILLIS),
+            WorkModes.settingsFor(null, defaults),
+        )
         assertEquals(900_000L, WorkModes.settingsFor(WorkMode.PENTEST, defaults.copy(timeoutMillis = 900_000L)).timeoutMillis)
     }
 
@@ -108,6 +112,7 @@ class WorkModesTest {
         val old = json.decodeFromString<GenerationSettings>("""{"temperature":0.6,"contextLength":4096,"timeoutMillis":120000}""")
         assertNull(old.workMode)
         assertEquals(120_000L, old.timeoutMillis)
+        assertEquals("An old chat must not be cut off after two minutes", WorkModes.MIN_TIMEOUT_MILLIS, WorkModes.withReplyTime(old).timeoutMillis)
         val saved = WorkModes.settingsFor(WorkMode.PENTEST, GenerationSettings())
         assertEquals(saved, json.decodeFromString<GenerationSettings>(json.encodeToString(saved)))
     }
