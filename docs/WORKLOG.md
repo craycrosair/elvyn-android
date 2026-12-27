@@ -207,3 +207,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Fix | `LlamaCppEngine.replyStream` | - | `BlockingProducerStreamTest` now runs the engine's own stream. It fails with the wrapper and passes without. |
 | Run 2 | The same | 1 | 300 tokens arrived in 301 updates; Stop took 26 ms before and during a reply. Two checks failed: a test PDF with a wrong encoding, corrected, and BUG-049. |
 | PDF library | The Android build of PDFBox under Robolectric on the host | 0 | Reads the corrected Chinese, Japanese and Korean file. |
+
+## 2026-12-27 — A Head Start For The Next Message (ADR-025)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Finding | The emulator self-test | 1 | The second message of a chat read 325 of 399 tokens: the whole last reply. |
+| Change | `readAhead` in the engine, coordinator and `GenerationSessionController` | - | See ADR-025. |
+| Tests | Unit tests outside the Android build; native host tests | 0 | 135 and 4, 0 failed. |
+| Device | `adb` not available | - | No phone run. |

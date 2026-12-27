@@ -32,6 +32,7 @@ import org.junit.Test
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class GenerationSessionControllerTest {
     private class ScriptedEngine(private val events: Flow<GenerationEvent>) : InferenceEngine {
@@ -44,16 +45,31 @@ class GenerationSessionControllerTest {
         override suspend fun loadModel(modelId: String, filePath: String, contextLength: Int, threads: Int) =
             ElvynResult.Ok(LoadedModelRuntimeInfo(modelId, filePath, contextLength, threads, 1L, 1L, "fake"))
         override suspend fun unloadModel() = Unit
-        override fun cancelGeneration() = Unit
+        override fun cancelGeneration() { cancels++ }
+        override fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit = {
+            readAhead += turns
+            reading.countDown()
+            finishReading.await()
+        }
+
+        val readAhead: MutableList<List<PromptTurn>> = Collections.synchronizedList(mutableListOf())
+        val reading = CountDownLatch(1)
+        val finishReading = CountDownLatch(1)
+        @Volatile var cancels = 0
+
         override fun generate(systemPrompt: String, userPrompt: String, settings: GenerationSettings) = events
     }
 
     private val saved: MutableList<Pair<ChatMessage, Boolean>> = Collections.synchronizedList(mutableListOf())
     private var ids = 0
 
+    private lateinit var engine: ScriptedEngine
+
     private fun controller(events: Flow<GenerationEvent>, saveFails: (ChatMessage) -> Boolean = { false }): GenerationSessionController {
-        val coordinator = InferenceCoordinator(ScriptedEngine(events))
+        engine = ScriptedEngine(events)
+        val coordinator = InferenceCoordinator(engine)
         runBlocking { coordinator.loadOrSwitchModel("m", "/m.gguf", 4096, 4) }
+        engine.cancels = 0
         return GenerationSessionController(
             appScope = CoroutineScope(Dispatchers.Default),
             coordinator = coordinator,
@@ -121,6 +137,47 @@ class GenerationSessionControllerTest {
     fun aReplyThatCouldNotBeSavedIsReported() {
         val (_, banner) = controller(done("hello"), saveFails = { it.status == MessageStatus.COMPLETE }).run()
         assertTrue(banner!!.contains("could not be saved"))
+    }
+
+    private fun next(reply: String) = listOf(PromptTurn("user", "hi"), PromptTurn("assistant", reply), PromptTurn("user", "?"))
+
+    private fun GenerationSessionController.startAndReadAhead(turns: List<PromptTurn>) = startGeneration(
+        claimTurn()!!, "conv", null, "user-msg", "m", turns, GenerationSettings(), emptyList(), emptyList(), ::next,
+    )
+
+    @Test
+    fun theNextPromptIsReadWhileNobodyWaits() {
+        val controller = controller(done("hello"))
+        controller.startAndReadAhead(listOf(PromptTurn("user", "hi")))
+        assertEquals("The reply is shown before the head start begins", null, controller.awaitEnd().errorMessage)
+        assertTrue(engine.reading.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(next("hello")), engine.readAhead)
+
+        // The message it was meant for waits for it, because it needs the same text read.
+        assertTrue(controller.startAndReadAhead(next("hello").dropLast(1) + PromptTurn("user", "and then?")).isOk)
+        assertEquals(0, engine.cancels)
+        engine.finishReading.countDown()
+        controller.awaitEnd()
+    }
+
+    @Test
+    fun anotherChatDoesNotWaitForTheHeadStart() {
+        val controller = controller(done("hello"))
+        controller.startAndReadAhead(listOf(PromptTurn("user", "hi")))
+        assertTrue(engine.reading.await(5, TimeUnit.SECONDS))
+        assertTrue(controller.startAndReadAhead(listOf(PromptTurn("user", "something else"))).isOk)
+        assertEquals(1, engine.cancels)
+        engine.finishReading.countDown()
+        controller.awaitEnd()
+    }
+
+    @Test
+    fun aFailedReplyGetsNoHeadStart() {
+        val controller = controller(done(" "))
+        controller.startAndReadAhead(listOf(PromptTurn("user", "hi")))
+        controller.awaitEnd()
+        runBlocking { controller.cancelAndAwait() }
+        assertTrue(engine.readAhead.isEmpty())
     }
 
     @Test

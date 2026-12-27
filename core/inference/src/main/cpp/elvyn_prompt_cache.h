@@ -21,7 +21,8 @@ public:
     size_t reuse(llama_context *ctx, const std::vector<llama_token> &prompt);
 
     // Positions at which the caller must stop reading `prompt` and call save(). Empty when the model needs none.
-    // `question_start` is where the newest message begins: the next prompt can differ from there on.
+    // `question_start` is where the newest message begins: the next prompt can differ from there on. When the prompt
+    // ends there, it is read ahead of a message that is not written yet, and its very end is the point to come back to.
     static std::vector<size_t> save_points(const llama_context *ctx, size_t prompt_size, size_t question_start);
 
     // Call when exactly the first `n_tokens` tokens of the prompt have been read.

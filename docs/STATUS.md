@@ -4,9 +4,9 @@
 
 - **Verdict:** ready for testing on the phone, not release-ready. No revision has run on the target phone yet.
 - **Audit:** 36 findings. All high and medium ones are fixed with tests, except AUD-014 (search outside a project) and AUD-018 (chats of a deleted project), which need the owner's decision.
-- **Tests:** 132 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
+- **Tests:** 135 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
 - **Size:** the unsigned release for phones is one APK of its own (ADR-023). See [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md) for the size by part.
-- **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message, also after Stop, reads only what is new.
+- **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message reads only its own words, because the last reply is read while nobody waits (ADR-025). After Stop too, nothing old is read again.
 - **Database:** schema version 3 (ADR-022). Upgrading is tested with real SQLCipher files on the emulator.
 - **Blocked:** speed, heat, memory and layout on the phone; signing and publishing need owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).

@@ -114,3 +114,10 @@
 - **Why:** The engine was compiled for the oldest 64-bit ARM processors. On an ARM server (Neoverse N2, 4 threads) Qwen3 1.7B Q4_K_M read 40 tokens a second and wrote 26; with the fast copy it reads 134 to 141 and writes 43 to 47. Qwen3.5 2B went from 35 and 23 to 123 and 34 to 36. These are not phone numbers.
 - **Rejected:** Dropping old phones (loses users for no gain), and a third copy with matrix instructions (same speed for the catalog's models in the same test, more than 1 MB larger). KleidiAI was tested without: writing fell to 32 tokens a second, so it stays.
 
+### ADR-025 — Read The Reply Before The Next Message Comes
+- **Date:** 2026-12-27 | **Status:** Accepted (host-tested; phone pending). Extends ADR-020.
+- **Decision:** After a reply, the engine reads the chat up to the place where the next message will begin. A next message in the same chat waits for the rest of that work, because it needs the same text. A message in another chat, Stop, loading, unloading and factory reset end it. The Efficiency profile does not do it.
+- **Why:** Templates write a past reply differently from how it was generated (Qwen drops the empty thinking block), so each follow-up first read the whole last reply again: 325 of 399 tokens in the emulator test. The text is the same, so answers do not change.
+- **Cost:** The same work happens earlier. It is wasted once per chat, after the last reply.
+- **Rejected:** Keeping the thinking block in the history (another prompt than the model was trained on), and shifting stored positions (not possible for the recurrent layers of Qwen3.5).
+
