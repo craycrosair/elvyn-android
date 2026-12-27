@@ -581,6 +581,15 @@ class ElvynDatabaseRepository(
         PersistenceReceipt("MEMORY", memoryId, 0, "DELETED", now)
     }
 
+    /** Deletes every record or, if one is missing, none of them. Sources, revisions and search rows go with them. */
+    fun deleteMemoriesHard(memoryIds: List<String>): ElvynResult<List<PersistenceReceipt>> = dbTx {
+        val now = clock.nowMs()
+        memoryIds.map { id ->
+            if (db.delete("memories", "id = ?", arrayOf(id)) == 0) error("Memory not found: $id. Nothing was deleted.")
+            PersistenceReceipt("MEMORY", id, 0, "DELETED", now)
+        }
+    }
+
     fun listDecisionsForProject(projectId: String?): List<DecisionRecord> {
         val (sql, args) = if (projectId != null) {
             "SELECT * FROM decisions WHERE project_id = ? ORDER BY decided_at_ms DESC" to arrayOf(projectId)

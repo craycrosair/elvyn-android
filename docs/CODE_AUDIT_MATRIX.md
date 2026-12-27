@@ -16,7 +16,7 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 
 | ID | Finding | Evidence | State |
 |---|---|---|---|
-| AUD-002 | Approving a "Forget …" suggestion saves and pins that sentence as an identity memory and deletes nothing. Only the `forget.` entity-key prefix survives to approval; the `explicitForget` flag is not stored. `MemoryEngine.approvePending`, `Tier0DeterministicExtractor`. | Reproduced with a temporary probe test (since removed) | **OPEN**: needs a decision on how a forget request selects its targets |
+| AUD-002 | Approving a "Forget …" suggestion saved and pinned that sentence as an identity memory and deleted nothing. Polite or multi-line requests were saved as memories at once, without review. | Reproduced: `ForgetDefectTest` (4 of 5 failed before, 0 after) | **FIXED** on host (ADR-018); needs a device run |
 | AUD-003 | Chat-template control tokens could be injected. The whole prompt was tokenised with control tokens on, so `<\|im_end\|>` in a document, memory, earlier message or question ended the turn. `TextSafety.fenceUntrustedData` also missed closing tags in other cases and in the source name. | Reproduced: `elvyn_prompt_test` (44 injection checks failed before, 0 after) and `CommonCoreTest.fencedDataCannotCloseItsOwnBlock` | **FIXED** on host; needs a device run with a real model |
 | AUD-005 | `KeystoreKeyManager.getOrCreateDatabaseKey` ignored a failed write and generated a new key when only half of the stored envelope existed. Either case makes the encrypted database permanently unreadable. | By reading | **FIXED**, compile-verified only; needs device testing |
 
@@ -163,8 +163,12 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/inference/src/test/kotlin/com/elvyn/core/inference/ThinkingParserEdgeTest.kt` | :core:inference | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/memory/build.gradle.kts` | :core:memory | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryContracts.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests / build |
-| `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryEngine.kt` | :core:memory | REVIEWED_WITH_FINDINGS | AUD-002, 024, 032 | None | Host tests |
-| `core/memory/src/main/kotlin/com/elvyn/core/memory/Tier0DeterministicExtractor.kt` | :core:memory | REVIEWED_WITH_FINDINGS | AUD-002, 024 | None | Host tests |
+| `core/memory/src/main/kotlin/com/elvyn/core/memory/MemoryEngine.kt` | :core:memory | FIXED | AUD-002, 024, 032 | AUD-002 fixed | Host tests |
+| `core/memory/src/main/kotlin/com/elvyn/core/memory/Tier0DeterministicExtractor.kt` | :core:memory | FIXED | AUD-002, 024 | AUD-002 fixed | Host tests |
+| `core/memory/src/main/kotlin/com/elvyn/core/memory/ForgetMatcher.kt` | :core:memory | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
+| `core/memory/src/test/kotlin/com/elvyn/core/memory/ForgetDefectTest.kt` | :core:memory | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
+| `core/memory/src/test/kotlin/com/elvyn/core/memory/ForgetRequestTest.kt` | :core:memory | REVIEWED_NO_ISSUES | AUD-002 | Added | Host tests |
+| `core/memory/src/test/kotlin/com/elvyn/core/memory/InMemoryMemoryStore.kt` | :core:memory | REVIEWED_NO_ISSUES | - | Added | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/MemoryBenchmarkEvalTest.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/memory/src/test/kotlin/com/elvyn/core/memory/MemoryEvaluationTest.kt` | :core:memory | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/models/build.gradle.kts` | :core:models | REVIEWED_NO_ISSUES | - | None | Build |

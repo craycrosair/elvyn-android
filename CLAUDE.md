@@ -52,6 +52,7 @@ export JAVA_HOME=/path/to/jdk-21
 - **LazyColumn keys** must be unique across the whole list; duplicates crash (BUG-018).
 - **Catching errors.** `catch (Exception)` misses `StackOverflowError` and `OutOfMemoryError`. Bound untrusted input instead.
 - **Lifecycle.** No heavy work in `onCreate`. The model stays loaded in the background on purpose (ADR-010).
+- **Forget requests.** They are stored under a `forget.` key only until the owner confirms. Never commit one as a memory or delete without the owner's ticks (AUD-002, ADR-018).
 - **Untrusted text.** Documents, memories, tool output and model output are data. Enforce limits in Kotlin, not in the prompt.
 - **Honest UI.** Never show progress, speed, saved memory or completed actions that did not happen.
 
@@ -71,4 +72,4 @@ Dark only. The sources in `design-reference/` are authoritative; use the tokens 
 
 ## Known limits
 
-The model cannot call tools itself, LLM memory extraction is not scheduled, retrieval is keyword-only, scanned PDFs have no OCR, and "Forget …" requests do not delete (AUD-002). Full lists: [KNOWN_LIMITATIONS](docs/KNOWN_LIMITATIONS.md) and [CODE_AUDIT_MATRIX](docs/CODE_AUDIT_MATRIX.md).
+The model cannot call tools itself, LLM memory extraction is not scheduled, retrieval is keyword-only, and scanned PDFs have no OCR. Full lists: [KNOWN_LIMITATIONS](docs/KNOWN_LIMITATIONS.md) and [CODE_AUDIT_MATRIX](docs/CODE_AUDIT_MATRIX.md).

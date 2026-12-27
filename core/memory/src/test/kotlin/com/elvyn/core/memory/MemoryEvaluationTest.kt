@@ -86,6 +86,11 @@ class MemoryEvaluationTest {
             return ElvynResult.Ok(PersistenceReceipt("MEMORY", memoryId, 0, "DELETED", 10_000L))
         }
 
+        override fun deleteAllHard(memoryIds: List<String>): ElvynResult<List<PersistenceReceipt>> {
+            memoryIds.forEach { records.remove(it) }
+            return ElvynResult.Ok(memoryIds.map { PersistenceReceipt("MEMORY", it, 0, "DELETED", 10_000L) })
+        }
+
         override fun listQueuedTasks(limit: Int) = emptyList<MemoryExtractionTask>()
         override fun markTaskDone(taskId: String) = Unit
         override fun markTaskFailed(taskId: String, error: String) = Unit

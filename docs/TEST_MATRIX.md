@@ -33,6 +33,7 @@
 | T-029 | CI | GitHub Actions workflow | CI | All jobs pass | **PASS** ([run](https://github.com/craycrosair/elvyn-android/actions/runs/52105740177)) | `.github/workflows/ci.yml` |
 | T-030 | Security | Text in messages never becomes a control token | Host native | Same turn structure with hostile and plain text, for system, history and question, on 7 templates and 4 fallback cases | **HOST-TESTED (device pending)** | `scripts/native_host_tests.sh`: `elvyn_prompt_test`, 123 checks with the vocabulary-only files in the pinned llama.cpp |
 | T-031 | Security | Fenced data cannot close its own block | Host unit | One closing tag whatever the case, spacing or source name | **PASS (host)** | `CommonCoreTest` (5/5) |
+| T-032 | Memory | "Forget …" deletes only what the owner confirms | Host unit + Instrumented + device | Matches listed, identical wording ticked, no other project reached, all or nothing, old entries reopened | **HOST-TESTED (device and UI pending)** | `ForgetDefectTest` (5/5), `ForgetRequestTest` (12/12); `SqlCipherInstrumentedTest` has a new delete test that has not run |
 
 **Current result (2026-12-27, after AUD-003): 46 of 46 unit tests pass, 0 skipped, and the native host test passes ([CI run](https://github.com/craycrosair/elvyn-android/actions/runs/52111037638)).** The new unit test is in `CommonCoreTest`. The 3 instrumented tests build but were not run.
 

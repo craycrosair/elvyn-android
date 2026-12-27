@@ -114,6 +114,7 @@ class ElvynContainer(
         override fun listPinnedIdentity() = repository.listPinnedIdentityMemories()
         override fun listAll(includeDeleted: Boolean) = repository.listMemories(includeDeleted = includeDeleted)
         override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId)
+        override fun deleteAllHard(memoryIds: List<String>) = repository.deleteMemoriesHard(memoryIds)
         override fun listQueuedTasks(limit: Int) = repository.listQueuedExtractions(limit)
         override fun markTaskDone(taskId: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.DONE)
         override fun markTaskFailed(taskId: String, error: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.FAILED, error)

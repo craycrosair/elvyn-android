@@ -49,6 +49,7 @@ class MemoryBenchmarkEvalTest {
         override fun listPinnedIdentity() = records.values.filter { it.scope == MemoryScope.GLOBAL && it.layer == MemoryLayer.IDENTITY && it.pinned && it.status == MemoryStatus.COMMITTED }
         override fun listAll(includeDeleted: Boolean) = records.values.toList()
         override fun deleteHard(memoryId: String) = ElvynResult.Ok(PersistenceReceipt("MEMORY", memoryId, 0, "DELETED", 1L))
+        override fun deleteAllHard(memoryIds: List<String>) = ElvynResult.Ok(memoryIds.map { PersistenceReceipt("MEMORY", it, 0, "DELETED", 1L) })
         override fun listQueuedTasks(limit: Int) = emptyList<MemoryExtractionTask>()
         override fun markTaskDone(taskId: String) = Unit
         override fun markTaskFailed(taskId: String, error: String) = Unit

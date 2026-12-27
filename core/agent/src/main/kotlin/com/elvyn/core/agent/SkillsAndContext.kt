@@ -65,7 +65,7 @@ object BuiltInSkills {
                 triggerKeywords = listOf("remember", "forget", "memory", "preference", "conflict"),
                 version = 1,
             ),
-            instructions = "Never claim a memory was saved until a database PersistenceReceipt is returned. Route identity changes and conflicts through review.",
+            instructions = "Never claim a memory was saved until a database PersistenceReceipt is returned. Never claim a memory was forgotten or deleted: only the owner can do that, by confirming on the Memory screen. Route identity changes and conflicts through review.",
             allowedTools = listOf("search_memory", "save_memory_note", "delete_memory"),
         ),
     )

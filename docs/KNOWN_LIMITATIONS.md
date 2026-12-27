@@ -13,5 +13,5 @@
 | LIM-009 | Tier 1 idle-batch LLM memory extraction interface implemented, not yet scheduled via WorkManager | Automatic capture uses Tier 0 deterministic extraction only in v0.1 | Explicit `Remember` / `I prefer` / `We decided` / manual Add + review | On-device thermal/battery profiling | Deferred |
 | LIM-010 | Release APK (`app-release-unsigned.apk`) is unsigned | Cannot install release APK on Android without signing | Install `app-debug.apk` for testing; sign release only with owner approval | Owner approval for signing | Governance gate |
 | LIM-011 | The model cannot propose or run tools; tools run from UI actions only | Agent features are user-driven | Use the Agent screen | After AUD-013 is fixed | By design today |
-| LIM-012 | "Forget …" suggestions do not delete memories (AUD-002) | A user may think data was removed | Delete from the Memory screen | Next fix cycle | Open defect |
+| LIM-012 | Forgetting a memory does not remove the same text from chats, agent receipts or exported backups | The model can still read it in the same chat, and importing an old backup restores it. "Forget that", with nothing named, does nothing | Delete the chat; export a new backup | Owner asks for it | Accepted by the owner with ADR-018 |
 | LIM-013 | No in-app licence attribution (AUD-019) | Blocks distribution | None | Before any release | Open |

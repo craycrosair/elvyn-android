@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,11 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.MemoryLayer
 import com.elvyn.core.common.MemoryRecord
@@ -38,6 +43,7 @@ import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.ScreenTitle
 import com.elvyn.core.designsystem.SectionLabel
+import com.elvyn.core.memory.ForgetMatch
 
 @Composable
 fun ProjectsScreen(
@@ -182,11 +188,87 @@ fun ProjectsScreen(
     }
 }
 
+/** A request to forget (AUD-002). Only identical wording starts ticked, and nothing goes until Delete is pressed. */
+@Composable
+private fun ForgetRequestPanel(
+    request: MemoryRecord,
+    matches: List<ForgetMatch>,
+    ticked: Set<String>,
+    projectName: (String?) -> String?,
+    onTick: (Set<String>) -> Unit,
+    onConfirm: (Set<String>) -> Unit,
+    onCancel: () -> Unit,
+    onKeep: () -> Unit,
+) {
+    Panel {
+        Pill("Forget request", color = Elvyn.Warning)
+        Text("Forget \"${request.content}\"?", style = MaterialTheme.typography.titleMedium)
+        if (matches.isEmpty()) {
+            Text("No saved memory matches. Nothing was deleted.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+        }
+        for (match in matches) {
+            val memory = match.memory
+            val isTicked = memory.id in ticked
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .toggleable(
+                        value = isTicked,
+                        role = Role.Checkbox,
+                        onValueChange = { onTick(if (it) ticked + memory.id else ticked - memory.id) },
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = isTicked, onCheckedChange = null)
+                Column(Modifier.weight(1f)) {
+                    Text(memory.content, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        listOfNotNull(
+                            if (match.identicalWording) "Same wording" else "Similar",
+                            if (memory.projectId == null) "Global" else projectName(memory.projectId) ?: "Project",
+                            memory.status.name.takeIf { memory.status != MemoryStatus.COMMITTED },
+                        ).joinToString(" • "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Elvyn.Dim,
+                    )
+                }
+            }
+        }
+        if (matches.isNotEmpty()) {
+            Text(
+                "This cannot be undone. Your chats keep their text, and an older backup can bring a memory back.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Elvyn.Dim,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (matches.isNotEmpty()) {
+                QuietAction(
+                    if (ticked.size == 1) "Delete 1 memory" else "Delete ${ticked.size} memories",
+                    onClick = { onConfirm(ticked) },
+                    enabled = ticked.isNotEmpty(),
+                    danger = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            QuietAction(if (matches.isEmpty()) "Remove request" else "Cancel", onClick = onCancel, modifier = Modifier.weight(1f))
+        }
+        // An earlier version saved this entry, and the owner may have edited it into something worth keeping.
+        if (request.revision > 1) {
+            QuietAction("Keep as a memory", onClick = onKeep, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
 @Composable
 fun MemoryScreen(
     state: ElvynUiState,
     onApprove: (String) -> Unit,
     onReject: (String) -> Unit,
+    onConfirmForget: (String, Set<String>) -> Unit,
+    onKeepForget: (String) -> Unit,
     onEdit: (String, String, Boolean) -> Unit,
     onAddManual: (String, MemoryLayer, Boolean) -> Unit,
     onDelete: (String) -> Unit,
@@ -209,6 +291,7 @@ fun MemoryScreen(
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var confirmDeleteMem by remember { mutableStateOf<MemoryRecord?>(null) }
     var passphrase by remember { mutableStateOf("") }
+    val forgetTicks = remember { mutableStateMapOf<String, Set<String>>() }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) pendingExportUri = uri
@@ -287,6 +370,22 @@ fun MemoryScreen(
             }
         }
         items(filtered, key = { it.id }) { mem ->
+            val forgetMatches = state.forgetMatches[mem.id]
+            if (forgetMatches != null) {
+                val identical = forgetMatches.filter { it.identicalWording }.map { it.memory.id }.toSet()
+                val listed = forgetMatches.map { it.memory.id }.toSet()
+                ForgetRequestPanel(
+                    request = mem,
+                    matches = forgetMatches,
+                    ticked = forgetTicks[mem.id]?.intersect(listed) ?: identical,
+                    projectName = { id -> state.projects.firstOrNull { it.id == id }?.name },
+                    onTick = { forgetTicks[mem.id] = it },
+                    onConfirm = { onConfirmForget(mem.id, it) },
+                    onCancel = { onReject(mem.id) },
+                    onKeep = { onKeepForget(mem.id) },
+                )
+                return@items
+            }
             Panel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Pill(

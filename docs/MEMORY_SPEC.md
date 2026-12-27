@@ -38,7 +38,7 @@ Each transition must be auditable. A failed DB transaction means the memory was 
 
 ## User control
 
-Memory dashboard supports search, category/layer filters, source view, edit, pin, approve/reject, revision history, deletion, export/import and disabling automatic capture. Deleting a conversation does not silently delete durable memories; offer explicit linked-memory deletion.
+Memory dashboard supports search, category/layer filters, source view, edit, pin, approve/reject, revision history, deletion, export/import and disabling automatic capture. A request to forget lists the matching memories and deletes only what the owner ticks and confirms. Deleting a conversation does not silently delete durable memories; offer explicit linked-memory deletion.
 
 ## Evaluation
 

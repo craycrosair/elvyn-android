@@ -69,3 +69,9 @@
 - **Date:** 2026-12-27 | **Status:** Accepted (host-tested; device verification pending)
 - **Decision:** Tokenise the rendered prompt part by part, using the marks llama.cpp's template engine keeps, and recognise control tokens only in template text. llama.cpp's own server does the same. Rejected: removing or rewriting control-token text, which would alter documents that legitimately discuss it and needs a list per model.
 - **Consequences:** A control token typed by the user, or placed in project instructions or a custom system prompt, is now ordinary text. Tokens can split differently where template and message text meet (seen with SmolLM3), with the same text and turns. On the non-Jinja fallback, spaces at the edges of a message are kept where a built-in template would trim them.
+
+### ADR-018 — Forget Lists Matches and the Owner Confirms
+- **Date:** 2026-12-27 | **Status:** Accepted (owner approved the design; host-tested, device verification pending)
+- **Decision:** A request to forget shows the memories it may mean, and only what the owner ticks is deleted, permanently. Identical wording starts ticked; similar wording is listed unticked. A request reaches Global memories and its own project, never another project. Chats keep their text.
+- **Rejected:** deleting on an exact key match (misses almost every reworded request, and one "Remember …" can be stored twice), deleting whatever keyword search finds ("I live in Kochi" also finds "my sister lives in Kochi"), and letting the model choose.
+- **Consequences:** No schema change: the `forget.` entity key marks a request, and it is removed when confirmed or cancelled because it repeats the fact. Entries that earlier versions saved by mistake return to review; those also offer "Keep as a memory", since the owner may have edited them.

@@ -11,7 +11,22 @@ import com.elvyn.core.common.TextSafety
  */
 object Tier0DeterministicExtractor {
     private val rememberRegex = Regex("(?i)^(?:please\\s+)?remember(?:\\s+that)?\\s+(.+)$")
-    private val forgetRegex = Regex("(?i)^(?:please\\s+)?forget(?:\\s+that|\\s+about)?\\s+(.+)$")
+    // A request at the start of any clause counts: "Can you forget that …", "I moved, so forget that …".
+    // "Don't forget …" means the opposite and does not match, because "don't" is not a lead-in.
+    // Repeats are bounded because an unbounded group can overflow the stack on a long message.
+    private const val FORGET_LEAD_IN =
+        "(?:(?:hey|hi|hello|ok|okay|so|well|and|then|but|also|now|actually|elvyn|please|just|kindly)[\\s,]+" +
+            "|(?:can|could|will|would)\\s+you\\s+|you\\s+(?:can|could|should|may)\\s+" +
+            "|i\\s+(?:want|need)\\s+you\\s+to\\s+|i(?:['\u2019]d|\\s+would)\\s+like\\s+you\\s+to\\s+){0,6}"
+    private val forgetRegex = Regex(
+        "(?i)(?:^|[.,;:!?\\n]\\s*|\\s(?=(?:so|then|and|but|please|can|could)\\s))" + FORGET_LEAD_IN +
+            "(?:forget|stop\\s+remembering|(?:delete|remove|erase)\\s+(?:the|my|your|any)\\s+(?:memory|memories))" +
+            "(?:\\s+(?:that|about|of)){0,3}[\\s:]+([^\\n]+)",
+    )
+    private val forgetIdiomRegex = Regex("(?i)^(?:it|this|that)(?:\\s+(?:all|now|then|please))?\\s*(?:[,.!?;].*)?$")
+    private val sentenceEndRegex = Regex("[.!?](?=\\s)")
+    private val trailingCourtesyRegex = Regex("(?i)[\\s,]+(?:please|thanks|thank you)$")
+    private val trailingJoinRegex = Regex("(?i)[\\s,]+(?:so|then|and|but|also)$")
     private val alwaysPreferRegex = Regex("(?i)\\b(?:always|from now on|never)\\s+([^.?!\\n]{4,160})")
     private val identityNameRegex = Regex("(?i)\\b(?:my name is|call me)\\s+([A-Za-z][A-Za-z0-9'\\-\\s]{1,40})")
     private val identityPrefRegex = Regex("(?i)\\bI\\s+(?:prefer|always use|dislike|hate|love using|work on|live in)\\s+([^.?!\\n]{3,140})")
@@ -36,14 +51,16 @@ object Tier0DeterministicExtractor {
 
         val candidates = mutableListOf<MemoryCandidate>()
 
-        forgetRegex.find(clean)?.let { m ->
-            val target = m.groupValues[1].trim().trimEnd('.', '!')
-            if (target.length >= 3) {
-                candidates += MemoryCandidate(
+        // Only the owner's own chat messages can ask to forget; a saved note or a tool call never does.
+        if (sourceType == "CONVERSATION_MESSAGE") {
+            forgetRegex.findAll(clean).firstNotNullOfOrNull { m -> forgetTarget(m)?.let { m to it } }?.let { (m, target) ->
+                // Keep what came before the request ("Remember I like tea, and forget …").
+                val before = clean.substring(0, m.range.first).trim().replace(trailingJoinRegex, "")
+                return extract(before, sourceType, sourceId, activeProjectId) + MemoryCandidate(
                     layer = MemoryLayer.IDENTITY,
                     scope = if (activeProjectId != null) MemoryScope.PROJECT else MemoryScope.GLOBAL,
                     projectId = activeProjectId,
-                    entityKey = normalizeEntityKey("forget", target),
+                    entityKey = normalizeEntityKey(FORGET_KEY_PREFIX.removeSuffix("."), target),
                     content = target,
                     importance = 0.85f,
                     confidence = 0.9f,
@@ -54,7 +71,6 @@ object Tier0DeterministicExtractor {
                     explicitForget = true,
                 )
             }
-            return candidates
         }
 
         rememberRegex.find(clean)?.let { m ->
@@ -161,6 +177,17 @@ object Tier0DeterministicExtractor {
         }
 
         return candidates.distinctBy { "${it.scope}:${it.projectId}:${it.entityKey}:${it.content.lowercase()}" }
+    }
+
+    /** What a request names, or null for the everyday "forget it". */
+    private fun forgetTarget(match: MatchResult): String? {
+        val rest = match.groupValues[1].trim()
+        if (forgetIdiomRegex.matches(rest)) return null
+        val sentence = rest.split(sentenceEndRegex, limit = 2)[0]
+        return (if (sentence.contains(' ')) sentence else rest)
+            .trimEnd('.', '!', '?', ',', ';', ' ')
+            .replace(trailingCourtesyRegex, "")
+            .takeIf { it.length >= 3 }
     }
 
     fun normalizeEntityKey(prefix: String, raw: String): String {
