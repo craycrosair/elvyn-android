@@ -1,6 +1,6 @@
 name: Emulator
 
-# TEMPORARY: compares the download test on Android 14 for two commits.
+# TEMPORARY: compares the download test on Android 14 for one commit, eight times.
 # Runs the database tests and the optimised app on x86_64 emulators. It shows that things work, not how fast a phone is.
 on:
   pull_request:
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        commit: ['b300015', '70e37534b3']
+        commit: ['97c0f1173bff090836c63152bb15ba87a1e5bd23']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,8 +64,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: ['b300015', '70e37534b3']
-        try: [1, 2, 3, 4]
+        commit: ['97c0f1173bff090836c63152bb15ba87a1e5bd23']
+        try: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
