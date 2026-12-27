@@ -110,6 +110,8 @@ data class ElvynUiState(
     val streamingConversationId: String? = null,
     val streamingPlaceholderMessageId: String? = null,
     val onboardingCompleted: Boolean? = null,
+    /** True while Settings shows the introduction again. Back then returns to the app instead of leaving it. */
+    val onboardingIsReplay: Boolean = false,
     val strictOfflineMode: Boolean = true,
     val autoMemoryCapture: Boolean = true,
     val defaultSettings: GenerationSettings = GenerationSettings(),
@@ -435,12 +437,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             c.repository.setSetting("onboarding_completed", "true")
-            _state.update { it.copy(onboardingCompleted = true) }
+            _state.update { it.copy(onboardingCompleted = true, onboardingIsReplay = false) }
         }
     }
 
     fun openOnboarding() {
-        _state.update { it.copy(onboardingCompleted = false) }
+        _state.update { it.copy(onboardingCompleted = false, onboardingIsReplay = true) }
     }
 
     fun runIntegrityCheck() {

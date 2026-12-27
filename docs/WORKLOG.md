@@ -163,3 +163,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 126 tests, 0 failed (115 before). |
 | PDF check | The PDF library on the host with the self-test files | 0 | `owner-locked.pdf` opens and allows copying text; `password.pdf` is refused. |
 | Device | `adb` not available | - | No device tests run. No real download from Hugging Face was made with this code yet; the emulator self-test does one. |
+
+## 2026-12-27 — Screens (AUD-016, 025, 028)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Fix | `MainActivity.kt`, `ChatScreen.kt`, `ProjectsAndMemoryScreens.kt`, `MarkdownRenderer.kt`, `MainViewModel.kt` | - | See BUG-047. |
+| Unit tests | All modules against the Android 16 classes, outside the Android build | 0 | 128 tests, 0 failed (126 before). |
+| Device | `adb` not available | - | No phone run. The emulator workflow opens Memory, presses Back and watches a reply grow. |

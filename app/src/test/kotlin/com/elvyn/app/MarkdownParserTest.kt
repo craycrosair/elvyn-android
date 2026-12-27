@@ -87,4 +87,15 @@ class MarkdownParserTest {
         val unstyled = SyntaxHighlighter.highlight(huge, "kotlin")
         assertTrue(unstyled.spanStyles.isEmpty())
     }
+
+    /** AUD-028: the same text again used to lose everything after the last blank line. */
+    @Test
+    fun theSameTextTwiceGivesTheSameBlocks() {
+        val live = IncrementalMarkdownState()
+        val text = "First paragraph.\n\nSecond one is still being written"
+        val first = live.update(text)
+        assertEquals(2, first.size)
+        assertEquals(first, live.update(text))
+        assertEquals(MarkdownBlockParser.parse("$text."), live.update("$text."))
+    }
 }

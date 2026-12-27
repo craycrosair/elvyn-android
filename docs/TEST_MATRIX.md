@@ -46,8 +46,11 @@
 | T-042 | Memory | Approve, import, delete and duplicate checks cannot lose or mix up memories, in any script | Host unit | All or nothing; newer version wins; other projects are out of reach | **HOST-TESTED** | `MemorySafetyTest`, `AgentCoreTest` |
 | T-043 | Models | A link download is complete, fits, and continues only if the file did not change | Host unit (local HTTP server) + device | Cut, changed, full and oversized transfers all end correctly | **HOST-TESTED (device pending)** | `ResumableDownloadTest` |
 | T-044 | Files | Backups are verified after writing; reads stop at their limit | Host unit + device | Only an exact copy counts; an endless stream uses about 1 MB for a 1 MB limit | **HOST-TESTED (device pending)** | `SafeFilesTest` |
+| T-045 | UI | Back, and a reply that moves on screen while it is written | Emulator, driven by taps | Back returns to the chat; two pictures of a running reply differ | **IN CI** | `scripts/emulator_self_test.sh`, `NavigationTest` |
 
-**Current result (2026-12-27, files and downloads): 126 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
+**Current result (2026-12-27, screens): 128 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
+
+**Earlier (2026-12-27, files and downloads): 126 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build.
 
 **Earlier (2026-12-27, stored data): 115 unit tests, 0 failed**, run on all modules against the Android 16 classes outside the Android build. The database module has 7 instrumented tests.
 

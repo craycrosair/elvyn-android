@@ -33,6 +33,58 @@ run_phase() { # name, seconds
     fi
 }
 
+screen() { # name: writes the picture and what a screen reader would see
+    adb exec-out screencap -p > "$OUT/$1.png"
+    for _ in 1 2 3 4 5; do
+        adb shell uiautomator dump /sdcard/ui.xml 2>&1 | grep -q "dumped to" && break
+        sleep 1
+    done
+    adb exec-out cat /sdcard/ui.xml > "$OUT/$1.xml"
+}
+
+tap() { # name of a screen that was just written, text or description to tap
+    local at
+    at=$(python3 - "$OUT/$1.xml" "$2" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if sys.argv[2] in (node.get("text"), node.get("content-desc")):
+        x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+else:
+    sys.exit(f"'{sys.argv[2]}' is not on the screen")
+PY
+    ) || return 1
+    # shellcheck disable=SC2086
+    adb shell input tap $at
+    sleep 2
+}
+
+expect() { # what is checked, screen, text that must be there
+    if grep -qF "$3" "$OUT/$2.xml"; then echo "PASS $1"; else echo "FAIL $1: '$3' is not on the screen"; return 1; fi
+}
+
+ui_checks() {
+    local failed=0
+    screen chat
+    tap chat "Memory" && screen memory && expect "the Memory screen opens" memory "Export encrypted" || failed=1
+    adb shell input keyevent KEYCODE_BACK; sleep 2; screen back
+    expect "Back returns to the chat" back "Message for Elvyn" || failed=1
+
+    tap back "Message for Elvyn" || failed=1
+    adb shell input text "Count%sfrom%s1%sto%s200,%sone%snumber%son%seach%sline."
+    sleep 1; screen typed
+    tap typed "Send message" || failed=1
+    sleep 12
+    adb exec-out screencap -p > "$OUT/reply-early.png"
+    sleep 15
+    adb exec-out screencap -p > "$OUT/reply-later.png"
+    if cmp -s "$OUT/reply-early.png" "$OUT/reply-later.png"; then echo "FAIL a reply moves on screen while it is written"; failed=1
+    else echo "PASS a reply moves on screen while it is written"; fi
+    adb shell input keyevent KEYCODE_BACK # closes the keyboard
+    return $failed
+}
+
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
@@ -42,6 +94,9 @@ run_phase first 2400 || result=1
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null
 sleep 6
 adb exec-out screencap -p > "$OUT/chat.png"
+
+echo "== Screens"
+ui_checks || result=1
 
 echo "== App, after Android closed it"
 adb shell am force-stop "$PKG"
