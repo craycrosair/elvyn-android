@@ -4,20 +4,24 @@ on:
     branches: [feature/images-probe]
 permissions:
   contents: read
+  actions: read
 jobs:
-  engine:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+  show:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: ./scripts/bootstrap_native.sh
       - run: |
-          S=$(curl -fsSL https://huggingface.co/lox9973/MiniT2I-B-16-MF-compact/resolve/c7defbaeaace9cf68095b12a0cf046ffc16de3f7/tokenizer/tokenizer.json | tee /tmp/t.json | sha256sum | cut -d' ' -f1)
-          echo "tokenizer sha $S"; python3 -c 'import json;d=json.load(open("/tmp/t.json"));print({k:(str(v)[:300]) for k,v in d.items() if k!="model"});print({k:str(v)[:200] for k,v in d["model"].items()}, len(d["model"]["vocab"]), d["model"]["vocab"][-3:])'
-          sed -i "s/TOKENIZER_SHA/$S/" core/models/src/main/kotlin/com/elvyn/core/models/ModelCatalog.kt
-          curl -sL https://huggingface.co/Marqo/nsfw-image-detection-384/resolve/main/config.json
-          ./scripts/check_picture_model.sh probe/prompts.txt /tmp/out
-      - if: always()
-        run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow && /tmp/v/bin/python probe/sheet.py engine /tmp/out
+          gh run download 52280546296 -R "$GITHUB_REPOSITORY" -n emulator-pictures -D out
+          python3 -m venv v && v/bin/pip -q install pillow
+          v/bin/python - <<'P'
+          import glob,base64,os
+          from PIL import Image
+          for p in sorted(glob.glob('out/**/*.png',recursive=True)):
+              n=os.path.basename(p)[:-4]
+              if n in ('leave-mode','leave-menu','making','made','share'):
+                  im=Image.open(p).convert('RGB'); im.thumbnail((640,1400)); im.save('x.jpg',quality=80)
+                  d=base64.b64encode(open('x.jpg','rb').read()).decode()
+                  print('BEGIN64 '+n+'.jpg'); [print(d[i:i+4000]) for i in range(0,len(d),4000)]; print('END64')
+          P
+        env:
+          GH_TOKEN: ${{ github.token }}
