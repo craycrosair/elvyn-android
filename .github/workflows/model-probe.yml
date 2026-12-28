@@ -16,22 +16,6 @@ jobs:
       - run: ./scripts/bootstrap_native.sh
       - run: |
           sudo apt-get install -y clang lld ninja-build > /dev/null
-          cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
-          cmake --build /tmp/b --target llama-mtmd-cli | tail -1
-          sudo apt-get install -y imagemagick > /dev/null
-          get() { curl -sfL --retry 3 -o "$2" "$(python3 probe/find.py "$1" "$3" 2>/dev/null)"; ls -l "$2"; }
-          convert -size 900x700 xc:white -fill red -draw "circle 450,350 450,150" -pointsize 60 -fill black -draw "text 40,80 'Invoice 4821'" /tmp/red.png
-          try() { # label model mmproj extra
-            for img in third_party/llama.cpp/tools/mtmd/test-1.jpeg /tmp/red.png; do
-              /usr/bin/time -v /tmp/b/bin/llama-mtmd-cli -v -m $2 --mmproj $3 --image $img -p "What is in this picture? Read any large text in it. Answer in two sentences." -t 4 -c 4096 -n 120 --temp 0 --jinja -ctk q8_0 -ctv q8_0 -fa on "${@:4}" > /tmp/out.txt 2> /tmp/err.txt || true
-              echo "RESULT $1 $img ::" $(tr '\n' ' ' < /tmp/out.txt | tail -c 500)
-              grep -iE "encoded in|decoded in|n_tokens_batch|what\(\)|Maximum resident|exception" /tmp/err.txt | sed "s/^/RESULT $1 /" | head -14
-            done
-          }
-          get unsloth/gemma-4-E2B-it-GGUF /tmp/g.gguf Q4_K_M; get ggml-org/gemma-4-E2B-it-GGUF /tmp/gp.gguf 'mmproj.*Q8_0'
-          try gemma-e2b-280 /tmp/g.gguf /tmp/gp.gguf
-          try gemma-e2b-560 /tmp/g.gguf /tmp/gp.gguf --image-min-tokens 560 --image-max-tokens 560
-          rm /tmp/g.gguf /tmp/gp.gguf
-          get unsloth/Qwen3.5-4B-GGUF /tmp/q.gguf Q4_K_M; get ggml-org/Qwen3.5-4B-GGUF /tmp/qp.gguf 'mmproj.*Q8_0'
-          try q4b-256 /tmp/q.gguf /tmp/qp.gguf --image-max-tokens 256
-          try q4b-560 /tmp/q.gguf /tmp/qp.gguf --image-max-tokens 560
+          cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=ON -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
+          cmake --build /tmp/b --target llama-embedding | tail -1
+          python3 probe/embed.py
