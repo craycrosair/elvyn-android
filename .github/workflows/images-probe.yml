@@ -5,21 +5,19 @@ on:
 permissions:
   contents: read
 jobs:
-  bakeoff:
+  engine:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        model: [minit2i, sdxs, lcm, nitro]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: ./scripts/bootstrap_native.sh
       - run: |
-          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install torch diffusers transformers accelerate safetensors sentencepiece pillow
-          /tmp/v/bin/python probe/bakeoff.py ${{ matrix.model }}
-      - if: matrix.model == 'minit2i'
-        run: |
-          curl -sL https://huggingface.co/MiniT2I/MiniT2I-B-16-MF-jax/resolve/main/README.md | head -c 6000
-          curl -s https://huggingface.co/api/models/MiniT2I/MiniT2I-B-16-MF-jax | head -c 3000
+          S=$(curl -fsSL https://huggingface.co/lox9973/MiniT2I-B-16-MF-compact/resolve/c7defbaeaace9cf68095b12a0cf046ffc16de3f7/tokenizer/tokenizer.json | tee /tmp/t.json | sha256sum | cut -d' ' -f1)
+          echo "tokenizer sha $S"; python3 -c 'import json;d=json.load(open("/tmp/t.json"));print({k:(str(v)[:300]) for k,v in d.items() if k!="model"});print({k:str(v)[:200] for k,v in d["model"].items()}, len(d["model"]["vocab"]), d["model"]["vocab"][-3:])'
+          sed -i "s/TOKENIZER_SHA/$S/" core/models/src/main/kotlin/com/elvyn/core/models/ModelCatalog.kt
+          curl -sL https://huggingface.co/Marqo/nsfw-image-detection-384/resolve/main/config.json
+          ./scripts/check_picture_model.sh probe/prompts.txt /tmp/out
+      - if: always()
+        run: python3 probe/sheet.py engine /tmp/out
