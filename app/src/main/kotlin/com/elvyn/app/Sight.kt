@@ -2,7 +2,7 @@ package com.elvyn.app
 
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.ModelCatalogEntry
-import com.elvyn.core.common.PhotoReader
+import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
@@ -12,7 +12,7 @@ sealed interface Sight {
     data object Ready : Sight
 
     /** The model can see, but the file it needs for that is not on this phone. */
-    data class NeedsReader(val entry: ModelCatalogEntry, val reader: PhotoReader) : Sight
+    data class NeedsReader(val entry: ModelCatalogEntry, val reader: ExtraFile) : Sight
 
     data object None : Sight
 

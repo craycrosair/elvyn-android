@@ -240,12 +240,57 @@ class SchemaMigrationTest {
         assertTrue(rows("PRAGMA foreign_key_check").isEmpty())
     }
 
+    /** Version 6: search by meaning. */
+    @Test
+    fun aMeaningGoesWithItsTextAndStaysInItsProject() {
+        fillProjects()
+        val old = rows("SELECT rowid || id || content FROM messages ORDER BY rowid")
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION + ElvynSchema.V5_TO_V6_MIGRATION).forEach(::run)
+        assertEquals("nothing that was written changes", old, rows("SELECT rowid || id || content FROM messages ORDER BY rowid"))
+        run("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('live','free','ASSISTANT','still being written','STREAMING',2),('short','free','USER','yes','COMPLETE',2)")
+
+        fun unread(kind: String) = db.prepareStatement(ElvynQueries.unreadMeanings(kind)).use { st ->
+            st.setInt(1, 100)
+            st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1) to rs.getString(2)) } }
+        }
+        fun put(kind: String, row: Long, content: String) = db.prepareStatement(ElvynQueries.putMeaning(kind)).use { st ->
+            st.setBytes(1, byteArrayOf(1)); st.setLong(2, row); st.setString(3, content); st.executeUpdate()
+        }
+        assertEquals("neither unfinished nor very short", listOf("word1 lighthouse"), unread("messages").map { it.second })
+        assertEquals(listOf("harbour fact3", "harbour fact2", "harbour fact1"), unread("memories").map { it.second })
+        for (kind in ElvynQueries.MEANING_TABLES) for ((row, content) in unread(kind)) assertEquals(1, put(kind, row, content))
+        for (kind in ElvynQueries.MEANING_TABLES) assertTrue(unread(kind).isEmpty())
+        val row = { id: String -> rows("SELECT rowid FROM messages WHERE id = '$id'").single().toLong() }
+        assertEquals(1, put("messages", row("beacon"), "lighthouse"))
+        assertEquals("a text that changed meanwhile", 0, put("messages", row("free"), "older words"))
+        assertEquals("a text that is gone", 0, put("messages", 9_999, "gone"))
+
+        val near = listOf(Near(row("beacon"), 0.7f), Near(row("old"), 0.6f), Near(row("free"), 0.65f))
+        fun find(project: String?) = ElvynQueries.found(near)!!.let { ask(it.sql + " " + ElvynQueries.searchMessages(project != null), *listOfNotNull(project, 20).toTypedArray()) }
+            .map { it.substringBefore("/") }
+        assertEquals("the closest first", listOf("beacon", "free", "old"), find(null))
+        assertEquals("the same border as the search for words", listOf("old"), find("p1"))
+        assertTrue(ElvynQueries.found(emptyList<Near>()) == null)
+
+        val read = { rows("SELECT kind || row_id FROM meanings") }
+        run("UPDATE messages SET status = 'INCOMPLETE' WHERE id = 'beacon'")
+        assertTrue("the words are the same", "messages${row("beacon")}" in read())
+        run("UPDATE messages SET content = 'other words now' WHERE id = 'beacon'")
+        run("UPDATE memories SET content = 'other' WHERE id = 'mem1'")
+        assertEquals("changed texts are read again", listOf("other words now"), unread("messages").map { it.second })
+        assertEquals(listOf("other"), unread("memories").map { it.second })
+        run("DELETE FROM documents")
+        run("DELETE FROM memories")
+        run("DELETE FROM conversations")
+        assertTrue("nothing is left of deleted texts", read().isEmpty())
+    }
+
     @Test
     fun aNewDatabaseAndAnUpgradedOneAreTheSame() {
         val schema = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
         createVersion2()
         migrate()
-        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION).forEach(::run)
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION + ElvynSchema.V5_TO_V6_MIGRATION).forEach(::run)
         val upgraded = rows(schema)
         DriverManager.getConnection("jdbc:sqlite::memory:").use { fresh ->
             fresh.createStatement().use { st -> (ElvynSchema.V1_STATEMENTS + ElvynSchema.AFTER_V2).forEach(st::execute) }

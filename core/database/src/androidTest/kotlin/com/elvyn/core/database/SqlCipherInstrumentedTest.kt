@@ -308,6 +308,17 @@ class SqlCipherInstrumentedTest {
         assertEquals(listOf("day"), repo.searchMessages("दिन", null).map { it.message.id })
         assertEquals(listOf("zh"), repo.searchMessages("天气", null).map { it.message.id })
 
+        // Version 6 remembers what texts mean (ADR-039).
+        val unread = repo.unreadMeanings(10)
+        assertTrue("$unread", unread.any { it.content == "lighthouse two" })
+        assertTrue(repo.putMeanings(unread.map { it to byteArrayOf(1, -2) }).isOk)
+        assertTrue(repo.unreadMeanings(10).isEmpty())
+        val seen = mutableListOf<Near>()
+        repo.forEachMeaning("messages") { row, vector -> assertTrue(vector.contentEquals(byteArrayOf(1, -2))); seen += Near(row, 0.75f) }
+        assertEquals(unread.size, seen.size)
+        assertTrue(repo.nearMessages(seen, null, limit = 10).any { it.message.id == "m2" })
+        assertTrue(repo.nearMessages(seen, "elsewhere", limit = 10).isEmpty())
+
         val photo = ByteArray(300_000) { (it * 31).toByte() }
         val question = ChatMessage(
             "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 9,
@@ -322,6 +333,7 @@ class SqlCipherInstrumentedTest {
 
         assertTrue(repo.deleteConversation("c1").isOk)
         assertEquals("A deleted chat leaves no photo behind", null, repo.getPhoto("p1"))
+        repo.forEachMeaning("messages") { _, _ -> throw AssertionError("A deleted chat leaves its meaning behind") }
     }
 
     /** AUD-015: a late read used to create a new database with an all-zero key. */

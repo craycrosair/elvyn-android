@@ -174,6 +174,16 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-039 — Search By Meaning
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; model on an ARM server and emulator in CI; phone pending).
+- **Decision:** With one more file of 121 MB, which is downloaded on request, search also finds messages that say the same in other words or another language. At most two memories and two parts of documents that were found this way go into a prompt, in place of weaker finds by words, so a prompt stays as long as it was. Without the file everything works as before.
+- **How:** A small model (granite-embedding-107m-multilingual, Q8_0, Apache-2.0) turns each text into 384 numbers. They are kept as bytes in the encrypted database (schema version 6, table `meanings`), and a changed or deleted text takes its row with it. The model has its own memory and thread, is read straight from its file and is freed after a minute.
+- **Battery:** Old texts are read once, a few at a time, never while a reply is written, on a warm phone or with little free memory.
+- **Borders:** What search covers is unchanged. The rows that were found by meaning go through the same query as those found by words, so a project finds only its own. How Forget picks memories is unchanged too: it does not use this.
+- **Measured:** On GitHub's ARM server it found the right note for 8 of 8 questions in English, Hindi and Malayalam. Right notes scored 0.59 to 0.76, unrelated ones up to 0.62. A list therefore shows finds from 0.56, marked "Similar meaning"; a prompt takes them from 0.62.
+- **Limits:** Only the beginning of a long text is read (512 tokens). Malayalam and Hindi worked in the trial, but its makers name 12 other languages.
+- **Rejected:** EmbeddingGemma (328 MB, own licence terms), multilingual-e5-small (right and unrelated texts score nearly the same), a vector library (a phone holds few enough texts to compare them all), and putting the model into the app (it would grow by 121 MB).
+
 ### ADR-038 — Old Chats Go On At Once
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
 - **Decision:** What the model has read of a chat is written to an encrypted file when another chat is answered, when the model is unloaded and when the app leaves the screen. When that chat goes on with the same model, the file is read back and the model reads only the new words. Before, returning to a chat, or opening the app again, made it read everything again. A phone that reads 40 tokens a second needs 50 seconds for 2,000 tokens.

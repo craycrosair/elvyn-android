@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import com.elvyn.core.common.ExtraFile
+import com.elvyn.core.models.ModelCatalog
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,20 +91,42 @@ private fun PhotoFrame(picture: ImageBitmap?, description: String, modifier: Mod
 }
 
 @Composable
-internal fun PhotoReaderDialog(wanted: Sight.NeedsReader, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun PhotoReaderDialog(wanted: Sight.NeedsReader, onConfirm: () -> Unit, onDismiss: () -> Unit) = ExtraFileDialog(
+    title = "Let ${wanted.entry.displayName} see photos?",
+    why = "This model needs one more file to see photos.",
+    file = wanted.reader,
+    license = wanted.entry.license,
+    promise = "Your photos stay on this phone.",
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
+
+@Composable
+internal fun SearchByMeaningDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = ExtraFileDialog(
+    title = "Find what you mean?",
+    why = "With one more file, search also finds messages that say the same in other words or another language, " +
+        "and replies can use more of your memories and documents. It works in the background and uses some battery until it has read your old chats.",
+    file = ModelCatalog.MEANING,
+    license = "Apache-2.0",
+    promise = "Your chats stay on this phone.",
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
+
+@Composable
+private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license: String, promise: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         containerColor = Elvyn.Surface,
         onDismissRequest = onDismiss,
-        title = { Text("Let ${wanted.entry.displayName} see photos?", color = Elvyn.Text) },
+        title = { Text(title, color = Elvyn.Text) },
         text = {
             Text(
-                "This model needs one more file to see photos. It is downloaded once from huggingface.co.\n\n" +
-                    "Size: ${wanted.reader.expectedSizeBytes / (1024 * 1024)} MiB\nLicense: ${wanted.entry.license}\nSHA-256: ${wanted.reader.expectedSha256}\n\n" +
-                    "Your photos stay on this phone.",
+                "$why It is downloaded once from huggingface.co.\n\n" +
+                    "Size: ${file.expectedSizeBytes / (1024 * 1024)} MiB\nLicense: $license\nSHA-256: ${file.expectedSha256}\n\n$promise",
                 color = Elvyn.Dim,
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Download now", color = Elvyn.Accent) } },
+        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text("Download now", color = Elvyn.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },
     )
 }

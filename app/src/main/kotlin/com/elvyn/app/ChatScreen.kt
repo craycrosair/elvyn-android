@@ -117,6 +117,7 @@ fun ChatScreen(
     onDeleteConversation: (String) -> Unit,
     onForkMessage: (String) -> Unit,
     onSearchMessages: (String) -> Unit,
+    onGetSearchByMeaning: () -> Unit,
     onImportDocument: (Uri) -> Unit,
     onStartListening: () -> Unit,
     onFinishListening: () -> Unit,
@@ -138,6 +139,7 @@ fun ChatScreen(
 ) {
     val input = state.composerDraft
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showMeaningDialog by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showProjectSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
@@ -628,7 +630,7 @@ fun ChatScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it; onSearchMessages(it) },
-                    label = { Text("Search messages (FTS5)") },
+                    label = { Text("Search messages") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -637,12 +639,12 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (searchQuery.isNotBlank()) {
-                        if (state.searchResults.isEmpty()) {
+                        if (state.searchResults.isEmpty() && state.similarResults.isEmpty()) {
                             item {
                                 Text("No messages match \"$searchQuery\".", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
-                        items(state.searchResults, key = { "srch_${it.message.id}" }) { hit ->
+                        items(state.searchResults + state.similarResults, key = { "srch_${it.message.id}" }) { hit ->
                             val m = hit.message
                             Panel(
                                 onClick = { onSelectConversation(m.conversationId); showHistorySheet = false },
@@ -650,6 +652,7 @@ fun ChatScreen(
                                 fill = Elvyn.SurfaceHigh,
                             ) {
                                 Text("${m.role.name}: ${m.content.take(120)}", style = MaterialTheme.typography.bodyMedium)
+                                if (hit in state.similarResults) Text("Similar meaning", style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
                                 if (state.activeProjectId == null) {
                                     Text(
                                         hit.projectName?.let { "Project: $it" } ?: "Global",
@@ -659,6 +662,11 @@ fun ChatScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+                        }
+                        if (!state.findsMeaning) {
+                            item(key = "find_meaning") {
+                                QuietAction("Also find what I mean", onClick = { showMeaningDialog = true }, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     } else {
@@ -827,6 +835,8 @@ fun ChatScreen(
             }
         }
     }
+
+    if (showMeaningDialog) SearchByMeaningDialog(onConfirm = onGetSearchByMeaning, onDismiss = { showMeaningDialog = false })
 
     state.photoReaderRequest?.let { wanted ->
         PhotoReaderDialog(wanted, onConfirm = { onDownloadPhotoReader(wanted) }, onDismiss = onDismissPhotoReader)

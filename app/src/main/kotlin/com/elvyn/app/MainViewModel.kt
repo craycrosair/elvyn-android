@@ -98,6 +98,10 @@ data class ElvynUiState(
     val draftPhotos: List<DraftPhoto> = emptyList(),
     /** The files on this phone with which models see photos, by id. */
     val photoReaders: Set<String> = emptySet(),
+    /** Whether search also finds what is meant and not only what is written. */
+    val findsMeaning: Boolean = false,
+    /** Messages that say something like the searched words without holding them. */
+    val similarResults: List<MessageHit> = emptyList(),
     /** Set when a photo was wanted and the model needs one more file to see it. */
     val photoReaderRequest: Sight.NeedsReader? = null,
     val messages: List<ChatMessage> = emptyList(),
@@ -458,6 +462,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 documents = docs,
                 installedModels = models,
                 photoReaders = c.installedPhotoReaders(),
+                findsMeaning = c.meanings.isReady,
                 skills = skills,
                 tools = c.toolExecutor.listDefinitions(),
                 approvals = approvals,
@@ -764,7 +769,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val project = _state.value.activeProjectId
             val results = c.repository.searchMessages(query, project, limit = 25)
             // A slower search for older words must not replace the newest results.
-            _state.update { if (latestSearch == query && it.activeProjectId == project) it.copy(searchResults = results) else it }
+            _state.update { if (latestSearch == query && it.activeProjectId == project) it.copy(searchResults = results, similarResults = emptyList()) else it }
+            // Asked only once the user stops typing, because it takes longer.
+            delay(MEANING_AFTER_MS)
+            if (latestSearch != query || !c.meanings.isReady) return@launchIo
+            val similar = c.similarMessages(query, project, results)
+            _state.update { if (latestSearch == query && it.activeProjectId == project) it.copy(similarResults = similar) else it }
         }
     }
 
@@ -824,7 +834,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadPhotoReader(wanted: Sight.NeedsReader) {
         _state.update { it.copy(photoReaderRequest = null) }
-        startDownload(DownloadRequest(wanted.reader.downloadUrl, "Photos for ${wanted.entry.displayName}", wanted.entry.id, wanted.reader.expectedSha256, photoReader = true))
+        startDownload(DownloadRequest(wanted.reader.downloadUrl, "Photos for ${wanted.entry.displayName}", wanted.entry.id, wanted.reader.expectedSha256, extraFile = wanted.reader.id))
+    }
+
+    fun getSearchByMeaning() = ModelCatalog.MEANING.let {
+        startDownload(DownloadRequest(it.downloadUrl, "Search by meaning", null, it.expectedSha256, extraFile = it.id))
+    }
+
+    fun removeSearchByMeaning() {
+        val c = containerRef ?: return
+        launchIo {
+            c.meanings.remove()
+            _state.update { it.copy(findsMeaning = false, similarResults = emptyList(), statusBanner = "Search finds words only again.") }
+        }
     }
 
     fun addPhoto(uri: Uri, fromCamera: Boolean = false) {
@@ -1119,7 +1141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             projectId = projId,
             tokenBudget = 550,
         )
-        val docCitations = repo.searchDocumentChunksScoped(text, projId, limit = 4)
+        val docCitations = c.findDocumentChunks(text, projId, limit = 4)
         val activeSkills = BuiltInSkills.selectRelevant(text)
         val convSettings = WorkModes.withReplyTime(
             repo.getConversation(convId)?.generationSettings ?: _state.value.defaultSettings,
@@ -1590,6 +1612,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchIo
             }
             if (!done(c.repository.insertDocumentWithChunks(parsed.record, parsed.chunks))) return@launchIo
+            c.meanings.catchUp()
             val msg = if (parsed.record.parseStatus.name in setOf("OK", "PARTIAL")) {
                 "Indexed '$name': ${parsed.record.parseMessage}"
             } else {
@@ -1773,6 +1796,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val KEY_APP_LOCK = "app_lock"
         const val KEY_READ_REPLIES = "read_replies_aloud"
         const val READ_EVERY_MS = 300L
+        const val MEANING_AFTER_MS = 350L
         const val NEW_CONVERSATION_TITLE = "New conversation"
 
         /** Far below what one database row can hold. A longer draft stays on screen and is only lost if the app is closed. */

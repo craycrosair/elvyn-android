@@ -90,6 +90,7 @@ add_library(elvyn_llama SHARED
     elvyn_cores.cpp
     elvyn_cpu.cpp
     elvyn_llama.cpp
+    elvyn_meaning.cpp
     elvyn_photo_reader.cpp
     elvyn_photos.cpp
     elvyn_prompt.cpp

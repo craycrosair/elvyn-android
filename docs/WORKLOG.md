@@ -317,3 +317,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Tests | Unit tests outside the Android build; native prompt cache tests; the whole app compiled against Compose outside Android | 0 | 189 unit tests, all pass, 12 of them new; 0 native failures. |
 | Trial | Six small models for search by meaning on GitHub's ARM server | 0 | granite-embedding-107m-multilingual (121 MB, Apache-2.0) found the right note for 8 of 8 questions in English, Hindi and Malayalam, over a mix of languages. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Search By Meaning
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `elvyn_meaning`, `MeaningEngine`, `Meanings`, schema version 6, download, search sheet, Settings | - | ADR-039. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 197, all pass, 8 of them new. |
+| Device | `adb` not available | - | No phone run. |

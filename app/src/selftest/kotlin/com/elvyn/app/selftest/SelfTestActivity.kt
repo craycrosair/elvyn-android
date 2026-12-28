@@ -1,5 +1,6 @@
 package com.elvyn.app.selftest
 
+import android.os.SystemClock
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
@@ -68,6 +69,7 @@ class SelfTestActivity : ComponentActivity() {
         projectChats()
         photos()
         reading()
+        meaning()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
             val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transfer == null }.installedModels.first { it.id == MODEL }
@@ -80,6 +82,35 @@ class SelfTestActivity : ComponentActivity() {
             state.loadedModel!!.backendDescription
         }
         replies()
+    }
+
+    /** Downloads the real file of 121 MB, asks in words that are in none of the texts, and removes it again. */
+    private suspend fun meaning() {
+        step("search finds what is meant, in another language too") {
+            for (text in listOf("The rent is due on the fifth of every month.", "The dog has an appointment with the vet on Friday.")) {
+                ui { vm.clearBanners(); vm.sendMessage(text) }
+                await(20) { s -> s.messages.any { it.content == text } }
+            }
+            ui { vm.clearBanners(); vm.getSearchByMeaning() }
+            await(300) { it.findsMeaning || it.errorBanner != null }.let { check(it.findsMeaning) { it.errorBanner.orEmpty() } }
+            val end = SystemClock.elapsedRealtime() + 60_000
+            while (container.repository.unreadMeanings(1).isNotEmpty()) {
+                check(SystemClock.elapsedRealtime() < end) { "${container.repository.unreadMeanings(9).size} texts are still unread" }
+                delay(200)
+            }
+            check(container.repository.searchMessages("pet doctor", null).isEmpty())
+            ui { vm.searchMessages("pet doctor") }
+            await(20) { s -> s.similarResults.firstOrNull()?.message?.content?.contains("vet") == true }
+            ui { vm.searchMessages("किराया कब देना है") }
+            val found = await(20) { s -> s.similarResults.firstOrNull()?.message?.content?.contains("rent") == true }.similarResults
+            ui { vm.removeSearchByMeaning() }
+            await(10) { !it.findsMeaning }
+            ui { vm.searchMessages("") }
+            for (chat in state.conversations.map { it.id }) ui { vm.deleteConversation(chat) }
+            await(20) { it.conversations.isEmpty() }
+            ui { vm.clearBanners() }
+            found.joinToString { it.message.content.take(12) }
+        }
     }
 
     private suspend fun documents() {

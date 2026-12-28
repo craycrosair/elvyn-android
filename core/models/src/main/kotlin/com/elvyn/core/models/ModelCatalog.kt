@@ -2,7 +2,7 @@ package com.elvyn.core.models
 
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelCategory
-import com.elvyn.core.common.PhotoReader
+import com.elvyn.core.common.ExtraFile
 
 /**
  * Curated candidate model catalog verified directly against Hugging Face API on 2026-12-26.
@@ -13,8 +13,20 @@ import com.elvyn.core.common.PhotoReader
  * models report as catalog SHA-256 verified until loaded and tested on this hardware.
  */
 object ModelCatalog {
+    /**
+     * Finds texts by what they mean, in 12 languages by its makers' word. It also found the right notes for Hindi and
+     * Malayalam questions, which are not among them (ADR-039). Apache-2.0.
+     */
+    val MEANING = ExtraFile(
+        id = "meaning-granite-107m",
+        sourceRepo = "bartowski/granite-embedding-107m-multilingual-GGUF",
+        downloadUrl = "https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF/resolve/52fed1c818636b7cb8c4e4e3ae73189efeb78081/granite-embedding-107m-multilingual-Q8_0.gguf",
+        expectedSizeBytes = 121_020_096L,
+        expectedSha256 = "15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07",
+    )
+
     /** Also fits the uncensored version, which has the same parts for seeing. */
-    private val QWEN35_4B_EYES = PhotoReader(
+    private val QWEN35_4B_EYES = ExtraFile(
         id = "qwen35-4b",
         sourceRepo = "ggml-org/Qwen3.5-4B-GGUF",
         downloadUrl = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/mmproj-Qwen3.5-4B-Q8_0.gguf",
@@ -22,7 +34,7 @@ object ModelCatalog {
         expectedSha256 = "5a5ba634d46f9888599963bfc52194eadf099e1efdbee46d71957d911cf62654",
     )
 
-    private val GEMMA4_E2B_EYES = PhotoReader(
+    private val GEMMA4_E2B_EYES = ExtraFile(
         id = "gemma4-e2b",
         sourceRepo = "ggml-org/gemma-4-E2B-it-GGUF",
         downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/mmproj-gemma-4-E2B-it-Q8_0.gguf",

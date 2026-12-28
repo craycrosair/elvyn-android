@@ -32,6 +32,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.PerformanceProfile
+import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Fact
 import com.elvyn.core.designsystem.Panel
@@ -48,6 +49,8 @@ fun SettingsScreen(
     onToggleStrictOffline: (Boolean) -> Unit,
     onToggleAutoMemory: (Boolean) -> Unit,
     onToggleReadReplies: (Boolean) -> Unit,
+    onGetSearchByMeaning: () -> Unit,
+    onRemoveSearchByMeaning: () -> Unit,
     onToggleAppLock: (Boolean) -> Unit,
     onSelectPerformanceProfile: (PerformanceProfile) -> Unit,
     onUpdateDefaults: (GenerationSettings) -> Unit,
@@ -71,6 +74,8 @@ fun SettingsScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
     var resetConfirmationInput by remember { mutableStateOf("") }
     var showExitConfirm by remember { mutableStateOf(false) }
+    var showMeaningDialog by remember { mutableStateOf(false) }
+    if (showMeaningDialog) SearchByMeaningDialog(onConfirm = onGetSearchByMeaning, onDismiss = { showMeaningDialog = false })
     val primaryAbi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown" }
 
     LazyColumn(
@@ -191,6 +196,14 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
+                Text("Search by meaning", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (state.findsMeaning) "On. Search also finds what says the same in other words." else "Finds what says the same in other words or another language. Needs a file of ${ModelCatalog.MEANING.expectedSizeBytes / (1024 * 1024)} MiB.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Elvyn.TertiaryReadable,
+                )
+                if (state.findsMeaning) QuietAction("Remove search by meaning", onClick = onRemoveSearchByMeaning, modifier = Modifier.fillMaxWidth())
+                else QuietAction("Get search by meaning", onClick = { showMeaningDialog = true }, modifier = Modifier.fillMaxWidth())
                 QuietAction("Replay onboarding overview", onClick = onReplayOnboarding, modifier = Modifier.fillMaxWidth())
             }
         }

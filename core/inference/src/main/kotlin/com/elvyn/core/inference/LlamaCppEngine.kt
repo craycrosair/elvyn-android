@@ -63,6 +63,9 @@ internal object LlamaNativeBridge {
         copyWeights: Boolean,
     ): Int
     external fun nativeStopThrough(replyNumber: Long)
+    external fun nativeMeaningLoad(path: String, threads: Int): Boolean
+    external fun nativeMeaningOf(text: String): ByteArray?
+    external fun nativeMeaningFree()
     external fun nativePackChat(leastTokens: Int, mostBytes: Long): java.nio.ByteBuffer?
     external fun nativeUnpackChat(bytes: java.nio.ByteBuffer): Boolean
     external fun nativeAllocate(bytes: Long): java.nio.ByteBuffer?
