@@ -419,6 +419,7 @@
     <string name="with_this_coco_makes_a_picture">With this, Coco makes a picture from your words, without the internet.</string>
     <string name="pictures_stay_on_this_phone">Afterwards it takes about %1$s. Your words and pictures stay on this phone, and every picture is checked for nudity before you see it.</string>
     <string name="making_your_picture">Making your picture…</string>
+    <string name="making_a_picture">Making a picture</string>
     <string name="making_a_picture_pill">PICTURE</string>
     <string name="coco_is_making_your_picture">Coco is making your picture</string>
     <string name="the_picture_was_not_finished">This picture was not finished, because the app was closed. Tap Regenerate to make it again.</string>

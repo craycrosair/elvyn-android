@@ -418,6 +418,7 @@
     <string name="with_this_coco_makes_a_picture">इससे Coco आपके शब्दों से तस्वीर बनाता है, बिना इंटरनेट के।</string>
     <string name="pictures_stay_on_this_phone">उसके बाद यह लगभग %1$s लेता है। आपके शब्द और तस्वीरें इसी फ़ोन में रहती हैं, और हर तस्वीर दिखाने से पहले नग्नता के लिए जाँची जाती है।</string>
     <string name="making_your_picture">आपकी तस्वीर बन रही है…</string>
+    <string name="making_a_picture">तस्वीर बन रही है</string>
     <string name="making_a_picture_pill">तस्वीर</string>
     <string name="coco_is_making_your_picture">Coco आपकी तस्वीर बना रहा है</string>
     <string name="the_picture_was_not_finished">यह तस्वीर पूरी नहीं हुई, क्योंकि ऐप बंद हो गया। फिर से बनाने के लिए दोबारा लिखवाएँ दबाएँ।</string>

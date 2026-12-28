@@ -237,6 +237,14 @@ fun ChatScreen(
         }
     }
 
+    // Whoever asked for a picture wants to see how far it is, also from further up in the chat.
+    LaunchedEffect(state.picture != null) {
+        if (state.picture != null && isStreamingHere) {
+            withFrameNanos {} // the panel has to be in the list first
+            listState.scrollToEnd()
+        }
+    }
+
     val mood = cocoMood(state, answerStarted = isStreamingHere && liveStreamingAnswer.isNotEmpty())
 
     // Screen readers hear when a reply is there, and what it says.
@@ -290,7 +298,7 @@ fun ChatScreen(
                             state.loadedModel != null -> Elvyn.Good
                             else -> Elvyn.Warning
                         },
-                        label = if (state.picture != null) say(R.string.making_your_picture) else when (state.inferenceState) {
+                        label = if (state.picture != null) say(R.string.making_a_picture) else when (state.inferenceState) {
                             InferenceState.LOADING -> say(R.string.loading_model)
                             InferenceState.RESTORING -> say(R.string.loading_model_again)
                             InferenceState.PREFILLING -> say(R.string.reading_your_message)

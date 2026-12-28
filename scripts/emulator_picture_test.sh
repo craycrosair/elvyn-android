@@ -85,7 +85,7 @@ phase pictures 2700
 echo "== On the screen"
 if ask leave "two green parrots on a branch"; then
     screen making
-    shows "the screen says that a picture is being made" making "Making your picture…"
+    shows "the chat goes to the picture that is being made" making "Making your picture…"
     echo "== Left, with the screen off"
     adb shell input keyevent KEYCODE_HOME; sleep 3
     if service_runs && notified "Coco is making your picture"; then pass "the picture goes on after the app was left"; else fail "the picture does not go on after the app was left"; fi
