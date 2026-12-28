@@ -99,16 +99,24 @@ service_runs() { adb shell dumpsys activity services "$PKG" | grep -A25 "ReplySe
 notified() { adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 | grep -F "$1" > /dev/null; }
 
 # Android 14 stops an app about ten seconds after it left the screen. The reply must end all the same (T-059).
-# The small model may answer in a few words, and then there is nothing to go on. So it is asked up to four times.
+# The small model may answer in a few words, and then there is nothing to go on. In a new chat it writes stories of
+# hundreds of words; after a short reply it keeps to short ones. So each attempt starts a new chat.
 leaves_while_replying() {
-    local waited=0 failed=1 attempt
+    local waited=0 failed=1 attempt questions=(
+        "" "Write a long story about a lighthouse keeper. Use many paragraphs."
+        "Tell me a long tale about a keeper of a lighthouse. Use many paragraphs."
+        "Explain in ten paragraphs how a lighthouse and its keeper work."
+        "Write a long story about a ship that looks for a lighthouse. Use many paragraphs."
+    )
     for attempt in 1 2 3 4; do
         adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
         adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 2
         screen "ask-$attempt"
         if grep -qF "Stop generation" "$OUT/ask-$attempt.xml"; then tap "ask-$attempt" "Stop generation" || true; screen "ask-$attempt"; fi
+        tap "ask-$attempt" "New conversation" || return 1
+        screen "ask-$attempt"
         tap "ask-$attempt" "Message for Coco" || return 1
-        adb shell input text "Write%sall%snumbers%sfrom%s1%sto%s900,%seach%son%sa%sline%sof%sits%sown."
+        adb shell input text "${questions[$attempt]// /%s}"
         sleep 1; screen "asked-$attempt"
         tap "asked-$attempt" "Send message" || return 1
         sleep 2
