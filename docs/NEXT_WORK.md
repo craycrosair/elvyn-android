@@ -15,9 +15,10 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 7. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe ELVYN away. Done when it finishes and the notification showed it.
 8. **Photos (T-061):** in Everyday mode add a photo, agree to the download, then ask about a printed page and about a photo of a thing. Note how long each takes and whether the phone gets hot. Lock and open the app: the photos are still in the chat.
 9. **Voice (T-062):** is there a microphone button beside an empty message field? Speak a message in flight mode, in English and in Malayalam or Hindi. Turn on Settings > Read replies aloud and ask something: the voice starts before the reply ends.
-10. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
-11. **Keys (AUD-005):** reboot and open the app again.
-12. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
+10. **Share and lock (T-063):** select text in the browser and choose Ask ELVYN; share a photo and a PDF. Turn on Settings > Lock ELVYN, leave for two minutes and come back: nothing of the chat shows before the fingerprint. With TalkBack on, send a message: the reply is spoken.
+11. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
+12. **Keys (AUD-005):** reboot and open the app again.
+13. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
 
 ## 2. Offline packet capture
 

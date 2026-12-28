@@ -174,6 +174,13 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-037 — Easier To Use, Asked From Anywhere, And Locked
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested in part; emulator in CI; phone pending).
+- **Decision:** (1) Every button can be hit on 48 dp, as Android asks for, though it looks the same. Screen readers hear when a reply is finished and what it says, hear errors at once, and hear what each switch is for. (2) "Share" and "Ask ELVYN" on selected text in other apps put text, photos or a document into ELVYN. (3) A lock asks for the fingerprint or the phone's screen lock at the start and after a minute away.
+- **Safety:** What another app hands over only fills the message field or adds a document; nothing is sent to the model until the user taps Send. ELVYN opens only files that other apps serve, never paths and never its own files, so no app can use it to reach its data. `MainActivity` is now `singleTask`: something shared reaches the open app instead of starting a second one beside it.
+- **The lock:** Android asks and answers; ELVYN never sees a fingerprint or PIN, and no library is added. While it is locked no part of a chat is drawn, and the list of recent apps shows no picture. It keeps out someone who holds the unlocked phone. It adds nothing to the encryption, whose key Android guards as before, and the setting says so. If the phone's own screen lock is removed, ELVYN opens without a question, because it could never be opened again otherwise.
+- **Rejected:** Locking at once when the app is left (the photo picker, camera and permission questions leave it too), a PIN of its own (a second secret to forget, and weaker than Android's), and binding the database key to the fingerprint (a new fingerprint on the phone would destroy all chats).
+
 ### ADR-036 — Voice
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested in part; phone pending).
 - **Decision:** A microphone button stands where Send is while the message is empty. Android's own on-phone recogniser writes what is said into the message field, where it can be corrected before it is sent. Every reply has a button that reads it out, and a setting reads each reply while it is written, sentence by sentence. The letters of a sentence choose the voice, so a Hindi or Malayalam reply is not read by an English voice.
