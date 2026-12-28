@@ -24,6 +24,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -59,7 +60,7 @@ internal fun DraftPhotoRow(photos: List<DraftPhoto>, onRemove: (String) -> Unit)
                     contentAlignment = Alignment.TopEnd,
                 ) {
                     Box(Modifier.size(24.dp).clip(CircleShape).background(Elvyn.Surface), contentAlignment = Alignment.Center) {
-                        GlyphIcon(Glyph.EXIT, Elvyn.Text, size = 12.dp)
+                        GlyphIcon(Glyph.PLUS, Elvyn.Text, Modifier.rotate(45f), size = 14.dp) // a cross
                     }
                 }
             }
