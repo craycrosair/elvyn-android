@@ -502,11 +502,13 @@ private fun ModelConfigSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(model.displayName, style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
-            Fact("Architecture", model.metadata?.architecture ?: "?", mono = true)
-            Fact("Trained Context", "${model.metadata?.contextLength ?: "?"} tokens", mono = true)
-            Fact("Quantization / FileType", model.metadata?.quantization ?: "?", mono = true)
-            Fact("SHA-256", model.sha256?.take(20)?.plus("…") ?: "uncomputed", mono = true)
-            Text(model.verificationNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+            Details {
+                Fact("Architecture", model.metadata?.architecture ?: "?", mono = true)
+                Fact("Trained Context", "${model.metadata?.contextLength ?: "?"} tokens", mono = true)
+                Fact("Quantization / FileType", model.metadata?.quantization ?: "?", mono = true)
+                Fact("SHA-256", model.sha256?.take(20)?.plus("…") ?: "uncomputed", mono = true)
+                Text(model.verificationNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text("Memory of the chat (tokens)") }, modifier = Modifier.weight(1f), singleLine = true)
