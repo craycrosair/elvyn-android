@@ -12,7 +12,8 @@
 - **Search by meaning:** on request, with a file of 121 MB (ADR-039). Not run on a phone.
 - **Actions:** reminders, alarms, timers, calendar entries and sums from a message, each after a tap (ADR-041). English only. Not run on a phone.
 - **Night:** a question can wait until the phone charges, and all documents are read for it on request (ADR-042). Not run on a phone.
-- **Tests:** 215 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
+- **Passing a model on:** by Android's share sheet, for models under Apache 2.0 (ADR-043). Not run between two phones.
+- **Tests:** 218 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
 - **Size:** the unsigned release for phones is one APK of its own (ADR-023). See [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md) for the size by part.
 - **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message reads only its own words, because the last reply is read while nobody waits (ADR-025). After Stop too, nothing old is read again.
 - **Speed and safety:** the engine now measures which cores are fastest while it writes, slows down when the phone is hot and loads without its fast copy when memory is short (ADR-027). What was tried and left out is in ADR-028. On an ARM server the kept threads alone write 3 to 15 percent faster. No phone number exists yet; the Speed Check in Settings makes one.

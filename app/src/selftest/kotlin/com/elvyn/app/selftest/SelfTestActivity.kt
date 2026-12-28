@@ -13,6 +13,7 @@ import com.elvyn.app.ElvynApplication
 import com.elvyn.app.ElvynContainer
 import com.elvyn.app.ElvynUiState
 import com.elvyn.app.MainViewModel
+import com.elvyn.app.ModelSharing
 import com.elvyn.app.Photos
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.DocumentParseStatus
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import kotlin.concurrent.thread
 
 /**
@@ -84,6 +86,7 @@ class SelfTestActivity : ComponentActivity() {
             await(10) { it.defaultSettings.maxNewTokens == 300 }.let { check(it.loadedModel != null) { it.errorBanner.orEmpty() } }
             state.loadedModel!!.backendDescription
         }
+        passedOn()
         replies()
     }
 
@@ -354,6 +357,21 @@ class SelfTestActivity : ComponentActivity() {
             await(20) { s -> s.projects.any { it.name == "After reset" } }
             "ok"
         }
+    }
+
+    private suspend fun passedOn() = step("a model can be passed on, and the same file from a friend is recognised") {
+        val model = state.installedModels.first { it.id == MODEL }
+        val intent = withContext(Dispatchers.IO) { ModelSharing.intent(this@SelfTestActivity, model, checkNotNull(ModelSharing.entryFor(model))) }
+        val sizes = (0 until intent.clipData!!.itemCount).map { i -> contentResolver.openFileDescriptor(intent.clipData!!.getItemAt(i).uri, "r")!!.use { it.statSize } }
+        check(sizes.size == 2 && sizes[0] == model.fileSizeBytes && sizes[1] > 10_000) { "$sizes" }
+        SelfTestFiles.large = File(model.filePath)
+        ui { vm.clearBanners(); vm.importGgufFromUri(SelfTestFiles.uri(this, SelfTestFiles.LARGE)) }
+        val said = await(120) { it.errorBanner != null && it.transfer == null }.errorBanner!!
+        SelfTestFiles.large = null
+        check(model.displayName in said && "already" in said) { said }
+        check(File(model.filePath).length() == model.fileSizeBytes && state.installedModels.size == 1)
+        ui { vm.clearBanners() }
+        "${sizes[0]} and ${sizes[1]} bytes"
     }
 
     // scripts/emulator_self_test.sh leaves the app and starts the job of the night between these two.
