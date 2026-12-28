@@ -61,7 +61,7 @@ export JAVA_HOME=/path/to/jdk-21
 
 ## Design
 
-Dark only. The sources in `design-reference/` are authoritative; use the tokens in `Tokens.kt` and the drawn glyphs. No light theme, new mascot, emoji, icon fonts, shadows or new palette. Do not use the tertiary colour for small text; use `TertiaryReadable`.
+Dark only. The sources in `design-reference/` are authoritative; use the tokens in `Tokens.kt` and the drawn glyphs. The mascot is Coco, made from the owner's own pictures (ADR-047); do not redraw Coco or add another. No light theme, emoji, icon fonts, shadows or new palette. Do not use the tertiary colour for small text; use `TertiaryReadable`.
 
 ## Working here
 

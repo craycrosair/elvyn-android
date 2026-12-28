@@ -113,7 +113,7 @@ class ReplyNotifications(private val context: Context) {
     }
 
     fun running(): Notification = Notification.Builder(context, WRITING)
-        .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setSmallIcon(R.drawable.ic_coco_status)
         .setContentTitle(say(R.string.coco_is_writing_your_reply))
         .setProgress(0, 0, true)
         .setOngoing(true)
@@ -127,7 +127,7 @@ class ReplyNotifications(private val context: Context) {
         manager.notify(
             ENDED_ID,
             Notification.Builder(context, READY)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setSmallIcon(R.drawable.ic_coco_status)
                 .setContentTitle(notice.first)
                 .setContentText(notice.second)
                 .setContentIntent(context.openApp())

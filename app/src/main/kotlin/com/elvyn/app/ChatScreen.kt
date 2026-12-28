@@ -83,6 +83,7 @@ import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelFit
+import com.elvyn.core.common.PersonaMood
 import com.elvyn.core.common.WorkMode
 import com.elvyn.core.common.sizeText
 import com.elvyn.core.designsystem.Elvyn
@@ -93,6 +94,8 @@ import com.elvyn.core.designsystem.Pill
 import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.StatusDot
+import com.elvyn.core.designsystem.mascot.CocoFigure
+import com.elvyn.core.designsystem.mascot.CocoPose
 import com.elvyn.core.designsystem.mascot.ElvynMascot
 import com.elvyn.core.designsystem.rimLight
 import com.elvyn.core.inference.InferenceState
@@ -233,6 +236,8 @@ fun ChatScreen(
         }
     }
 
+    val mood = cocoMood(state, answerStarted = isStreamingHere && liveStreamingAnswer.isNotEmpty())
+
     // Screen readers hear when a reply is there, and what it says.
     var announcement by remember { mutableStateOf("") }
     LaunchedEffect(state.isGenerating) {
@@ -262,9 +267,10 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ElvynMascot(
-                    mood = state.mood,
-                    size = 28.dp,
+                    mood = mood,
+                    size = 36.dp,
                     animate = animateMascot,
+                    description = moodWords(mood),
                 )
                 Column {
                     Text(say(R.string.coco), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text, maxLines = 1)
@@ -368,6 +374,8 @@ fun ChatScreen(
                         fitOf = { state.fitOf(it.memoryBytes, it.recommendedContextLength) },
                         onChooseMode = onChooseMode,
                         downloadRunning = state.transfer != null,
+                        look = cocoInEmptyChat(state),
+                        animateMascot = animateMascot,
                         onDownloadCatalog = onDownloadCatalog,
                         onOpenModels = { showModelSheet = true },
                         onOpenLibrary = { onNavigate("LIBRARY") },
@@ -1038,6 +1046,8 @@ private fun EmptyChatWorkspace(
     fitOf: (ModelCatalogEntry) -> ModelFit?,
     onChooseMode: (WorkMode?) -> Unit,
     downloadRunning: Boolean,
+    look: EmptyChatLook,
+    animateMascot: Boolean,
     onDownloadCatalog: (ModelCatalogEntry) -> Unit,
     onOpenModels: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -1053,6 +1063,13 @@ private fun EmptyChatWorkspace(
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when (look) {
+                EmptyChatLook.ASLEEP -> CocoFigure(CocoPose.ASLEEP, 168.dp, animate = animateMascot, description = say(R.string.coco_is_asleep))
+                EmptyChatLook.MODEL_ARRIVED -> CocoFigure(CocoPose.THUMBS_UP, 188.dp, animate = animateMascot, description = say(R.string.coco_gives_a_thumbs_up))
+                EmptyChatLook.AWAKE -> ElvynMascot(PersonaMood.CONTENT, size = 132.dp, animate = animateMascot)
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = if (mode != null) say(R.string.mode, modeName(mode))

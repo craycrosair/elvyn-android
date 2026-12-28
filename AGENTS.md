@@ -22,7 +22,7 @@ When sources conflict, use this order:
 6. Current official upstream documentation and verified experiments.
 7. Agent inference, clearly labelled as a proposal until validated.
 
-The original design pack is authoritative for the visual identity. It is dark-only. Do not add a light theme, new mascot, replacement logo, unrelated palette, generic robot art, emoji icons, neon cyberpunk decoration, shadows or glass effects. Use actual Kotlin/vector/source assets and token files. `Persona.kt` includes Cardputer-specific companion behavior; preserve useful mood/persona mechanics but do not copy Cardputer-specific text into the AI product unchanged.
+The original design pack is authoritative for the visual identity. It is dark-only. The mascot and the app icon are the exception: the owner replaced them with Coco, whose pictures are in `core/designsystem/src/main/res/drawable-nodpi` (ADR-047). Do not redraw Coco, and do not add a light theme, another mascot, a replacement logo, unrelated palette, generic robot art, emoji icons, neon cyberpunk decoration, shadows or glass effects. Use actual Kotlin/vector/source assets and token files. `Persona.kt` includes Cardputer-specific companion behavior; preserve useful mood/persona mechanics but do not copy Cardputer-specific text into the AI product unchanged.
 
 ## Agent responsibilities
 Use these roles whether one agent or multiple agents are available:

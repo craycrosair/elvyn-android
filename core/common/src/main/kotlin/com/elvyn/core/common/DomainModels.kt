@@ -726,6 +726,11 @@ enum class PersonaMood(val aiStatusLabel: String) {
     SLEEPY("No model loaded"),
     FOCUSED("Writing"),
     WORRIED("Needs attention"),
+    THINKING("Thinking"),
+    SPEAKING("Reading aloud"),
+    LISTENING("Listening"),
+    HAPPY("Ready"),
+    SORRY("Something went wrong"),
 }
 
 // --- Audit ---
