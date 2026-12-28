@@ -588,7 +588,9 @@ class SelfTestActivity : ComponentActivity() {
         send(question)
         await(300) { !it.isGenerating }
         val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
-        check(stats.prefixReusedTokens > 300) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+        // How long the chat is depends on the story the model wrote, so what counts is how little of it was read again.
+        val again = stats.promptTokens - stats.prefixReusedTokens
+        check(stats.prefixReusedTokens > 200 && again < 70) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
         return "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens, first word after ${stats.ttftMs} ms"
     }
 
