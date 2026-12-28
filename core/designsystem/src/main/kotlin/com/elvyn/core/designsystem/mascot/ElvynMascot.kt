@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -48,7 +49,7 @@ private val DiscEdge = Color(0xFF4A4296)
 /**
  * Coco's head on a round plate, with the hair standing out over it. It shows [mood], breathes, blinks, moves the mouth
  * while a reply is read out, and leans towards the speaker while the microphone is on. Without [animate] it is a still
- * picture. [look] turns the head a little, and every new value of [hop] is one jump. [description] is what a screen
+ * picture. A large head turns as the phone tilts, unless [tilt] is off. [look] turns it a little too, and every new value of [hop] is one jump. [description] is what a screen
  * reader says; without one the picture is only decoration.
  */
 @Composable
@@ -59,6 +60,7 @@ fun ElvynMascot(
     look: Offset = Offset.Zero,
     hop: Int = 0,
     animate: Boolean = true,
+    tilt: Boolean = animate,
     description: String? = null,
 ) {
     val zoom = if (size < 48.dp) 1.075f else 0.96f // a small head may fill its plate
@@ -81,6 +83,22 @@ fun ElvynMascot(
     val shut = rememberPicture(R.drawable.coco_face_shut, headPx, faceShare)
     val oldFace = CocoMotion.faceOf(from)?.let { rememberPicture(it, headPx, faceShare) }
     val newFace = CocoMotion.faceOf(to)?.let { rememberPicture(it, headPx, faceShare) }
+
+    val turns = animate && tilt && size >= 96.dp // in a small head nobody would see it
+    val turned = rememberCocoTilt(turns)
+    val relief = rememberRelief(R.raw.coco_depth_head)
+    val headSheet = remember(relief) { CocoSheet(relief) }
+    val faceSheet = remember(relief) {
+        CocoSheet(
+            relief,
+            across = 14,
+            down = 10,
+            left = CocoMotion.FACE_X / CocoMotion.HEAD,
+            top = CocoMotion.FACE_Y / CocoMotion.HEAD,
+            width = CocoMotion.FACE_WIDTH / CocoMotion.HEAD,
+            height = CocoMotion.FACE_HEIGHT / CocoMotion.HEAD,
+        )
+    }
 
     val sway = rememberSwing(animate, 2200, "sway")
     val float = rememberSwing(animate, 1550, "float")
@@ -134,7 +152,8 @@ fun ElvynMascot(
     Canvas(
         modifier
             .size(size)
-            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
+            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })
+            .turnsWithFinger(turned, turns),
     ) {
         val s = this.size.minDimension
         val radius = s * 0.43f
@@ -166,10 +185,17 @@ fun ElvynMascot(
                 val faceAt = Offset(left + CocoMotion.FACE_X * k, top + CocoMotion.FACE_Y * k)
                 val faceSize = Size(CocoMotion.FACE_WIDTH * k, CocoMotion.FACE_HEIGHT * k)
                 val p = change.value
-                picture(head, Offset(left, top), Size(headSize, headSize))
-                if (p < 1f && oldFace != null) picture(oldFace, faceAt, faceSize, CocoMotion.oldFace(p, toCalm = newFace == null))
-                if (newFace != null) picture(newFace, faceAt, faceSize, CocoMotion.newFace(p) * mouth.value)
-                picture(shut, faceAt, faceSize, lids.value)
+                if (turns) {
+                    headSheet.place(Offset(left, top), Size(headSize, headSize), headSize, turned.now)
+                    faceSheet.place(faceAt, faceSize, headSize, turned.now)
+                    bent(head, headSheet)
+                } else {
+                    picture(head, Offset(left, top), Size(headSize, headSize))
+                }
+                fun face(image: ImageBitmap, alpha: Float) = if (turns) bent(image, faceSheet, alpha) else picture(image, faceAt, faceSize, alpha)
+                if (p < 1f && oldFace != null) face(oldFace, CocoMotion.oldFace(p, toCalm = newFace == null))
+                if (newFace != null) face(newFace, CocoMotion.newFace(p) * mouth.value)
+                face(shut, lids.value)
             }
         }
         // A cut along a path has hard steps. The edge of the plate lies over them.

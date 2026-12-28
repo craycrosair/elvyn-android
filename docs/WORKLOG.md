@@ -389,3 +389,5 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | Mascot, launcher icon and status bar icon replaced by Coco; faces for thinking, speaking, listening, happy and sorry; four poses | - | ADR-047. |
 | Tests | `CocoPicturesTest` and the drawing code outside the Android build; static checks | 0 | 7 of 7 pass. The code was drawn off screen in every mood, on dark and light, and looked at. |
 | Device | `adb` not available | - | No phone run. The self-test in CI takes pictures of each new screen. |
+| Change | Coco turns a little as the phone tilts or a finger moves | - | ADR-048. |
+| Tests | `CocoReliefTest` and `CocoPicturesTest` outside the Android build; all poses and faces drawn at five tilts and looked at | 0 | 15 of 15 pass. |

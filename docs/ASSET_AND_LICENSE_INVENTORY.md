@@ -11,6 +11,7 @@
 | `design-reference/…/source-reference/` | Kotlin, XML, ADR | Same | Same | Yes | None |
 | `design-reference/…/tokens/`, `guide/`, `tools/` | JSON, CSS, Markdown, Python | Same | Same | Yes | None |
 | `core/designsystem/src/main/res/drawable-nodpi/coco_*.webp` | 16 pictures of Coco: head, faces, poses | Made by the owner with Gemini, 2026-12-28; cut out, scaled and, on two poses, a pale line on a shoe painted over. No metadata. The originals are not in this repository | Provided by the owner for this app and its public repository; no licence chosen | Yes | None known |
+| `core/designsystem/src/main/res/raw/coco_depth_*` | How near each part of a picture of Coco is, for the tilt | Computed from the same pictures with Depth Anything V2 Small (Apache-2.0; the model is not in the app), then corrected by hand | Same | Yes | None known |
 | `app/src/main/res/drawable-nodpi/ic_launcher_*.webp`, `drawable/ic_coco_status.xml` | Launcher icon and status bar icon | Made from the same pictures | Same | Yes | None known |
 | `app/src/main/res/drawable/ic_launcher_background.xml`, `mipmap-anydpi` | Launcher vectors | Written for this app, in the blue of the pack | Same as the pack | Yes | None |
 | `core/designsystem/` halftone, glyphs | Kotlin drawing code | Ported from the pack; 10 AI glyphs added in the same style | Same as the pack | Yes | None |

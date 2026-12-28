@@ -289,7 +289,13 @@ fun LibraryScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        CocoFigure(CocoPose.READING, 196.dp, animate = animateMascot, description = say(R.string.coco_with_an_open_book))
+                        CocoFigure(
+                            CocoPose.READING,
+                            196.dp,
+                            animate = animateMascot,
+                            tilt = animateMascot && !state.isGenerating && state.readingDocument == null,
+                            description = say(R.string.coco_with_an_open_book),
+                        )
                         state.readingDocument?.let { name ->
                             Text(
                                 say(R.string.coco_is_reading_file, name),

@@ -189,13 +189,20 @@
 - **Kept:** Labels that go to a model or into the database are as before, so prompts, saved chats and backups do not change.
 - **Check:** `scripts/plain_words.py` fails when a technical word comes back on a screen.
 
+### ADR-048 — Coco Turns With The Phone
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Add depth, then build"; host-tested; emulator in CI; phone pending). Adds to ADR-047.
+- **Decision:** Each picture of Coco has a small map of how near its parts are (33 by 33 bytes, `res/raw/coco_depth_*`). When the phone tilts, `CocoSheet` moves the near parts, such as the fringe, further than the far ones, such as the neck, and the light behind Coco goes the other way. A finger on Coco does the same. The features of the face lie at nearly one depth, so the face itself hardly changes.
+- **Why bent and not cut into layers:** Layers need invented pixels behind every edge and copies of all faces without the fringe. One bent picture has no gap and no double edge, and a mood bends exactly like the head under it. It cannot show anything that the picture does not hold, so the turn stays small.
+- **Power:** `rememberCocoTilt` reads the accelerometer 20 times a second, needs no permission, and only does so while a large Coco is on screen, the app is in front and animations are on. It is off while a reply is written or a document is read. The small head in the header never uses it. However the phone is held becomes the middle after some seconds.
+- **Consequences:** 5.4 KB of maps and no library. They were computed once from the pictures with Depth Anything V2 Small and corrected by hand; no model is in the app.
+
 ### ADR-047 — Coco Is Made Of The Owner's Pictures
 - **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Use my picture" and "Put Coco in the app"; host-tested; emulator in CI; phone pending). Replaces the drawn mascot and the launcher icon of ADR-008 and of the design pack.
 - **Decision:** Coco is cut out of pictures that the owner made. One picture holds the head. Each of ten moods is a smaller picture of the part of the face that changes, laid over it, so the hair never flickers and a mood costs about 9 KB. An eleventh one with closed eyes makes the blink. Four more show Coco from head to toe: waving on the first screen, asleep in a chat without a model, with a book at the documents, and with a thumb up when a download has arrived.
 - **Moods:** `cocoMood` turns the state of the app into a face. Listening and speaking come first, then what the model does, then a problem. New faces: thinking (until the first words are there), speaking (while a reply is read out), listening (microphone on), happy, and sorry (the model stopped).
 - **Movement:** Breathing, blinking, a mouth that moves while a voice reads, and a lean with a ring while listening. All of it is drawn by code and nothing moves when animations are off in Android. The mouth does not follow the sound.
 - **Accessibility:** A screen reader hears the mood in the language of the app. Before, it was English only.
-- **Why not real 3D:** A 3D model was built and shown, and the owner wanted the exact picture instead. So Coco cannot turn around. A 3D engine would also have added more than 4 MB.
+- **Why not real 3D:** A 3D model was built and shown, and the owner wanted the exact picture instead. So Coco cannot turn around, only a little to each side (ADR-048). A 3D engine would also have added more than 4 MB.
 - **Consequences:** About 340 KB of pictures. The names in the code (`ElvynMascot`, `ElvynHero`) stay, as in ADR-040. The drawn mascot is still in `design-reference/`.
 
 ### ADR-046 — Gemma 4 E2B For Everyday

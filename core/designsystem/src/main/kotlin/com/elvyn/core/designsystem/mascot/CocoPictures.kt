@@ -2,6 +2,7 @@ package com.elvyn.core.designsystem.mascot
 
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
+import androidx.annotation.RawRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -35,11 +36,11 @@ import com.elvyn.core.designsystem.R
 import kotlin.math.roundToInt
 
 /** Coco from head to toe, for screens with room. [width] is for a height of 1. */
-enum class CocoPose(@param:DrawableRes internal val picture: Int, internal val width: Float) {
-    WAVING(R.drawable.coco_waving, 331f / 640f),
-    READING(R.drawable.coco_reading, 383f / 640f),
-    ASLEEP(R.drawable.coco_asleep, 473f / 640f),
-    THUMBS_UP(R.drawable.coco_thumbs, 289f / 640f),
+enum class CocoPose(@param:DrawableRes internal val picture: Int, @param:RawRes internal val depth: Int, internal val width: Float) {
+    WAVING(R.drawable.coco_waving, R.raw.coco_depth_waving, 331f / 640f),
+    READING(R.drawable.coco_reading, R.raw.coco_depth_reading, 383f / 640f),
+    ASLEEP(R.drawable.coco_asleep, R.raw.coco_depth_asleep, 473f / 640f),
+    THUMBS_UP(R.drawable.coco_thumbs, R.raw.coco_depth_thumbs, 289f / 640f),
 }
 
 /** Reads a picture about as large as it is shown. [fraction] is the part of [shownPx] that the picture takes. */
@@ -80,32 +81,50 @@ internal fun DrawScope.picture(image: ImageBitmap, at: Offset, size: Size, alpha
     )
 }
 
-/** [description] is what a screen reader says. Without one the picture is only decoration. */
+/**
+ * [description] is what a screen reader says. Without one the picture is only decoration. With [tilt] Coco turns a
+ * little as the phone does. Leave it out while a reply is written, because the model needs the phone more.
+ */
 @Composable
 fun CocoFigure(
     pose: CocoPose,
     height: Dp,
     modifier: Modifier = Modifier,
     animate: Boolean = true,
+    tilt: Boolean = animate,
     description: String? = null,
 ) {
     val image = rememberPicture(pose.picture, with(LocalDensity.current) { height.toPx() }, pose.width)
+    val relief = rememberRelief(pose.depth)
+    val sheet = remember(relief) { CocoSheet(relief) }
+    val turned = rememberCocoTilt(animate && tilt)
     val breath = rememberSwing(animate, 2200, "breath")
     Canvas(
         modifier
             .size(height * pose.width, height)
-            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
+            .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })
+            .turnsWithFinger(turned, animate && tilt),
     ) {
         val feet = Offset(size.width / 2f, size.height)
         val glow = size.height * 0.62f
+        val lean = turned.now
+        val behind = center - lean * (size.height * 0.02f) // the light is behind Coco, so it goes the other way
         drawCircle(
             Brush.radialGradient(
                 listOf(Elvyn.Brand.copy(alpha = 0.34f), Elvyn.Brand.copy(alpha = 0.10f), Color.Transparent),
-                center = center,
+                center = behind,
                 radius = glow,
             ),
             radius = glow,
+            center = behind,
         )
-        withTransform({ scale(1f, 1f + 0.012f * breath.value, pivot = feet) }) { picture(image, Offset.Zero, size) }
+        withTransform({ scale(1f, 1f + 0.012f * breath.value, pivot = feet) }) {
+            if (animate) {
+                sheet.place(Offset.Zero, size, size.height, lean)
+                bent(image, sheet)
+            } else {
+                picture(image, Offset.Zero, size)
+            }
+        }
     }
 }
