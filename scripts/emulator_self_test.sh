@@ -63,6 +63,18 @@ PY
     sleep 2
 }
 
+type_text() { # name for the screen, text without quotes. Word by word, because a slow emulator loses letters of a long text.
+    local word try
+    adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; adb shell input keyevent KEYCODE_DEL # what an earlier try left
+    for word in $2; do adb shell input text "${word}%s"; done
+    for try in 1 2 3 4 5 6; do
+        sleep 1; screen "$1"
+        if grep -qF "$2" "$OUT/$1.xml"; then return 0; fi
+    done
+    echo "-- after $try looks the message field held: $(grep -oE 'text="[^"]*" [^>]*class="android.widget.EditText"' "$OUT/$1.xml" | head -1 | cut -c1-200)"
+    return 1
+}
+
 expect() { # what is checked, screen, text that must be there
     if grep -qF "$3" "$OUT/$2.xml"; then echo "PASS $1"; else echo "FAIL $1: '$3' is not on the screen"; return 1; fi
 }
@@ -135,8 +147,7 @@ leaves_while_replying() {
         tap "ask-$attempt" "New conversation" || return 1
         screen "ask-$attempt"
         tap "ask-$attempt" "Message for Coco" || return 1
-        adb shell input text "${questions[$attempt]// /%s}"
-        sleep 1; screen "asked-$attempt"
+        type_text "asked-$attempt" "${questions[$attempt]}" || continue
         tap "asked-$attempt" "Send message" || return 1
         sleep 2
         adb logcat -c
