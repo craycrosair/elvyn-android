@@ -68,6 +68,7 @@ fun LibraryScreen(
     onResumeTransfer: () -> Unit,
     onLoadModel: (InstalledModel, GenerationSettings?) -> Unit,
     onUnloadModel: () -> Unit,
+    onPassModelOn: (InstalledModel, ModelCatalogEntry) -> Unit,
     onRemoveModel: (InstalledModel) -> Unit,
     onImportDocument: (Uri) -> Unit,
     onDeleteDocument: (String) -> Unit,
@@ -216,6 +217,10 @@ fun LibraryScreen(
                             }
                             QuietAction("Config", onClick = { configuringModel = mdl })
                             QuietAction("Remove", onClick = { confirmRemoveModel = mdl }, danger = true)
+                        }
+                        val shareable = remember(mdl) { ModelSharing.entryFor(mdl) }
+                        if (shareable != null) {
+                            QuietAction("Send to a friend", onClick = { onPassModelOn(mdl, shareable) }, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }

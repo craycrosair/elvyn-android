@@ -423,6 +423,12 @@ class ElvynContainer(
             meanings.catchUp()
             return ElvynResult.Ok(Unit)
         }
+        val same = model.sha256?.let { sha -> repository.listInstalledModels().find { it.sha256.equals(sha, ignoreCase = true) && it.id != model.id } }
+        if (same != null && same.filePath != model.filePath && File(same.filePath).exists()) {
+            // A second copy would only take gigabytes.
+            File(model.filePath).delete()
+            return ElvynResult.Err(ElvynError.Conflict("'${same.displayName}' is on this phone already. The second copy was not kept."))
+        }
         val saved = repository.upsertInstalledModel(model)
         if (saved is ElvynResult.Err) return saved
         recordAudit("MODEL", "ADDED", "INFO", "Added ${model.displayName} (${model.fileSizeBytes} bytes) from ${model.publisher}")

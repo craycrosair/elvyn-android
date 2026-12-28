@@ -1,6 +1,7 @@
 package com.elvyn.app
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -954,7 +955,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (shared) {
                 is SharedInput.Words -> updateComposerDraft(SharedInput.addTo(_state.value.composerDraft, shared.text))
                 is SharedInput.Photos -> if (mayAddPhoto()) shared.uris.take(ContextAssembler.MOST_PHOTOS).forEach { addPhoto(it) }
-                is SharedInput.Document -> importDocumentFromUri(shared.uri)
+                is SharedInput.Document ->
+                    if (withContext(Dispatchers.IO) { queryDisplayName(shared.uri) }?.endsWith(".gguf", ignoreCase = true) == true) {
+                        importGgufFromUri(shared.uri)
+                        _state.update { it.copy(statusBanner = "Adding the model. Library shows how far it is.") }
+                    } else {
+                        importDocumentFromUri(shared.uri)
+                    }
             }
             _state.update { it.copy(chatRequests = it.chatRequests + 1) }
         }
@@ -1390,6 +1397,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val name = queryDisplayName(uri) ?: "imported.gguf"
             val started = c.transfers.startImport(name) { onProgress -> c.modelStorage.importFromSafUri(uri, name, onProgress = onProgress) }
             if (!started) sayTransferIsRunning()
+        }
+    }
+
+    /** [open] shows the share sheet. */
+    fun passModelOn(model: InstalledModel, entry: ModelCatalogEntry, open: (Intent) -> Unit) {
+        launchIo {
+            val intent = try {
+                ModelSharing.intent(app, model, entry)
+            } catch (e: Exception) {
+                _state.update { it.copy(errorBanner = "This model cannot be sent: ${e.message}") }
+                return@launchIo
+            }
+            containerRef?.recordAudit("MODEL", "PASSED_ON", "INFO", "Opened the share sheet for ${model.displayName}")
+            withContext(Dispatchers.Main) { open(intent) }
         }
     }
 

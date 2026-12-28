@@ -385,6 +385,7 @@ class MainActivity : ComponentActivity() {
                                         onCancelTransfer = viewModel::cancelTransfer,
                                         onResumeTransfer = viewModel::resumeTransfer,
                                         onLoadModel = { mdl, cfg -> viewModel.loadModel(mdl, cfg) },
+                                        onPassModelOn = { model, entry -> viewModel.passModelOn(model, entry) { startActivity(Intent.createChooser(it, null)) } },
                                         onUnloadModel = viewModel::unloadModel,
                                         onRemoveModel = viewModel::removeModel,
                                         onImportDocument = viewModel::importDocumentFromUri,

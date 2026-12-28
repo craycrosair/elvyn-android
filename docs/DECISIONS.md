@@ -174,6 +174,13 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-043 — Passing A Model On Without The Internet
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; both ends of the file on the emulator in CI; two phones pending).
+- **Decision:** "Send to a friend" beside an installed model opens Android's share sheet with the file, so Quick Share or a cable can carry the gigabytes. On the other phone the file is shared to this app or picked in Library. The app works out its SHA-256 and compares it with the catalog. A match gets its name, publisher and licence from the catalog and counts as checked; anything else stays marked as unknown. A file that is on the phone already is not kept twice.
+- **Licence:** Only catalog models under Apache 2.0, and only the original file. A text with the source and the full licence goes along, because the licence asks for that. Models under MIT need the copyright line of their makers, which the catalog does not hold, and Llama and Gemma models have terms of their own, so these get no button.
+- **Safety:** Another app can read only the one file, and only after the user picked that app. Models are not secret; chats and memories lie in other folders, which are never lent.
+- **Rejected:** A transfer of our own over Wi-Fi or Bluetooth (permissions, and Android has a good one).
+
 ### ADR-042 — Questions For The Night
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
 - **Decision:** "Answer tonight" in the + menu stores a question instead of answering it. While the phone is on its charger and nobody uses it, the model that the user picked answers, the biggest one that fits being offered first. On request it first reads every document of the project, part by part, and answers from its notes. A notification says that the answer is there, without a word of it.

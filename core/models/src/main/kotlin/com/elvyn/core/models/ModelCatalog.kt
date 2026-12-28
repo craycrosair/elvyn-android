@@ -425,5 +425,8 @@ object ModelCatalog {
         ),
     )
 
+    /** The entry whose file has this SHA-256, or null. */
+    fun withDigest(sha256: String): ModelCatalogEntry? = entries.find { it.expectedSha256.equals(sha256, ignoreCase = true) }
+
     fun findById(id: String): ModelCatalogEntry? = entries.find { it.id == id }
 }

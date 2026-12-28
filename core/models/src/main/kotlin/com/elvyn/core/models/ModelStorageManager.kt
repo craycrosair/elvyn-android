@@ -146,7 +146,10 @@ class ModelStorageManager(
                 return@withContext ElvynResult.Err(ElvynError.UnsupportedArchitecture(meta.architecture))
             }
 
+            // A file that a friend passed on, or that was downloaded elsewhere, can be one that the catalog knows.
+            val known = ModelCatalog.withDigest(shaHex)
             val verification = when {
+                known != null -> ModelVerificationState.VERIFIED_HASH to "This file is exactly the one in the catalog: its SHA-256 matches."
                 expectedSha256.isNullOrBlank() -> ModelVerificationState.NOT_VERIFIED to "GGUF header valid; no trusted expected SHA-256 supplied. Run load smoke test to verify."
                 shaHex.equals(expectedSha256.trim(), ignoreCase = true) -> ModelVerificationState.VERIFIED_HASH to "GGUF header valid and SHA-256 matched expected digest. Load model to verify native runtime."
                 else -> {
@@ -163,15 +166,15 @@ class ModelStorageManager(
             ElvynResult.Ok(
                 InstalledModel(
                     id = modelId,
-                    catalogId = null,
-                    displayName = meta.name?.takeIf { it.isNotBlank() } ?: safeName.removeSuffix(".gguf"),
-                    publisher = "Local import (SAF)",
-                    sourceLabel = displayName,
+                    catalogId = known?.id,
+                    displayName = known?.displayName ?: meta.name?.takeIf { it.isNotBlank() } ?: safeName.removeSuffix(".gguf"),
+                    publisher = known?.publisher ?: "Local import (SAF)",
+                    sourceLabel = known?.sourceRepo ?: displayName,
                     filePath = finalFile.absolutePath,
                     fileSizeBytes = finalFile.length(),
                     sha256 = shaHex,
-                    expectedSha256 = expectedSha256?.trim()?.lowercase(),
-                    license = meta.license ?: "Check original model card",
+                    expectedSha256 = known?.expectedSha256 ?: expectedSha256?.trim()?.lowercase(),
+                    license = known?.license ?: meta.license ?: "Check original model card",
                     verificationState = verification.first,
                     verificationNote = verification.second,
                     metadata = meta,
