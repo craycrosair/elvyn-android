@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: |
-          gh run download 52280546296 -R "$GITHUB_REPOSITORY" -n emulator-pictures -D out
+          gh run download 52285117109 -R "$GITHUB_REPOSITORY" -n emulator-pictures -D out
           python3 -m venv v && v/bin/pip -q install pillow
           v/bin/python - <<'P'
           import glob,base64,os
@@ -22,6 +22,7 @@ jobs:
                   im=Image.open(p).convert('RGB'); im.thumbnail((640,1400)); im.save('x.jpg',quality=80)
                   d=base64.b64encode(open('x.jpg','rb').read()).decode()
                   print('BEGIN64 '+n+'.jpg'); [print(d[i:i+4000]) for i in range(0,len(d),4000)]; print('END64')
+          for x in glob.glob('out/**/making.xml',recursive=True): print('XML',open(x).read()[:9000])
           P
         env:
           GH_TOKEN: ${{ github.token }}
