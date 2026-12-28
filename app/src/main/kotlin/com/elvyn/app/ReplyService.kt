@@ -12,6 +12,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import com.elvyn.core.common.MessageStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,8 @@ class ReplyService : Service() {
             } else {
                 startForeground(ReplyNotifications.RUNNING_ID, notes.running())
             }
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            Log.w("ReplyService", "Android does not let the reply go on: ${e.message}")
             // The reply still goes on for as long as Android lets the app run, and what is written is kept.
             stopSelf(startId)
             return START_NOT_STICKY
@@ -75,7 +77,8 @@ class ReplyService : Service() {
         fun start(context: Context) {
             try {
                 context.startForegroundService(Intent(context, ReplyService::class.java))
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
+                Log.w("ReplyService", "Android does not let the reply go on: ${e.message}")
                 // Then the reply has the time that Android gives every app that was just left.
             }
         }
