@@ -60,10 +60,6 @@ class GgufMetadataParserTest {
         assertEquals("Q4_K_M", meta.quantization)
         assertEquals(262_144, meta.contextLength)
         assertTrue(GgufMetadataParser.isArchitectureSupported(meta.architecture))
-
-        val fit = GgufMetadataParser.estimateRamFit(1_280_835_840L, 4096, meta, 12_288L)
-        assertTrue(fit.estimatedTotalMb > 1200L)
-        assertTrue(fit.note.contains("ESTIMATE"))
     }
 
     @Test

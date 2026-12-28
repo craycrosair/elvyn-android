@@ -38,7 +38,7 @@ data class EngineLoadConfig(
     val flashAttentionMode: Int = -1, // -1 AUTO, 0 DISABLED, 1 ENABLED
     val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
     val enablePrefixCache: Boolean = true,
-    /** Copies the weights into a faster layout. The copy cannot leave memory again; see [ModelFit]. */
+    /** Copies the weights into a faster layout. The copy cannot leave memory again; see `ModelFit`. */
     val copyWeights: Boolean = true,
 ) {
     companion object {
@@ -75,6 +75,7 @@ data class LoadedModelRuntimeInfo(
     val useMmap: Boolean = true,
     val prefixCacheEnabled: Boolean = true,
     val nativeVerifiedLoaded: Boolean = false,
+    val copiedWeights: Boolean = false,
 )
 
 data class LifecycleTransitionEvent(

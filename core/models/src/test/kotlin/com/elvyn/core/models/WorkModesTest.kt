@@ -2,7 +2,9 @@ package com.elvyn.core.models
 
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.InstalledModel
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.WorkMode
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -115,5 +117,44 @@ class WorkModesTest {
         assertEquals("An old chat must not be cut off after two minutes", WorkModes.MIN_TIMEOUT_MILLIS, WorkModes.withReplyTime(old).timeoutMillis)
         val saved = WorkModes.settingsFor(WorkMode.PENTEST, GenerationSettings())
         assertEquals(saved, json.decodeFromString<GenerationSettings>(json.encodeToString(saved)))
+    }
+
+    /** Android reports less than the size on the box: about 3.7 of 4 GB. */
+    private fun phone(gigabytes: Double) = PhoneMemory(total = (gigabytes * 1024 * 1024 * 1024).toLong(), available = 0)
+
+    @Test
+    fun aPhoneThatCanLoadTheDefaultKeepsIt() {
+        for (total in listOf(5.5, 7.3, 11.0, 15.0)) for (mode in WorkMode.entries) {
+            assertEquals("$mode with $total GB", WorkModes.defaultModel(mode), WorkModes.modelFor(mode, phone(total)))
+        }
+        assertEquals(WorkModes.defaultModel(WorkMode.CODING), WorkModes.modelFor(WorkMode.CODING, memory = null))
+    }
+
+    @Test
+    fun aSmallPhoneGetsAStandInThatItCanLoad() {
+        val small = phone(3.7)
+        val models = WorkMode.entries.map { WorkModes.modelFor(it, small) }
+        assertEquals(listOf("qwen35-2b-q4km", "qwen25-coder-15b-q4km", "qwen3-17b-abliterated-q4km"), models.map { it.id })
+        for (entry in models) assertTrue(entry.id, WorkModes.fit(entry, small) !is ModelFit.TooBig)
+
+        // The default is on the phone but cannot be loaded, so the mode must not pick it.
+        val tooBig = installed("big", catalogId = WorkModes.defaultModel(WorkMode.EVERYDAY).id)
+        assertEquals(
+            ModeModel.NeedsDownload(models.first()),
+            WorkModes.resolve(WorkMode.EVERYDAY, null, listOf(tooBig), loadedModelId = null, memory = small),
+        )
+        val standIn = installed("small", catalogId = models.first().id)
+        assertEquals(
+            ModeModel.Installed(standIn, isLoaded = false),
+            WorkModes.resolve(WorkMode.EVERYDAY, null, listOf(tooBig, standIn), loadedModelId = null, memory = small),
+        )
+    }
+
+    @Test
+    fun aPhoneTooSmallForAllOfThemIsOfferedTheSmallestAndTold() {
+        val tiny = phone(0.9)
+        val entry = WorkModes.modelFor(WorkMode.EVERYDAY, tiny)
+        assertEquals("qwen3-06b-q4km", entry.id)
+        assertTrue(WorkModes.fit(entry, tiny) is ModelFit.TooBig)
     }
 }

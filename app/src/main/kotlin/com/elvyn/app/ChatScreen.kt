@@ -72,6 +72,7 @@ import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.WorkMode
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
@@ -311,6 +312,7 @@ fun ChatScreen(
                         activeProjectName = activeProject?.name,
                         mode = state.activeMode,
                         modeModel = state.activeMode?.let(state::modelFor),
+                        fitOf = { state.fitOf(it.expectedSizeBytes, it.recommendedContextLength) },
                         onChooseMode = onChooseMode,
                         downloadRunning = state.transfer != null,
                         onDownloadCatalog = onDownloadCatalog,
@@ -724,6 +726,7 @@ fun ChatScreen(
     state.modeDownloadRequest?.let { entry ->
         ModelDownloadDialog(
             entry = entry,
+            fit = state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength),
             reason = "This chat's mode needs a model that isn't on this phone yet. Your message is kept.",
             onConfirm = { onDownloadCatalog(entry); onDismissModeDownload() },
             onDismiss = onDismissModeDownload,
@@ -867,6 +870,7 @@ private fun EmptyChatWorkspace(
     activeProjectName: String?,
     mode: WorkMode?,
     modeModel: ModeModel?,
+    fitOf: (ModelCatalogEntry) -> ModelFit?,
     onChooseMode: (WorkMode?) -> Unit,
     downloadRunning: Boolean,
     onDownloadCatalog: (ModelCatalogEntry) -> Unit,
@@ -950,6 +954,7 @@ private fun EmptyChatWorkspace(
     confirmDownload?.let { entry ->
         ModelDownloadDialog(
             entry = entry,
+            fit = fitOf(entry),
             onConfirm = { onDownloadCatalog(entry); confirmDownload = null },
             onDismiss = { confirmDownload = null },
         )

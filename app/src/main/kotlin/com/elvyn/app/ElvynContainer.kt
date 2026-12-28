@@ -1,8 +1,10 @@
 package com.elvyn.app
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Build
 import android.os.Debug
 import com.elvyn.core.agent.AgentPersistence
 import com.elvyn.core.agent.AgentTaskRunner
@@ -19,6 +21,7 @@ import com.elvyn.core.common.AuditEvent
 import com.elvyn.core.common.DecisionRecord
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.InstalledModel
+import com.elvyn.core.common.LastExit
 import com.elvyn.core.common.NetworkPurpose
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.TransferProgress
@@ -31,6 +34,7 @@ import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.OfflinePolicy
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.RiskTier
 import com.elvyn.core.common.RuntimeMemorySnapshot
 import com.elvyn.core.common.SystemClock
@@ -42,7 +46,6 @@ import com.elvyn.core.database.ElvynDatabaseRepository
 import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.InferenceCoordinator
 import com.elvyn.core.inference.LlamaCppEngine
-import com.elvyn.core.inference.PhoneMemory
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
@@ -211,13 +214,18 @@ class ElvynContainer(
                 prev.processInstanceId.isBlank() || prev.processInstanceId != processInstanceId
             )
             if (prev != null && !prev.cleanUnload && !prev.modelId.isNullOrBlank() && differentProcess) {
-                inferenceCoordinator.markEvictedBySystem(prev)
+                val exit = lastExit(prev)
+                val name = prev.displayName ?: prev.modelId.orEmpty()
+                inferenceCoordinator.markEvictedBySystem(prev.copy(lastReason = LastExit.explain(exit, name, prev.copiedWeights)))
+                if (exit.blamesTheModel && prev.copiedWeights) {
+                    repository.setSetting(noCopyKey(prev.modelId.orEmpty()), clock.nowMs().toString())
+                }
                 repository.setActiveModel(null)
                 recordAudit(
                     "LIFECYCLE",
                     "EVICTED_BY_SYSTEM",
                     "WARN",
-                    "Prior process (pid=${prev.pid}, instance=${prev.processInstanceId.take(8).ifBlank { "legacy" }}) ended without explicit unload; model '${prev.modelId}' reclaimed by OS.",
+                    "Prior process (pid=${prev.pid}, instance=${prev.processInstanceId.take(8).ifBlank { "legacy" }}) ended without explicit unload; model '${prev.modelId}' reclaimed by OS ($exit).",
                 )
             }
         } else {
@@ -281,7 +289,30 @@ class ElvynContainer(
         (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it)
     }
 
-    private fun phoneMemory(): PhoneMemory = systemMemory().let { PhoneMemory(total = it.totalMem, available = it.availMem) }
+    fun phoneMemory(): PhoneMemory = systemMemory().let {
+        PhoneMemory(total = it.totalMem, available = it.availMem, appLimit = PhoneMemory.appLimit(it.totalMem, Build.VERSION.SDK_INT))
+    }
+
+    /** What Android wrote down about the end of the process that had [previous] loaded. Android 11 and later keep this. */
+    private fun lastExit(previous: ModelResidencyRecord): LastExit {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || previous.pid <= 0) return LastExit.ORDINARY
+        val manager = appContext.getSystemService(ActivityManager::class.java) ?: return LastExit.ORDINARY
+        // A process id is used again later, so an exit from before the model was loaded belongs to somebody else.
+        val info: ApplicationExitInfo = manager.getHistoricalProcessExitReasons(appContext.packageName, previous.pid, 1)
+            .firstOrNull { it.timestamp >= previous.lastTransitionMs } ?: return LastExit.ORDINARY
+        return LastExit.of(info.reason, info.description, info.importance)
+    }
+
+    /**
+     * Whether [modelId] may be copied into the faster layout. After Android closed the app over such a copy it is loaded
+     * from its file alone for a week: slower, but it does not end the same way again.
+     */
+    fun mayCopyWeights(modelId: String): Boolean {
+        val closedAt = repository.getSetting(noCopyKey(modelId), "").toLongOrNull() ?: return true
+        return clock.nowMs() - closedAt !in 0..WITHOUT_COPY_MS
+    }
+
+    private fun noCopyKey(modelId: String) = "without_copy_since_$modelId"
 
     fun captureMemorySnapshot(): RuntimeMemorySnapshot {
         val sysInfo = systemMemory()
@@ -438,5 +469,6 @@ class ElvynContainer(
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
         private const val KEY_DOWNLOAD = "download_in_progress"
+        private const val WITHOUT_COPY_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

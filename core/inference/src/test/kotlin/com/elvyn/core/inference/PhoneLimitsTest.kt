@@ -6,38 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneLimitsTest {
-    private val gib = 1024L * 1024L * 1024L
-    private val everyday = 2_740_000_000L
-
-    private fun check(file: Long, context: Int, total: Long, available: Long, freed: Long = 0) =
-        ModelFit.check(file, context, PhoneMemory(total, available), freed)
-
-    @Test
-    fun aModeModelGetsItsFastCopyOnTheTargetPhone() {
-        assertEquals(ModelFit.Copy, check(everyday, 4096, 11 * gib, 4 * gib))
-        assertEquals(ModelFit.Copy, check(5 * gib, 4096, 11 * gib, 5 * gib))
-        assertEquals(ModelFit.FileOnly, check(5 * gib, 4096, 11 * gib, 4 * gib))
-    }
-
-    @Test
-    fun aFullPhoneLoadsWithoutTheCopy() {
-        assertEquals(ModelFit.FileOnly, check(everyday, 4096, 8 * gib, gib))
-        assertEquals("what the last model leaves counts", ModelFit.Copy, check(everyday, 4096, 8 * gib, gib, freed = everyday))
-    }
-
-    @Test
-    fun aModelThatCannotWorkHereIsRefusedWithTheNumbers() {
-        val refused = check(9 * gib, 4096, 12 * gib, 2 * gib) as ModelFit.TooBig
-        assertTrue(refused.reason, refused.reason.startsWith("This model needs about 9.6 GB of memory, and this phone can give it about 7.8 GB."))
-        assertTrue(check(everyday, 32768, 4 * gib, gib) is ModelFit.TooBig)
-    }
-
-    @Test
-    fun nothingIsRefusedWithoutKnowingTheNumbers() {
-        assertEquals(ModelFit.Copy, check(0, 4096, gib, 0))
-        assertEquals(ModelFit.Copy, check(everyday, 4096, 0, 0))
-    }
-
     @Test
     fun theSpeedReportComparesWithBefore() {
         val text = SpeedReport.text(

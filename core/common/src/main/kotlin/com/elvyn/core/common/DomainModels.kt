@@ -110,6 +110,8 @@ data class ModelResidencyRecord(
     val threads: Int = 4,
     val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
     val cleanUnload: Boolean = true,
+    /** Whether the weights were copied into the faster layout, which cannot leave memory; see [ModelFit]. */
+    val copiedWeights: Boolean = false,
     val lastTransitionMs: Long = 0L,
     val lastReason: String = "",
 )
@@ -447,16 +449,6 @@ data class GgufMetadata(
     val tokenizerModel: String? = null,
     val chatTemplate: String? = null,
     val license: String? = null,
-)
-
-@Serializable
-data class RamFitEstimate(
-    val estimatedWeightsMb: Long,
-    val estimatedKvCacheMb: Long,
-    val estimatedRuntimeOverheadMb: Long,
-    val estimatedTotalMb: Long,
-    val fitLabel: String, // COMFORTABLE, TIGHT, HIGH_RISK
-    val note: String,
 )
 
 @Serializable

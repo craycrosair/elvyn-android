@@ -1,6 +1,6 @@
 name: Mode models
 
-# Downloads the real models (about 7.6 GB), so it runs only when something that decides whether they load has changed.
+# Downloads the real models (about 22 GB), so it runs only when something that decides whether they load has changed.
 on:
   pull_request:
     paths:
@@ -35,8 +35,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Empty means the default model of each mode. The others are in the catalog for a mode to use instead.
-        models: ['', 'ling3-tiny-q4km ling3-tiny-uncensored-q4km']
+        # Empty means the default model of each mode. The others are in the catalog for a mode to use instead,
+        # and the smaller models that modes use on phones with less memory (WorkModes.standIns).
+        models:
+          - ''
+          - ling3-tiny-q4km ling3-tiny-uncensored-q4km
+          - qwen35-2b-q4km qwen3-06b-q4km qwen25-coder-15b-q4km qwen3-17b-abliterated-q4km dolphin3-llama32-1b-q4km
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

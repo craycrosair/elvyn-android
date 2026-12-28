@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    "Android reclaimed '${evicted.displayName ?: evicted.modelId}' when the prior process closed.",
+                                    evicted.lastReason,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Elvyn.Warning,
                                     modifier = Modifier.weight(1f),
