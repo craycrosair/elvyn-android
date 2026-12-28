@@ -452,6 +452,7 @@ class SelfTestActivity : ComponentActivity() {
     // scripts/emulator_self_test.sh leaves the app and starts the job of the night between these two.
 
     private suspend fun evening() = step("a question can be left for the night, with all documents") {
+        await(300) { !it.isBusy } // the reply to the last message of the script
         ui { vm.newConversation() }
         await(20) { it.messages.isEmpty() }
         await(20) { it.installedModels.isNotEmpty() }
