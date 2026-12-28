@@ -1,0 +1,50 @@
+name: Model probe
+on:
+  push:
+    branches: [chore/model-probe]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: ./scripts/bootstrap_native.sh
+      - run: |
+          sudo apt-get install -y clang lld ninja-build > /dev/null
+          cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
+          cmake --build /tmp/b --target llama-server | tail -1
+          mkdir /tmp/out; cp /tmp/b/bin/llama-server /tmp/out
+      - uses: actions/upload-artifact@v4
+        with: { name: bin, path: /tmp/out, retention-days: 1 }
+  model:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+          - { n: q08, r: unsloth/Qwen3.5-0.8B-GGUF, f: 'Q4_K_M' }
+          - { n: q2, r: unsloth/Qwen3.5-2B-GGUF, f: 'Q4_K_M' }
+          - { n: q06old, r: unsloth/Qwen3-0.6B-GGUF, f: 'Q4_K_M' }
+          - { n: gemma-e2b, r: unsloth/gemma-4-E2B-it-GGUF, f: 'Q4_K_M', lazy: 1 }
+          - { n: bonsai-2b, r: prism-ml/Ternary-Bonsai-2-2B-gguf, f: 'Q2_0' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: bin, path: /tmp/bin }
+      - run: |
+          chmod +x /tmp/bin/*
+          url="$(python3 probe/find.py ${{ matrix.cfg.r }} '${{ matrix.cfg.f }}')"; echo "RESULT url $url"
+          curl -sfL --retry 3 -o /tmp/m.gguf "$url"; stat -c 'RESULT size %s' /tmp/m.gguf; sha256sum /tmp/m.gguf | sed 's/^/RESULT sha /'
+          python3 probe/run.py ${{ matrix.cfg.n }} 300 -v -m /tmp/m.gguf -t 4 --lazy-mode off
+          if [ -n "${{ matrix.cfg.lazy }}" ]; then
+            sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+            python3 probe/run.py ${{ matrix.cfg.n }}-lazy 300 - -m /tmp/m.gguf -t 4 --lazy-mode on
+            python3 probe/run.py ${{ matrix.cfg.n }}-lazy-nocopy 100 - -m /tmp/m.gguf -t 4 --lazy-mode on --no-repack
+          fi
+          grep -i "lazy\|arch  \|file type\|repack\|kleidiai\|buffer size" /tmp/server.log | sort | uniq -c | head -40
