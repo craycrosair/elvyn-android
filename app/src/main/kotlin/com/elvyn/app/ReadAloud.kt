@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -27,6 +29,7 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
         .setOnAudioFocusChangeListener { change -> if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) stop() }
         .build()
 
+    private val main = Handler(Looper.getMainLooper())
     private var engine: TextToSpeech? = null
     private var ready = false
     private val waiting = ArrayDeque<String>()
@@ -89,12 +92,15 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
 
     private fun open() {
         if (engine != null) return
-        engine = TextToSpeech(app) { status -> opened(status == TextToSpeech.SUCCESS) }
+        // On a phone without any voice Android answers before the constructor returns, so the answer waits its turn (BUG-059).
+        lateinit var made: TextToSpeech
+        made = TextToSpeech(app) { status -> main.post { opened(made, status == TextToSpeech.SUCCESS) } }
+        engine = made
     }
 
     @Synchronized
-    private fun opened(works: Boolean) {
-        val tts = engine ?: return
+    private fun opened(tts: TextToSpeech, works: Boolean) {
+        if (tts !== engine) return // closed meanwhile
         if (!works) {
             engine = null
             tts.shutdown()
