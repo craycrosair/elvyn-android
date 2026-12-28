@@ -20,7 +20,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -345,10 +344,7 @@ fun MemoryScreen(
         }
         item(key = "controls") {
             Panel {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Automatic Tier 0 capture", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = state.autoMemoryCapture, onCheckedChange = onToggleAutoCapture)
-                }
+                SettingSwitch("Automatic Tier 0 capture", state.autoMemoryCapture, onToggleAutoCapture, MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuietAction("Export encrypted", onClick = { exportLauncher.launch("elvyn-memories.elvx") }, modifier = Modifier.weight(1f))
                     QuietAction("Import backup", onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
@@ -448,10 +444,7 @@ fun MemoryScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = newText, onValueChange = { newText = it }, label = { Text("Fact or preference") }, minLines = 3)
                     if (state.activeProjectId != null) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Scope to active project", style = MaterialTheme.typography.bodyMedium)
-                            Switch(checked = projectScoped, onCheckedChange = { projectScoped = it })
-                        }
+                        SettingSwitch("Scope to active project", projectScoped, { projectScoped = it }, MaterialTheme.typography.bodyMedium)
                     }
                 }
             },
@@ -473,10 +466,7 @@ fun MemoryScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = editText, onValueChange = { editText = it }, minLines = 3)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Pinned")
-                        Switch(checked = editPinned, onCheckedChange = { editPinned = it })
-                    }
+                    SettingSwitch("Pinned", editPinned, { editPinned = it }, MaterialTheme.typography.bodyLarge)
                 }
             },
             confirmButton = {

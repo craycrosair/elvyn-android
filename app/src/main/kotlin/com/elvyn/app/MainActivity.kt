@@ -1,9 +1,15 @@
 package com.elvyn.app
 
 import android.Manifest
+import android.app.KeyguardManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,9 +33,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +51,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elvyn.core.designsystem.Elvyn
@@ -78,19 +90,81 @@ enum class ElvynRoute(val label: String, val glyph: Glyph) {
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
+    private var afterCredential: () -> Unit = {}
+    private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) afterCredential()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.appReturned()
+    }
+
     override fun onStop() {
-        viewModel.finishListening() // Android would take the microphone away anyway
+        viewModel.appLeft()
         super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receive(intent)
+    }
+
+    /** Opening the app again from the list of recent apps repeats the old intent, which was already used. */
+    private fun receive(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) SharedInput.from(intent, packageName)?.let(viewModel::receive)
+    }
+
+    private fun unlock() {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        // Whoever took the phone's own lock away had to know it, and without one ELVYN could never be opened again.
+        if (keyguard.isDeviceSecure) confirmOwner("Unlock ELVYN", viewModel::unlocked) else viewModel.unlocked()
+    }
+
+    private fun changeLock(enabled: Boolean) {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        when {
+            keyguard.isDeviceSecure -> confirmOwner(if (enabled) "Lock ELVYN from now on" else "Remove the lock") { viewModel.setAppLock(enabled) }
+            enabled -> viewModel.showProblem("Set a screen lock in Android's settings first.")
+            else -> viewModel.setAppLock(false)
+        }
+    }
+
+    /** Android asks and answers. ELVYN never sees a fingerprint or a PIN. */
+    private fun confirmOwner(title: String, then: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .build()
+                .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = then()
+                })
+        } else {
+            afterCredential = then
+            @Suppress("DEPRECATION") // the only call that offers the PIN on Android 9
+            getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent(title, null)?.let(credential::launch)
+        }
+    }
+
+    /** The list of recent apps shows a picture of each app. */
+    private fun hideFromRecents(hide: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!hide)
+        else window.setFlags(if (hide) WindowManager.LayoutParams.FLAG_SECURE else 0, WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) receive(intent)
         setContent {
             val reducedMotion = remember { isReducedMotionEnabled(this) }
             ElvynTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 var route by rememberSaveable { mutableStateOf(ElvynRoute.CHAT) }
+                LaunchedEffect(state.appLock) { hideFromRecents(state.appLock) }
+                LaunchedEffect(state.chatRequests) { if (state.chatRequests > 0) route = ElvynRoute.CHAT }
                 val density = LocalDensity.current
                 val imeVisible = WindowInsets.ime.getBottom(density) > 0
                 BackHandler(enabled = state.onboardingIsReplay, onBack = viewModel::completeOnboarding)
@@ -144,6 +218,8 @@ class MainActivity : ComponentActivity() {
                                 Text("Unlocking encrypted local workspace…", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
+                    } else if (state.locked) {
+                        LockScreen(onUnlock = ::unlock)
                     } else {
                         val banner = state.errorBanner ?: state.statusBanner
                         if (banner != null) {
@@ -163,13 +239,14 @@ class MainActivity : ComponentActivity() {
                                     banner,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = tint,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).semantics { liveRegion = if (isErr) LiveRegionMode.Assertive else LiveRegionMode.Polite },
                                 )
                                 Text(
                                     "Dismiss",
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable(onClick = { viewModel.clearBanners() })
+                                        .clickable(role = Role.Button, onClick = { viewModel.clearBanners() })
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Elvyn.Text,
@@ -201,8 +278,10 @@ class MainActivity : ComponentActivity() {
                                 Text(
                                     "×",
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable(onClick = viewModel::dismissEvictionNotice)
+                                        .clickable(role = Role.Button, onClick = viewModel::dismissEvictionNotice)
+                                        .semantics { contentDescription = "Dismiss" }
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Elvyn.Dim,
@@ -318,6 +397,7 @@ class MainActivity : ComponentActivity() {
                                         onToggleStrictOffline = viewModel::setStrictOfflineMode,
                                         onToggleAutoMemory = viewModel::setAutoMemoryCapture,
                                         onToggleReadReplies = viewModel::setReadReplies,
+                                        onToggleAppLock = ::changeLock,
                                         onSelectPerformanceProfile = viewModel::applyPerformanceProfile,
                                         onUpdateDefaults = viewModel::updateDefaultSettings,
                                         onRunIntegrityCheck = viewModel::runIntegrityCheck,
@@ -360,7 +440,7 @@ class MainActivity : ComponentActivity() {
                                                 .heightIn(min = 52.dp)
                                                 .clip(RoundedCornerShape(Elvyn.CornerSmall))
                                                 .background(if (selected) Elvyn.AccentWash else Color.Transparent)
-                                                .clickable(role = Role.Tab) { route = dest }
+                                                .selectable(selected, role = Role.Tab) { route = dest }
                                                 .padding(vertical = 6.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(3.dp),

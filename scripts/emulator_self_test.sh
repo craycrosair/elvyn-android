@@ -86,7 +86,14 @@ ui_checks() {
     else echo "PASS a reply moves on screen while it is written"; fi
     adb shell input keyevent KEYCODE_BACK # closes the keyboard
     leaves_while_replying || failed=1
+    shared_text || failed=1
     return $failed
+}
+
+shared_text() {
+    adb shell am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "'a passage from another app'" -n "$PKG/com.elvyn.app.MainActivity" > /dev/null
+    sleep 3; screen shared
+    expect "text shared by another app waits in the message field" shared "a passage from another app"
 }
 
 service_runs() { adb shell dumpsys activity services "$PKG" | grep -A25 "ReplyService" | grep "isForeground=true" > /dev/null; }

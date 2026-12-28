@@ -23,7 +23,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -520,14 +519,8 @@ private fun ModelConfigSheet(
                 }
             }
             Text(profile.summary, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Prefix KV-cache reuse", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = enablePrefixCache, onCheckedChange = { enablePrefixCache = it })
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Reasoning / thinking mode", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = enableThinking, onCheckedChange = { enableThinking = it })
-            }
+            SettingSwitch("Prefix KV-cache reuse", enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
+            SettingSwitch("Reasoning / thinking mode", enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = sysOverride,
                 onValueChange = { sysOverride = it },

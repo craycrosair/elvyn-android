@@ -28,6 +28,10 @@ Only model downloads that the user starts. There is no analytics, telemetry, clo
 
 If the Keystore key or its envelope is lost, the database cannot be recovered except from an export. Since AUD-005 the app stops with an error rather than silently replacing the key.
 
+## Other apps and other people
+
+Other apps can put text, a photo or a document into the message field, never send it, and never point ELVYN at its own files. The optional app lock keeps out someone who holds the unlocked phone; it adds nothing to the encryption (ADR-037).
+
 ## Untrusted input
 
 Model output, documents, memories, tool results and GGUF files are untrusted. Tool arguments are checked against a strict schema, and `ToolPolicyExecutor` requires approval for destructive tools. There is no shell, raw SQL or free filesystem tool.

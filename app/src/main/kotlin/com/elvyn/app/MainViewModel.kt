@@ -2,6 +2,7 @@ package com.elvyn.app
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
@@ -128,6 +130,11 @@ data class ElvynUiState(
     val onboardingIsReplay: Boolean = false,
     val strictOfflineMode: Boolean = true,
     val autoMemoryCapture: Boolean = true,
+    /** Whether ELVYN asks for the fingerprint or screen lock, and whether it waits for it now. */
+    val appLock: Boolean = false,
+    val locked: Boolean = false,
+    /** Grows when another app handed something over, which belongs into the chat. */
+    val chatRequests: Int = 0,
     /** Whether every reply is read out while it is written. */
     val readReplies: Boolean = false,
     /** The message that a voice reads out now. */
@@ -197,6 +204,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(errorBanner = "That did not finish: ${e.message ?: e.javaClass.simpleName}") }
     }
 
+    private val lock = AppLock(SystemClock::elapsedRealtime)
     private val readAloud = ReadAloud(application, onProblem = ::showProblem)
     private val voiceInput = VoiceInput(
         application,
@@ -204,7 +212,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onProblem = ::showProblem,
     )
 
-    private fun showProblem(text: String) = _state.update { it.copy(errorBanner = text) }
+    fun showProblem(text: String) = _state.update { it.copy(errorBanner = text) }
 
     private fun launchIo(block: suspend CoroutineScope.() -> Unit): Job =
         viewModelScope.launch(Dispatchers.IO + reportFailure, block = block)
@@ -346,6 +354,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val completedOnboarding = repo.getSetting("onboarding_completed", "false").toBooleanStrictOrNull() ?: false
             val savedDraft = repo.getSetting("composer_draft", "")
+            val appLock = repo.getSetting(KEY_APP_LOCK, "false").toBoolean()
             // Before the first message can be sent, so no prompt uses an entry saved by mistake (AUD-002).
             val reopened = c.memoryEngine.reopenWronglySavedForgetRequests()
             _state.update {
@@ -358,6 +367,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     defaultSettings = restoredSettings,
                     onboardingCompleted = completedOnboarding,
                     composerDraft = savedDraft,
+                    appLock = appLock,
+                    locked = appLock && lock.isDue(),
                 )
             }
             refreshAll()
@@ -836,6 +847,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun regenerateLast() {
         val question = ChatTurnPlanner.regenerate(_state.value.messages)?.question ?: return
         dispatchMessage(question.content, regenerate = true)
+    }
+
+    // --- Lock ---
+
+    fun appLeft() {
+        finishListening() // Android would take the microphone away anyway
+        lock.left()
+    }
+
+    fun appReturned() = _state.update { if (it.appLock && lock.isDue()) it.copy(locked = true) else it }
+
+    fun unlocked() = _state.update { it.copy(locked = false) }
+
+    /** Only after the user has shown that the lock can be opened. */
+    fun setAppLock(enabled: Boolean) {
+        val c = containerRef ?: return
+        launchIo {
+            c.repository.setSetting(KEY_APP_LOCK, enabled.toString())
+            _state.update { it.copy(appLock = enabled) }
+        }
+    }
+
+    // --- Handed over by other apps ---
+
+    fun receive(shared: SharedInput) {
+        viewModelScope.launch {
+            // The app may just have been started for this.
+            _state.first { !it.isInitializing && it.onboardingCompleted == true }
+            when (shared) {
+                is SharedInput.Words -> updateComposerDraft(SharedInput.addTo(_state.value.composerDraft, shared.text))
+                is SharedInput.Photos -> if (mayAddPhoto()) shared.uris.take(ContextAssembler.MOST_PHOTOS).forEach { addPhoto(it) }
+                is SharedInput.Document -> importDocumentFromUri(shared.uri)
+            }
+            _state.update { it.copy(chatRequests = it.chatRequests + 1) }
+        }
     }
 
     // --- Voice ---
@@ -1719,6 +1765,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     private companion object {
+        const val KEY_APP_LOCK = "app_lock"
         const val KEY_READ_REPLIES = "read_replies_aloud"
         const val READ_EVERY_MS = 300L
         const val NEW_CONVERSATION_TITLE = "New conversation"

@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.PerformanceProfile
@@ -44,6 +48,7 @@ fun SettingsScreen(
     onToggleStrictOffline: (Boolean) -> Unit,
     onToggleAutoMemory: (Boolean) -> Unit,
     onToggleReadReplies: (Boolean) -> Unit,
+    onToggleAppLock: (Boolean) -> Unit,
     onSelectPerformanceProfile: (PerformanceProfile) -> Unit,
     onUpdateDefaults: (GenerationSettings) -> Unit,
     onRunIntegrityCheck: () -> Unit,
@@ -167,25 +172,22 @@ fun SettingsScreen(
         item(key = "privacy") {
             SectionLabel("Privacy & Offline Control")
             Panel {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Strict Offline Mode", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = state.strictOfflineMode, onCheckedChange = onToggleStrictOffline)
-                }
+                SettingSwitch("Strict Offline Mode", state.strictOfflineMode, onToggleStrictOffline)
                 Text(
                     "Blocks all outbound traffic except explicit single-host GGUF downloads approved in Library. Cloud Auto Backup and device-to-device transfers exclude all ELVYN private data.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Automatic Tier 0 Memory", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = state.autoMemoryCapture, onCheckedChange = onToggleAutoMemory)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Read replies aloud", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = state.readReplies, onCheckedChange = onToggleReadReplies)
-                }
+                SettingSwitch("Automatic Tier 0 Memory", state.autoMemoryCapture, onToggleAutoMemory)
+                SettingSwitch("Read replies aloud", state.readReplies, onToggleReadReplies)
                 Text(
                     "A voice of this phone reads while the reply is written. Only voices that work offline are used.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Elvyn.TertiaryReadable,
+                )
+                SettingSwitch("Lock ELVYN", state.appLock, onToggleAppLock)
+                Text(
+                    "Asks for your fingerprint or screen lock when you come back after a minute. The encryption does not depend on it.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
@@ -204,14 +206,8 @@ fun SettingsScreen(
                     OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text("Max tokens") }, modifier = Modifier.weight(1f), singleLine = true)
                     OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text("Temp") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Prefix KV-cache reuse", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = enablePrefixCache, onCheckedChange = { enablePrefixCache = it })
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Reasoning / thinking tags", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = enableThinking, onCheckedChange = { enableThinking = it })
-                }
+                SettingSwitch("Prefix KV-cache reuse", enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
+                SettingSwitch("Reasoning / thinking tags", enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
                 val parsedCtx = ctxStr.toIntOrNull() ?: 4096
                 if (parsedCtx > 4096) {
                     Text("RAM/thermal warning: Context > 4096 increases KV-cache memory pressure.", style = MaterialTheme.typography.labelMedium, color = Elvyn.Warning)
@@ -422,5 +418,18 @@ fun SettingsScreen(
                 TextButton(onClick = onDismissResetReport) { Text("Close", color = Elvyn.Accent) }
             },
         )
+    }
+}
+
+/** One target for the words and the switch, so a screen reader says what is switched. */
+@Composable
+internal fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit, style: TextStyle = MaterialTheme.typography.titleMedium) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = style, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

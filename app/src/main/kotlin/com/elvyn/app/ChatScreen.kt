@@ -57,6 +57,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -221,7 +222,23 @@ fun ChatScreen(
         }
     }
 
+    // Screen readers hear when a reply is there, and what it says.
+    var announcement by remember { mutableStateOf("") }
+    LaunchedEffect(state.isGenerating) {
+        val reply = state.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content.orEmpty()
+        announcement = when {
+            state.isGenerating -> "Elvyn is writing."
+            announcement.isEmpty() -> ""
+            state.readReplies || reply.isEmpty() -> "Elvyn has finished."
+            else -> "Elvyn says: " + SpokenText.plain(reply)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = Elvyn.Gutter)) {
+        if (announcement.isNotEmpty()) {
+            Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = announcement })
+        }
+
         // Compact header with subtle 28 dp mascot badge instead of dominant hero
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp),
@@ -268,7 +285,7 @@ fun ChatScreen(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row {
                 HeaderIconButton(Glyph.SEARCH, "History and search") { showHistorySheet = true }
                 HeaderIconButton(Glyph.PLUS, "New conversation") { onNewConversation() }
                 HeaderIconButton(
@@ -445,12 +462,12 @@ fun ChatScreen(
                 .clip(RoundedCornerShape(22.dp))
                 .background(Elvyn.Surface)
                 .rimLight(RoundedCornerShape(22.dp), strength = 0.75f)
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 Modifier
+                    .minimumInteractiveComponentSize()
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(Elvyn.SurfaceHigh)
@@ -519,6 +536,7 @@ fun ChatScreen(
             if (!state.isGenerating && state.loadingMode == null && state.messages.any { it.role == MessageRole.USER }) {
                 Box(
                     Modifier
+                        .minimumInteractiveComponentSize()
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(Elvyn.SurfaceHigh)
@@ -535,6 +553,7 @@ fun ChatScreen(
             if (listening || mayListen) {
                 Box(
                     Modifier
+                        .minimumInteractiveComponentSize()
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(if (listening) Elvyn.Brand else Elvyn.SurfaceHigh)
@@ -554,6 +573,7 @@ fun ChatScreen(
             if (!listening && (canSend || !mayListen)) {
                 Box(
                     Modifier
+                        .minimumInteractiveComponentSize()
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(
@@ -939,6 +959,7 @@ private fun ContextChip(
 ) {
     Row(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(Elvyn.Surface)
             .rimLight(CircleShape, strength = 0.55f)
@@ -1068,6 +1089,7 @@ private fun HeaderIconButton(
 ) {
     Box(
         Modifier
+            .minimumInteractiveComponentSize()
             .size(38.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Elvyn.Surface)
@@ -1130,7 +1152,7 @@ private fun ChatMessageItem(
                     )
                 }
             }
-            Row(modifier = Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row {
                 MessageActionIcon(Glyph.COPY, "Copy message", onCopy)
                 MessageActionIcon(Glyph.BRANCH, "Branch conversation here", onFork)
             }
@@ -1151,7 +1173,7 @@ private fun ChatMessageItem(
                         Pill(message.status.name, color = if (message.status == MessageStatus.ERROR) Elvyn.Danger else Elvyn.Warning)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row {
                     MessageActionIcon(if (isSpoken) Glyph.STOP else Glyph.SPEAKER, if (isSpoken) "Stop reading aloud" else "Read aloud", onReadAloud)
                     MessageActionIcon(Glyph.COPY, "Copy message", onCopy)
                     MessageActionIcon(Glyph.BRANCH, "Branch conversation here", onFork)
@@ -1225,6 +1247,7 @@ private fun ChatMessageItem(
 private fun MessageActionIcon(glyph: Glyph, desc: String, onClick: () -> Unit) {
     Box(
         Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(6.dp)
