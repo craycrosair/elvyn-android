@@ -85,7 +85,7 @@ internal class ChatKeeper(
     }
 
     companion object {
-        /** Fewer are read again in a few seconds, also on a slow phone. */
-        const val LEAST_TOKENS = 400
+        /** A slow phone reads about 20 in a second, so more than this is worth a file. */
+        const val LEAST_TOKENS = 200
     }
 }
