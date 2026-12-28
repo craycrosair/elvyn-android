@@ -32,7 +32,7 @@ phase() { # name, seconds
 notes() { adb shell dumpsys notification --noredact | grep -A60 "NotificationRecord.*pkg=$PKG " || true; }
 # The progress people see. Empty when no notification shows any.
 seen() { notes | grep -oE "android.text=String \([0-9]+ / [0-9]+ MB" | grep -oE "[0-9]+" | head -1 || true; }
-finished() { notes | grep -q "Downloaded '"; }
+finished() { notes | grep -q "is on this phone now, and the file is the original"; }
 checking() { notes | grep -q "Checking the file"; }
 adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r' || true; }
 
@@ -210,12 +210,12 @@ phase downloaded 60
 echo "== Importing a file"
 phase import 60
 adb shell input keyevent KEYCODE_HOME
-for _ in $(seq 60); do if notes | grep -q "Imported '\|Importing "; then break; fi; sleep 1; done
+for _ in $(seq 60); do if notes | grep -q "is on this phone now\. Load\|Importing "; then break; fi; sleep 1; done
 if notes | grep -q "Importing "; then
     pass "an import is shown and goes on in another app"
-    for _ in $(seq 60); do if notes | grep -q "Imported '"; then break; fi; sleep 3; done
+    for _ in $(seq 60); do if notes | grep -q "is on this phone now\. Load"; then break; fi; sleep 3; done
 fi
-if notes | grep -q "Imported '"; then pass "it finished there"; else fail "the import did not finish"; explain; fi
+if notes | grep -q "is on this phone now\. Load"; then pass "it finished there"; else fail "the import did not finish"; explain; fi
 
 echo "== Cancel in the notification"
 adb shell pm clear "$PKG" > /dev/null
