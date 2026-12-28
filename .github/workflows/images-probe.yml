@@ -1,0 +1,26 @@
+name: Images probe
+on:
+  push:
+    branches: [feature/images-probe]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Flags'
+          python3 probe/look.py lox9973/MiniT2I-B-16-MF-compact amd/Nitro-1-SD amd/SD2.1-Nitro IDKiro/sdxs-512-dreamshaper IDKiro/sdxs-512-0.9 stabilityai/sd-turbo SimianLuo/LCM_Dreamshaper_v7 ByteDance/Hyper-SD madebyollin/taesd Marqo/nsfw-image-detection-384 Falconsai/nsfw_image_detection
+          curl -s 'https://huggingface.co/api/models?author=lox9973&limit=20' | python3 -c 'import json,sys;[print(m["id"],m.get("downloads"),m.get("tags")) for m in json.load(sys.stdin)]'
+          curl -s 'https://huggingface.co/api/models?author=MiniT2I&limit=20' | python3 -c 'import json,sys;[print(m["id"],m.get("downloads"),m.get("tags")) for m in json.load(sys.stdin)]'
+          curl -s 'https://huggingface.co/api/models?search=minit2i&limit=60' | python3 -c 'import json,sys;[print(m["id"],m.get("downloads")) for m in json.load(sys.stdin)]'
+      - name: Text files of the small model
+        run: |
+          R=lox9973/MiniT2I-B-16-MF-compact
+          for f in $(curl -s "https://huggingface.co/api/models/$R" | python3 -c 'import json,sys;[print(s["rfilename"]) for s in json.load(sys.stdin)["siblings"] if s["rfilename"].endswith((".py",".md",".txt",".json")) and "tokenizer.json" not in s["rfilename"]]'); do
+            echo "=====FILE $f"; curl -sL "https://huggingface.co/$R/resolve/main/$f" | head -c 60000; echo; done
+          for m in amd/Nitro-1-SD Marqo/nsfw-image-detection-384 IDKiro/sdxs-512-dreamshaper; do echo "=====CARD $m"; curl -sL https://huggingface.co/$m/resolve/main/README.md | head -c 9000; done
