@@ -541,7 +541,7 @@ jint generate_internal(
         // Keeps what was read completely. A photo that was only begun does not count.
         const auto interrupted_at = [&](size_t i) {
             if (const auto *photo = prompt.photo_at(i)) i = photo->begin;
-            s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
+            s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)}, prompt.pos[i]);
         };
         for (size_t i = prefill_start, chunk = 0; i < prompt_tokens.size(); i += chunk) {
             if (s.stop_signal.stopped()) {
@@ -690,7 +690,8 @@ jint generate_internal(
             s.clear_kv_cache_locked();
         } else if (exit_code != STATUS_OK) {
             // Stopped or out of time. A Stop can land in the middle of a token, so its half-written part is not kept.
-            s.prompt_cache.set_interrupted(std::move(decoded_history));
+            const auto written = static_cast<llama_pos>(decoded_history.size() - prompt_tokens.size());
+            s.prompt_cache.set_interrupted(std::move(decoded_history), prompt.pos.back() + written);
         } else if (enable_prefix_cache == JNI_TRUE) {
             s.prompt_cache.set_tokens(std::move(decoded_history));
         }
@@ -911,6 +912,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativePackChat(JNIEnv *env, jobj
     auto &s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
     if (!s.ctx) return nullptr;
+    s.prompt_cache.settle(s.ctx);
     const size_t size = s.prompt_cache.packed_size(s.ctx, static_cast<size_t>(std::max(1, least_tokens)));
     if (size == 0 || most < 0 || size > static_cast<size_t>(most)) return nullptr;
     auto *bytes = static_cast<uint8_t *>(std::malloc(size));

@@ -765,9 +765,12 @@ class InferenceCoordinator(
         val work = engine.readAhead(turns, settings)
         return {
             mutex.withLock {
-                if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) {
+                val activeModel = _loadedModel.value?.takeIf { it.modelId == activeId } ?: return@withLock
+                withContext(dispatcher) {
                     work()
                     chats?.worked()
+                    // Android may close the app at any time now, and only after this work does the chat begin as its next prompt will.
+                    if (!appInForeground) chats?.putAway(stamp(activeModel))
                 }
             }
         }
