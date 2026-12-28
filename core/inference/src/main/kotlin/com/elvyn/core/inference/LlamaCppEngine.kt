@@ -66,6 +66,10 @@ internal object LlamaNativeBridge {
     external fun nativeMeaningLoad(path: String, threads: Int): Boolean
     external fun nativeMeaningOf(text: String): ByteArray?
     external fun nativeMeaningFree()
+    external fun nativeVoiceLoad(path: String): Int
+    external fun nativeVoiceSay(text: String, language: String, voice: String, speed: Float, steps: Int): FloatArray?
+    external fun nativeVoiceStop()
+    external fun nativeVoiceFree()
     external fun nativePackChat(leastTokens: Int, mostBytes: Long): java.nio.ByteBuffer?
     external fun nativeUnpackChat(bytes: java.nio.ByteBuffer): Boolean
     external fun nativeAllocate(bytes: Long): java.nio.ByteBuffer?
@@ -90,6 +94,8 @@ internal object LlamaNativeBridge {
         /** Null only reads what comes before the newest message. */
         callback: NativeTokenCallback?,
     ): Int
+    external fun nativeBuildPictureFiles(words: String, letters: String, painter: String, checker: String, toWords: String, toPainter: String): String?
+    external fun nativeMakePicture(words: String, painter: String, text: String, seed: Long, rgb: ByteArray, listener: NativePictureListener): Int
     external fun nativeSetHeat(heat: Int)
     external fun nativeMeasureSpeedJson(replyNumber: Long, readTokens: Int, writeTokens: Int): String
     external fun nativeGetLastMetricsJson(): String
@@ -102,7 +108,7 @@ internal object LlamaNativeBridge {
  * Native library loading is deferred via lazy initialization so cold startup never stalls the first UI frame.
  * Native pointers never leave C++.
  */
-class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine {
+class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine, PictureEngine {
     @Volatile
     private var loadedModelId = ""
 
@@ -314,6 +320,22 @@ class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine 
         }
     }
 
+    override fun preparePictures(words: File, letters: File, painter: File, checker: File, toWords: File, toPainter: File): String? =
+        if (!ensureNativeInit()) NO_LIBRARY
+        else LlamaNativeBridge.nativeBuildPictureFiles(words.path, letters.path, painter.path, checker.path, toWords.path, toPainter.path)
+
+    override fun makePicture(words: File, painter: File, text: String, seed: Long, onProgress: (Int, Int) -> Boolean): PictureResult {
+        if (!ensureNativeInit()) return PictureResult.Failed(NO_LIBRARY)
+        val rgb = ByteArray(PictureEngine.SIDE * PictureEngine.SIDE * 3)
+        val end = LlamaNativeBridge.nativeMakePicture(
+            words.path, painter.path, text, seed, rgb,
+            object : NativePictureListener {
+                override fun onProgress(done: Int, all: Int): Boolean = onProgress(done, all)
+            },
+        )
+        return pictureResult(end, rgb, LlamaNativeBridge::nativeGetLastErrorMessage)
+    }
+
     private inner class LlamaReply(
         private val turns: List<PromptTurn>,
         private val settings: GenerationSettings,
@@ -426,6 +448,8 @@ class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine 
     }
 
     private companion object {
+        const val NO_LIBRARY = "Native inference library (libelvyn_llama.so) is unavailable on this ABI."
+
         /** Enough for a steady number, and about a minute for a 4B model on a phone. */
         const val SPEED_CHECK_READ = 128
         const val SPEED_CHECK_WRITE = 16
@@ -688,6 +712,35 @@ class InferenceCoordinator(
         }
     }
 
+    /**
+     * Runs [work] on the engine's own thread while no reply is written. When fewer than [needs] bytes are free, the chat
+     * model makes room first; whoever calls this loads it again. Null when that is still not enough, or when the model
+     * would have to go and [mayUnload] is false: then nothing was done.
+     */
+    suspend fun <T : Any> alone(needs: Long, mayUnload: Boolean = true, work: () -> T): T? = mutex.withLock {
+        withContext(dispatcher) {
+            if (!hasFree(needs)) {
+                val model = _loadedModel.value
+                if (model == null || !mayUnload) return@withContext null
+                transitionTo(InferenceState.UNLOADING, model.modelId, "Making room for a picture.")
+                putChatAway()
+                engine.unloadModel()
+                _loadedModel.value = null
+                transitionTo(InferenceState.UNLOADED, null, "Made room for a picture.")
+                recordNothingResident("Made room for a picture.")
+                if (!hasFree(needs)) return@withContext null
+            }
+            work()
+        }
+    }
+
+    /** Also counts the limit that Android 17 has for one app. */
+    private fun hasFree(bytes: Long): Boolean {
+        val memory = phoneMemory() ?: return true
+        val limit = memory.appLimit
+        return memory.available >= bytes && (limit == null || (_loadedModel.value?.memoryBytes ?: 0L) + bytes + APP_BYTES <= limit)
+    }
+
     /** Says whether something that was put away still fits. Everything that changes the shape of the model's memory is in it. */
     private fun stamp(model: LoadedModelRuntimeInfo): String =
         listOf(chatStampPrefix, model.modelId, File(model.modelPath).length(), model.kvCacheType, model.flashAttentionEnabled).joinToString("|")
@@ -828,6 +881,11 @@ class InferenceCoordinator(
                 chats?.worked()
             }
         }
+    }
+
+    private companion object {
+        /** The app itself and a chat's own memory, roughly. */
+        const val APP_BYTES = 450L * 1024 * 1024
     }
 
     fun close() {

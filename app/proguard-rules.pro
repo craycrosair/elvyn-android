@@ -6,6 +6,7 @@
 # Keep JNI bridge and serialization classes for R8 full mode
 -keep class com.elvyn.core.inference.LlamaNativeBridge { *; }
 -keep interface com.elvyn.core.inference.NativeTokenCallback { *; }
+-keep interface com.elvyn.core.inference.NativePictureListener { *; }
 
 # Keep SQLCipher JNI entry points
 -keep class net.zetetic.database.sqlcipher.** { *; }

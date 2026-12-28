@@ -3,12 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <optional>
 #include <utility>
 
 #include <sched.h>
 
-#include "ggml-backend.h"
 #include "ggml-cpu.h"
 #include "ggml.h"
 
@@ -24,12 +22,6 @@ constexpr int32_t kTellingRead = 64;
 // While the phone is hot.
 constexpr int32_t kHotThreads = 2;
 
-template <typename Function>
-Function *cpu_function(const char *name) {
-    const ggml_backend_reg_t cpu = ggml_backend_reg_by_name("CPU");
-    return cpu ? reinterpret_cast<Function *>(ggml_backend_reg_get_proc_address(cpu, name)) : nullptr;
-}
-
 double seconds_since(Clock::time_point start) { return std::chrono::duration<double>(Clock::now() - start).count(); }
 
 } // namespace
@@ -37,46 +29,6 @@ double seconds_since(Clock::time_point start) { return std::chrono::duration<dou
 std::string setup_name(const CoreSetup &setup) {
     return std::to_string(setup.threads) + (setup.fast_cores_only ? " fast" : " any");
 }
-
-// The threads of every setup that was used so far. They sleep unless their setup is at work.
-struct CoreRunner::Pools {
-    decltype(ggml_threadpool_new) *create = cpu_function<decltype(ggml_threadpool_new)>("ggml_threadpool_new");
-    decltype(ggml_threadpool_free) *destroy = cpu_function<decltype(ggml_threadpool_free)>("ggml_threadpool_free");
-    decltype(ggml_threadpool_pause) *pause = cpu_function<decltype(ggml_threadpool_pause)>("ggml_threadpool_pause");
-
-    std::vector<std::pair<CoreSetup, ggml_threadpool *>> pools;
-    std::optional<CoreSetup> active;
-    cpu_set_t home{}; // where the calling thread may run outside a Session
-    bool home_known = false;
-
-    ~Pools() {
-        for (const auto &[setup, pool] : pools) destroy(pool);
-    }
-
-    ggml_threadpool *get(const CoreSetup &setup, const CoreLayout &layout) {
-        if (!create || !destroy || !pause) return nullptr;
-        for (const auto &[known, pool] : pools) {
-            if (known == setup) return pool;
-        }
-        ggml_threadpool_params params = ggml_threadpool_params_default(setup.threads);
-        params.paused = true; // Also lets the calling thread move to its cores when the first work starts.
-        if (setup.fast_cores_only) {
-            for (const int32_t core : layout.fast) params.cpumask[core] = true;
-        }
-        ggml_threadpool *pool = create(&params);
-        if (pool) pools.emplace_back(setup, pool);
-        return pool;
-    }
-
-    void go_home() const {
-        if (home_known) sched_setaffinity(0, sizeof(home), &home);
-    }
-
-    void sleep() {
-        active.reset();
-        for (const auto &[setup, pool] : pools) pause(pool);
-    }
-};
 
 CoreRunner::CoreRunner() : writing_({{}}, kWritingPace), reading_({{}}, kReadingPace) {}
 CoreRunner::~CoreRunner() = default;
@@ -93,7 +45,7 @@ void CoreRunner::attach(llama_context *ctx, const CoreLayout &layout, int32_t ma
     const auto four = std::find_if(setups.begin(), setups.end(), [](const CoreSetup &s) { return s.threads >= 4; });
     writing_ = SpeedTuner(setups, kWritingPace, static_cast<size_t>(four - setups.begin()));
     reading_ = SpeedTuner(setups, kReadingPace, setups.size() - 1);
-    pools_ = std::make_unique<Pools>();
+    pools_ = std::make_unique<CorePools>();
 }
 
 void CoreRunner::detach() {
@@ -103,11 +55,11 @@ void CoreRunner::detach() {
 }
 
 CoreRunner::Session::Session(CoreRunner &runner) : runner_(runner) {
-    if (Pools *pools = runner_.pools_.get()) pools->home_known = sched_getaffinity(0, sizeof(pools->home), &pools->home) == 0;
+    if (CorePools *pools = runner_.pools_.get()) pools->remember_home();
 }
 
 CoreRunner::Session::~Session() {
-    if (Pools *pools = runner_.pools_.get()) {
+    if (CorePools *pools = runner_.pools_.get()) {
         pools->sleep();
         pools->go_home();
     }

@@ -51,6 +51,18 @@ object SpokenText {
         else -> false
     }
 
+    /** The sentences of one line, without what stands between them. */
+    fun sentences(line: String): List<String> {
+        val sentences = mutableListOf<String>()
+        var start = 0
+        for (i in 0 until line.length - 1) if (endsSentence(line, i)) {
+            sentences += line.substring(start, i + 1).trim()
+            start = i + 1
+        }
+        sentences += line.substring(start).trim()
+        return sentences.filter { it.isNotEmpty() }
+    }
+
     /** Pieces that a voice accepts, cut at the ends of sentences, lines or words where there are any. */
     fun pieces(text: String, longest: Int): List<String> {
         val pieces = mutableListOf<String>()

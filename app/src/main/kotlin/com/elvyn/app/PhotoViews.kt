@@ -115,7 +115,22 @@ internal fun SearchByMeaningDialog(onConfirm: () -> Unit, onDismiss: () -> Unit)
 )
 
 @Composable
-private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license: String, promise: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun NaturalVoiceDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = ExtraFileDialog(
+    title = say(R.string.give_coco_a_natural_voice),
+    why = say(R.string.it_sounds_like_a_person_and_speaks),
+    file = ModelCatalog.VOICE,
+    license = say(R.string.voice_licence_rules, ElvynContainer.VOICE_LICENSE),
+    promise = say(R.string.what_coco_reads_stays_on_this_phone),
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
+
+@Composable
+private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license: String, promise: String, onConfirm: () -> Unit, onDismiss: () -> Unit) =
+    DownloadDialog(title, why, file.expectedSizeBytes, license, promise, "SHA-256: ${file.expectedSha256}", onConfirm, onDismiss)
+
+@Composable
+internal fun DownloadDialog(title: String, why: String, bytes: Long, license: String, promise: String, details: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         containerColor = Elvyn.Surface,
         onDismissRequest = onDismiss,
@@ -123,10 +138,10 @@ private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    say(R.string.it_takes_and_is_downloaded_once_from, why, sizeText(file.expectedSizeBytes), promise, license),
+                    say(R.string.it_takes_and_is_downloaded_once_from, why, sizeText(bytes), promise, license),
                     color = Elvyn.Dim,
                 )
-                Details { Text("SHA-256: ${file.expectedSha256}", color = Elvyn.Dim) }
+                Details { Text(details, color = Elvyn.Dim) }
             }
         },
         confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(say(R.string.download_now), color = Elvyn.Accent) } },

@@ -13,9 +13,12 @@ class LicensesTest {
     fun everyPartOfTheAppHasItsNotice() {
         val notices = mapOf(
             "llama.cpp" to "The ggml authors",
+            "CrispASR and Supertonic code" to "Supertone Inc.",
             "KleidiAI" to "Arm Limited",
+            "Coco's own voice" to "Use Restrictions",
             "JSON for Modern C++" to "Niels Lohmann",
             "cpp-httplib" to "yhirose",
+            "MiniT2I" to "MiniT2I-JAX contributors",
             "SQLCipher" to "ZETETIC",
             "PdfBox" to "The Apache Software Foundation",
             "Unicode" to "Unicode, Inc.",

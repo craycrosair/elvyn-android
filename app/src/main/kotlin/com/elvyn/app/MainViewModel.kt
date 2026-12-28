@@ -3,6 +3,7 @@ package com.elvyn.app
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -55,6 +56,7 @@ import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceState
 import com.elvyn.core.inference.LifecycleTransitionEvent
 import com.elvyn.core.inference.LoadedModelRuntimeInfo
+import com.elvyn.core.inference.PictureEngine
 import com.elvyn.core.inference.SpeedReport
 import com.elvyn.core.memory.ForgetMatch
 import com.elvyn.core.memory.ForgetMatcher
@@ -107,6 +109,14 @@ data class ElvynUiState(
     val findsMeaning: Boolean = false,
     /** Messages that say something like the searched words without holding them. */
     val similarResults: List<MessageHit> = emptyList(),
+    /** Whether the files that make pictures are here. */
+    val makesPictures: Boolean = false,
+    /** Whether the next message describes a picture. */
+    val pictureMode: Boolean = false,
+    /** Set when a picture was wanted and the files for that are not here. */
+    val offersPictures: Boolean = false,
+    /** How far the picture is that is being made. */
+    val picture: PictureProgress? = null,
     /** What the phone can do about the last message. It waits for a tap. */
     val offered: OfferedAction? = null,
     /** Messages that are answered while the phone charges. */
@@ -152,6 +162,9 @@ data class ElvynUiState(
     val chatRequests: Int = 0,
     /** Whether every reply is read out while it is written. */
     val readReplies: Boolean = false,
+    /** Whether Coco's own voice is on this phone, and which voice is chosen: one of [NaturalVoice.VOICES] or that of the phone. */
+    val hasNaturalVoice: Boolean = false,
+    val voice: String = NaturalVoice.DEFAULT,
     /** The message that a voice reads out now. */
     val spokenMessageId: String? = null,
     /** What the microphone heard so far, or null while it is off. */
@@ -226,7 +239,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val lock = AppLock(SystemClock::elapsedRealtime)
-    private val readAloud = ReadAloud(application, onProblem = ::showProblem)
+    private val readAloud = ReadAloud(
+        application,
+        natural = {
+            val chosen = _state.value.voice
+            containerRef?.naturalVoice?.takeIf { chosen != NaturalVoice.OF_THE_PHONE }?.let { ReadAloud.Natural(it, chosen) }
+        },
+        onProblem = ::showProblem,
+    )
     private val voiceInput = VoiceInput(
         application,
         onText = { heard -> updateComposerDraft(listOf(_state.value.composerDraft.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")) },
@@ -326,6 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isGenerating = gen.isGenerating,
                         streamingConversationId = gen.conversationId,
                         streamingPlaceholderMessageId = gen.placeholderMessageId,
+                        picture = gen.picture,
                         messages = if (stored != null && it.activeConversationId == shown) stored else it.messages,
                         errorBanner = if (finished) gen.errorMessage else it.errorBanner,
                     )
@@ -472,6 +493,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 installedModels = models,
                 photoReaders = c.installedPhotoReaders(),
                 findsMeaning = c.meanings.isReady,
+                makesPictures = c.modelStorage.pictureFiles.isReady,
+                hasNaturalVoice = c.naturalVoice.isReady,
+                voice = repo.getSetting(KEY_VOICE, NaturalVoice.DEFAULT),
                 nightQuestions = night,
                 skills = skills,
                 tools = c.toolExecutor.listDefinitions(),
@@ -818,6 +842,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessage(rawText: String) {
         val photos = _state.value.draftPhotos
         val text = rawText.trim().ifEmpty { if (photos.isEmpty()) return else say(R.string.what_is_in_this_photo) }
+        val wish = if (photos.isNotEmpty()) null else PictureWish.of(text) ?: text.takeIf { _state.value.pictureMode }
+        if (wish != null && _state.value.makesPictures) return dispatchPicture(text, wish, regenerate = false)
+        if (wish != null && !wantsNoPictures) return _state.update { it.copy(composerDraft = text, offersPictures = true) }
         dispatchMessage(text, regenerate = false, photos)
     }
 
@@ -915,12 +942,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeDraftPhoto(id: String) = _state.update { s -> s.copy(draftPhotos = s.draftPhotos.filterNot { it.id == id }) }
 
+    // --- Pictures that Coco makes ---
+
+    /** Set when the offer was turned down. Then such a message goes to the chat model, which may at least describe it. */
+    private var wantsNoPictures = false
+
+    val pictures = PictureActions(
+        ask = { _state.update { if (it.makesPictures) it.copy(pictureMode = true) else it.copy(offersPictures = true) } },
+        doNotAsk = { _state.update { it.copy(pictureMode = false) } },
+        download = ::downloadPictures,
+        dismissOffer = {
+            wantsNoPictures = true
+            _state.update { it.copy(offersPictures = false) }
+        },
+        remove = ::removePictures,
+        share = { id ->
+            passOn(id) { jpeg ->
+                val open = Intent.createChooser(Pictures.shareIntent(app, id, jpeg), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                withContext(Dispatchers.Main) { app.startActivity(open) }
+            }
+        },
+        save = { id ->
+            passOn(id) { jpeg ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Pictures.save(app, id, jpeg)
+                    _state.update { it.copy(statusBanner = say(R.string.picture_saved), errorBanner = null) }
+                }
+            }
+        },
+    )
+
+    private fun passOn(id: String, work: suspend (ByteArray) -> Unit) {
+        val c = containerRef ?: return
+        launchIo {
+            try {
+                work(c.repository.getPhoto(id) ?: return@launchIo)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showProblem(say(R.string.this_picture_could_not_be_passed_on, e.message.orEmpty()))
+            }
+        }
+    }
+
+    private fun downloadPictures() {
+        _state.update { it.copy(offersPictures = false) }
+        val memory = containerRef?.phoneMemory() ?: return
+        if (ModelFit.onThisPhone(PictureEngine.MEMORY_BYTES, 0, memory) is ModelFit.TooBig) return showProblem(say(R.string.this_phone_is_too_small_for_pictures))
+        val painter = ModelCatalog.PICTURES.painter
+        startDownload(DownloadRequest(painter.downloadUrl, say(R.string.pictures), null, painter.expectedSha256, extraFile = ModelCatalog.PICTURES_ID))
+    }
+
+    private fun removePictures() {
+        val c = containerRef ?: return
+        if (_state.value.isBusy) return showProblem(say(R.string.wait_until_coco_is_done))
+        launchIo {
+            c.modelStorage.removePictures(ModelCatalog.PICTURES)
+            _state.update { it.copy(makesPictures = false, pictureMode = false, statusBanner = say(R.string.the_picture_maker_is_removed)) }
+        }
+    }
+
+    /** Stores [text] as a message and answers it with a picture of [wish]. The chat model has no part in it. */
+    private fun dispatchPicture(text: String, wish: String, regenerate: Boolean) {
+        val c = containerRef ?: return
+        val before = _state.value
+        if (before.isBusy) return
+        readAloud.stop()
+        val slot = c.generationController.claimTurn() ?: return
+        if (!regenerate) {
+            updateComposerDraft("")
+            _state.update { it.copy(offered = null, pictureMode = false) }
+        }
+        launchIo {
+            try {
+                val turn = storeQuestion(c, before, text, regenerate, before.loadedModel?.modelId, emptyList())
+                if (turn == null) {
+                    if (!regenerate && _state.value.composerDraft.isEmpty()) updateComposerDraft(text)
+                    refreshAll()
+                    return@launchIo
+                }
+                _state.update {
+                    // Someone who opened another chat meanwhile stays there.
+                    if (it.activeConversationId != before.activeConversationId) it.copy(errorBanner = null)
+                    else it.copy(activeConversationId = turn.question.conversationId, messages = turn.before + turn.question, errorBanner = null, statusBanner = null)
+                }
+                val started = c.generationController.startPicture(slot, turn.question, unfinished = say(R.string.the_picture_was_not_finished)) { onProgress -> c.pictureOf(wish, onProgress) }
+                if (!done(started)) refreshAll()
+            } finally {
+                c.generationController.releaseTurn(slot)
+            }
+        }.invokeOnCompletion {
+            // Also covers a start that was cancelled before its first line ran.
+            c.generationController.releaseTurn(slot)
+        }
+    }
+
     /** The stored copy of a photo in the chat. */
     suspend fun loadPhoto(id: String): ByteArray? = withContext(Dispatchers.IO) { containerRef?.repository?.getPhoto(id) }
 
     /** Answers the last question again. The old answer stays stored beside the new one but is not sent to the model. */
     fun regenerateLast() {
         val question = ChatTurnPlanner.regenerate(_state.value.messages)?.question ?: return
+        if (_state.value.messages.lastOrNull()?.isPicture == true && _state.value.makesPictures) {
+            return dispatchPicture(question.content, PictureWish.of(question.content) ?: question.content, regenerate = true)
+        }
         dispatchMessage(question.content, regenerate = true)
     }
 
@@ -977,6 +1102,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reads the reply sentence by sentence as they are finished, so the voice starts long before the text ends. */
     private suspend fun readWhileWritten(c: ElvynContainer, id: String) {
+        // A picture has no words until it is there. Until then nothing holds the voice in memory or pauses someone's music.
+        if (c.generationController.state.value.picture != null) {
+            c.generationController.state.first { !it.isGenerating || it.placeholderMessageId != id }
+            val done = withContext(Dispatchers.IO) { _state.value.activeConversationId?.let { c.repository.getActiveBranchMessages(it) } }?.find { it.id == id }
+            if (done?.status == MessageStatus.COMPLETE) readAloud.start(id, SpokenText.plain(done.content))
+            return
+        }
         // A reply that goes on was read up to here before.
         val feed = SentenceFeed(known = _state.value.messages.find { it.id == id }?.content.orEmpty())
         var text = ""
@@ -1005,6 +1137,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             c.repository.setSetting(KEY_READ_REPLIES, enabled.toString())
             _state.update { it.copy(readReplies = enabled) }
+        }
+    }
+
+    fun getNaturalVoice() = ModelCatalog.VOICE.let {
+        startDownload(DownloadRequest(it.downloadUrl, say(R.string.cocos_natural_voice), null, it.expectedSha256, extraFile = it.id))
+    }
+
+    /** Chooses a voice and lets it say a sentence. */
+    fun chooseVoice(voice: String) {
+        val c = containerRef ?: return
+        readAloud.stop()
+        _state.update { it.copy(voice = voice) }
+        launchIo {
+            c.repository.setSetting(KEY_VOICE, voice)
+            // The own voice does not know every language of the screens.
+            val sample = say(R.string.hi_i_am_coco_this_is_how)
+            readAloud.start(VOICE_SAMPLE, if (voice == NaturalVoice.OF_THE_PHONE || NaturalText.language(sample) != null) sample else "Hi, I'm Coco. This is how I sound.")
+        }
+    }
+
+    fun removeNaturalVoice() {
+        val c = containerRef ?: return
+        readAloud.stop()
+        launchIo {
+            c.naturalVoice.remove()
+            _state.update { it.copy(hasNaturalVoice = c.naturalVoice.isReady, statusBanner = say(R.string.the_voice_of_this_phone_reads_again)) }
         }
     }
 
@@ -1101,7 +1259,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             attachments = photos.map { MessageAttachment(it.id, MessageAttachment.PHOTO, "Photo") },
             createdAtMs = now,
         )
-        if (!done(repo.insertQuestion(question, photos.associate { it.id to it.jpeg }))) return null
+        if (!done(repo.insertWithPhotos(question, photos.associate { it.id to it.jpeg }))) return null
         if (branch.isEmpty() && conv.title == NEW_CONVERSATION_TITLE) {
             done(repo.renameConversation(conv.id, text.take(42)))
         }
@@ -1119,6 +1277,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         begun: ChatMessage?,
     ) {
         val repo = c.repository
+        if (modelToLoad == null) c.bringModelBack() // it may have made room for a picture
         var activeModel = c.inferenceCoordinator.loadedModel.value
         val turn = storeQuestion(c, before, text, regenerate, modelToLoad?.id ?: activeModel?.modelId, photos)
         if (turn == null) {
@@ -1593,6 +1752,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         containerRef = null
         launchIo {
             observers.joinAll()
+            readAloud.stop()
+            c.naturalVoice.close()
             val report = c.factoryResetManager.executeReset(
                 inferenceCoordinator = c.inferenceCoordinator,
                 repository = c.repository,
@@ -1821,6 +1982,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val KEY_APP_LOCK = "app_lock"
         const val KEY_READ_REPLIES = "read_replies_aloud"
+        const val KEY_VOICE = "voice"
+        const val VOICE_SAMPLE = "voice-sample"
         const val READ_EVERY_MS = 300L
         const val MEANING_AFTER_MS = 350L
 

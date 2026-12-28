@@ -37,3 +37,17 @@
 - **Pentest, `hletrd/Qwen3.5-4B-Uncensored-GGUF`:** 2,741,241,920 B, Apache-2.0. The author reports refusals on 200 HarmBench prompts falling from 96% to 0% with thinking off, and IFEval 0.9, GSM8K 0.7 and MMLU 0.1 points lower than the original. Not checked independently.
 - **Speed estimate:** about 4 tokens a second for a 4B model on a Nothing Phone (2a), a bandwidth estimate from aicanrun.com. The (2a) Plus is not listed.
 - **Engine check:** `scripts/check_mode_models.sh` downloads each model, verifies its size and SHA-256, loads it with the pinned llama.cpp and asks one question.
+
+### R-20261228-01 — A natural voice without a network
+- **Date checked:** 2026-12-28, from the model pages on Hugging Face and by running the voices on a cloud computer.
+- **Supertonic 3 (Supertone):** 99 million numbers, 31 languages with English and Hindi, without Malayalam. Code MIT, weights OpenRAIL-M. Reads letters, so it needs no list of pronunciations. Its GitHub page is archived.
+- **Kokoro 82M:** Apache-2.0 weights, English and Hindi, as natural. **Piper, Kitten:** permissive weights or per voice, less natural. All three need eSpeak NG (GPL-3.0) for at least part of the words.
+- **Malayalam:** nothing that is free to use, natural and small. MMS is not for commercial use, the small ones need eSpeak NG, Mozhi has about 5 GB. Judged by their pages, not heard.
+- **Decision impact:** ADR-050.
+
+### R-20261228-02 — A model that makes pictures on a phone
+- **Date checked:** 2026-12-28, from the model pages, file listings and repositories. Times and memory were measured by us on a 4-core ARM server, not on a phone.
+- **`lox9973/MiniT2I-B-16-MF-compact`** at `c7defbaeaace9cf68095b12a0cf046ffc16de3f7`: page says MIT, 315 million parameters, 512 x 512, four steps, T5 small encoder. The code (`PeppaKing8/minit2i-jax`, branch `mean_flow_distill`) is MIT. The makers' JAX upload of the few-step weights is tagged "other" without a text.
+- **`Marqo/nsfw-image-detection-384`** at `0c26ec22111b83f106d72a55f611ec35962bcb65`: Apache-2.0, 5.6 million parameters. Our 12 ordinary pictures scored 0.04 to 0.11; from 0.4 on a picture is refused.
+- **Compared:** LCM Dreamshaper v7, SDXS-512, AMD Nitro-1-SD. **Not compared:** DreamLite (CC BY-NC), SD-Turbo (Stability licence), SANA-Sprint (needs Gemma 2 2B), JuZhou (no weights).
+- **Confidence:** high for sizes, digests and licences as published; none for speed and heat on the phone.

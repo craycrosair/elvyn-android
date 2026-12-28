@@ -333,3 +333,35 @@
 
   So a bigger room does not slow down the first answer. Only what is written into it does.
 - **Rejected:** Leaving the limits and only explaining them; searching a pasted text like a document (it answers questions about one place, and "sum this up" needs all of it); moving the chat's memory along inside the engine (Qwen3.5 cannot do that).
+
+### ADR-050 — Coco's Own Voice
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Build both", about a natural voice and pictures; host-tested; ARM server and emulator in CI; phone pending). Adds to ADR-036, which stays for phones without this voice.
+- **Decision:** With one more file of 200 MB, which is downloaded on request, replies are read by Supertonic 3 (Supertone, 99 million numbers, 31 languages). Settings offers ten voices, a sample of each, and the phone's own voice. Without the file nothing changes. A text in a language the voice does not know, Malayalam among them, goes on being read by the phone's voice.
+- **Why this one:** Rated by a model that predicts how natural people find a recording (UTMOS, 1 to 5), and checked by letting Whisper write down what it heard. English: Supertonic 4.3 to 4.5, Kokoro 4.5, Piper 4.1, Kitten 3.9 to 4.4. Hindi: Supertonic 3.6 to 4.2 by voice, Kokoro 4.2. Kokoro, Kitten and Piper need eSpeak NG to know how words are pronounced, and its GPL would reach the whole app. Supertonic reads letters. These are predictions of a model; no panel of people listened.
+- **No new library:** `elvyn_voice.cpp` runs the voice on the maths of the chat engine, with the matrices turned to 8 bits while loading. ONNX Runtime, which the makers use, would add several MB. Against the makers' own files and the same random numbers the sound is the same to 26 dB or better with 16-bit weights. With 8 bits it is a slightly different reading, rated the same.
+- **How it reads:** Sentence by sentence. One thread makes the next sentence while another plays the last. Six steps for each piece of sound (8 are hardly better, 4 are clearly worse), five when the phone falls behind. `SpokenNumbers` writes numbers, times, prices and units as words in English and Hindi, because the voice reads digits wrongly. The model is loaded for reading and freed after it, and not loaded with less than 450 MB free; the phone's voice reads then.
+- **Measured:** With six steps, a second of speech takes 0.08 s on GitHub's ARM server with 2 threads and 0.06 s with 4, and 0.7 s on the emulator, which has no fast maths. The phone was not measured. The unsigned app for phones grows by 131 KB, to 17,781,433 bytes.
+- **Where the file comes from:** Nobody at Supertone publishes this format. The file is made by somebody else (`cstr/supertonic-3-GGUF`), pinned to one commit and checked by SHA-256. `compare_voice_file.py` shows in CI that every table in it is the makers' own. The makers archived their code on GitHub in 2026, so no newer version should be expected.
+- **Licence:** The makers' code is MIT, and so is CrispASR, from which the way through the model was learned. The weights are under BigScience OpenRAIL-M. It does not touch the licence of the app. It allows commercial use and forbids a list of uses (for example to deceive, or to harm somebody), and whoever passes the voice on has to pass these rules on. The app shows this before the download and holds the full text under Licences. The app does not share this file with other phones.
+- **Not used:** Copying the voice of a person. The file holds the makers' ten voices, and the app offers nothing else.
+- **Rejected:** For Malayalam: MMS (not for commercial use), voices that need eSpeak NG (GPL) and Mozhi (about 5 GB). These were judged by their pages and not heard.
+
+### ADR-051 — Coco Makes Pictures
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Can it generates images and generate voice and things like that", then "Build both"; host-tested; real model on an ARM server and on an emulator in CI; phone pending).
+- **Model:** MiniT2I B/16 mean flow, compact version. Four models made the same 12 pictures in PyTorch on a 4-core ARM server:
+
+  | Model | One picture | Memory | What came out |
+  |---|---:|---:|---|
+  | MiniT2I B/16 compact | 9.9 s | 2.7 GB | follows the request best, clean shapes |
+  | LCM Dreamshaper v7 | 20.6 s | 5.2 GB | good pictures, follows less closely |
+  | SDXS-512 | 3.0 s | not noted | broken shapes |
+  | AMD Nitro-1-SD | 5.9 s | 7.9 GB | weak |
+
+  Our own engine needs 6.0 to 6.1 s on that server for the same 12 pictures and at most 550 MB, which is the one-time preparation. For the Nothing Phone (2a) Plus that means roughly 10 to 20 s, **by calculation and not measured**.
+  On an Android 14 emulator (x86_64, without the fast maths of a phone) a picture took 26 s, the whole app held at most 681 MB, and a Stop was heard after 0.8 s.
+- **Engine:** Two files of our own on the ggml and llama.cpp that are in the app already. stable-diffusion.cpp would bring a second copy of ggml and many models that nobody needs. The app for phones grows by 287,316 bytes, from 17.65 to 17.94 MB unsigned.
+- **Files:** The makers publish no file that our engine reads, and the app may not host weights. So the phone downloads the original files, checks their digests and makes its own from them, half as large.
+- **Every picture is checked** by Marqo/nsfw-image-detection-384 before it is shown, and there is no setting to turn that off. The app can be used by anyone, also by children, and the image model has no limits of its own. Clearly sexual requests are refused before that.
+- **Marked as AI:** A shared or saved copy says inside that it was made with AI. It does not hold the request.
+- **Licences:** MiniT2I is MIT by its page and its code, T5 and the checker are Apache-2.0. **Open:** the makers' upload of the few-step weights in another format (JAX) is tagged "other" without a text. Ask them before a public release.
+- **Rejected:** DreamLite (not for commercial use), SD-Turbo (Stability's licence has limits), SANA-Sprint (needs a text model of 2 billion parameters), JuZhou (weights not published); keeping both models in memory all the time; sending requests to a server.

@@ -7,6 +7,7 @@ import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.IdGenerator
+import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.TokenStats
@@ -71,6 +72,7 @@ class GenerationSessionControllerTest {
     }
 
     private val saved: MutableList<Pair<ChatMessage, Boolean>> = Collections.synchronizedList(mutableListOf())
+    private val pictures: MutableMap<String, ByteArray> = Collections.synchronizedMap(mutableMapOf())
     private var ids = 0
 
     private lateinit var engine: ScriptedEngine
@@ -88,9 +90,16 @@ class GenerationSessionControllerTest {
         return GenerationSessionController(
             appScope = CoroutineScope(Dispatchers.Default),
             coordinator = coordinator,
-            store = { message, leaf ->
-                saved += message to leaf
-                if (saveFails(message)) ElvynResult.Err(ElvynError.DatabaseError("disk full")) else ElvynResult.Ok(Unit)
+            store = object : ReplyStore {
+                override fun save(message: ChatMessage, updateActiveLeaf: Boolean): ElvynResult<*> {
+                    saved += message to updateActiveLeaf
+                    return if (saveFails(message)) ElvynResult.Err(ElvynError.DatabaseError("disk full")) else ElvynResult.Ok(Unit)
+                }
+
+                override fun savePicture(message: ChatMessage, id: String, jpeg: ByteArray): ElvynResult<*> {
+                    pictures[id] = jpeg
+                    return save(message, updateActiveLeaf = false)
+                }
             },
             clock = object : Clock { override fun nowMs() = 1L },
             ids = object : IdGenerator { override fun newId(prefix: String) = "$prefix-${ids++}" },
@@ -443,5 +452,58 @@ class GenerationSessionControllerTest {
             replyNotice(state.value)
         }
         assertTrue(broken.toString(), broken != null && "secret" !in broken.toString())
+    }
+
+    private fun GenerationSessionController.picture(make: suspend ((Int, Int) -> Boolean) -> MadePicture) = startPicture(
+        claimTurn()!!, ChatMessage("user-msg", "conv", null, null, MessageRole.USER, "draw a fox", createdAtMs = 0L), "not finished", make,
+    )
+
+    @Test
+    fun aPictureIsStoredWithItsMessageAndTellsHowFarItIs() {
+        val controller = controller(done("not used"))
+        val halfway = CompletableDeferred<Unit>()
+        assertTrue(controller.picture { onProgress -> onProgress(4, 8); halfway.await(); MadePicture("Here it is", byteArrayOf(7)) }.isOk)
+        val running = runBlocking { withTimeout(5_000) { controller.state.first { it.picture?.done == 4 } } }
+        assertTrue(running.isGenerating)
+        assertEquals("If the app ends now, this stays in the chat", "not finished", saved.single().first.content)
+        assertNull("One at a time", controller.claimTurn())
+        halfway.complete(Unit)
+        val end = controller.awaitEnd()
+        val (message, leaf) = saved.last()
+        assertEquals(MessageStatus.COMPLETE, message.status)
+        assertEquals("user-msg", message.parentMessageId)
+        assertEquals(message.photoIds, pictures.keys.toList())
+        assertEquals(false, leaf)
+        assertNull(end.picture)
+        assertEquals(MessageStatus.COMPLETE, end.endedAs)
+        assertNotNull(controller.claimTurn())
+    }
+
+    @Test
+    fun aStopReachesThePictureAtItsNextStep() {
+        val controller = controller(done("not used"))
+        val begun = CountDownLatch(1)
+        controller.picture { onProgress ->
+            begun.countDown()
+            while (onProgress(1, 8)) delay(5)
+            MadePicture("", stopped = true)
+        }
+        assertTrue(begun.await(5, TimeUnit.SECONDS))
+        controller.stopTurn()
+        assertEquals(MessageStatus.CANCELLED, controller.awaitEnd().endedAs)
+        assertEquals(ChatTurnPlanner.CANCELLED_BEFORE_OUTPUT, saved.last().first.content)
+    }
+
+    @Test
+    fun aPictureThatFailsOrCannotBeStoredSaysSo() {
+        val failing = controller(done("not used"))
+        failing.picture { error("broken file") }
+        assertEquals("broken file", failing.awaitEnd().errorMessage)
+        assertEquals(MessageStatus.ERROR, saved.last().first.status)
+
+        val full = controller(done("not used"), saveFails = { it.status == MessageStatus.COMPLETE })
+        full.picture { MadePicture("Here it is", byteArrayOf(7)) }
+        assertTrue(full.awaitEnd().errorMessage!!.contains("could not be saved"))
+        assertEquals("Not left as if it were still being made", MessageStatus.ERROR, saved.last().first.status)
     }
 }

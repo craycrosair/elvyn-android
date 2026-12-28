@@ -533,6 +533,12 @@ data class ExtraFile(
     val expectedSha256: String,
 )
 
+/** What is downloaded to make pictures. The phone turns the four files into two of its own (ADR-051). */
+data class PictureParts(val words: ExtraFile, val letters: ExtraFile, val painter: ExtraFile, val checker: ExtraFile) {
+    val files: List<ExtraFile> get() = listOf(words, letters, checker, painter)
+    val totalBytes: Long get() = files.sumOf { it.expectedSizeBytes }
+}
+
 @Serializable
 data class ModelCatalogEntry(
     val id: String,

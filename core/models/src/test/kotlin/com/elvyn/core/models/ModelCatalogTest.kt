@@ -31,4 +31,16 @@ class ModelCatalogTest {
             assertTrue("Missing catalog category $cat", cat in presentCategories)
         }
     }
+
+    /** They are only known to belong together at these versions, so a file that its maker changes must not be taken. */
+    @Test
+    fun thePartsOfThePictureMakerArePinned() {
+        val files = ModelCatalog.PICTURES.files
+        assertEquals(4, files.map { it.id }.toSet().size)
+        for (file in files) {
+            assertTrue(file.id, Regex("^[0-9a-f]{64}$").matches(file.expectedSha256))
+            assertTrue(file.id, Regex("^https://huggingface\\.co/${file.sourceRepo}/resolve/[0-9a-f]{40}/.+").matches(file.downloadUrl))
+        }
+        assertEquals(655_116_861L, ModelCatalog.PICTURES.totalBytes)
+    }
 }

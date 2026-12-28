@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "common.h"
+#include "elvyn_core_pools.h"
 #include "elvyn_speed_tuner.h"
 #include "llama.h"
 
@@ -14,11 +15,6 @@
 // ggml starts new threads for every token and lets them run on any core.
 // Free of JNI and Android calls: tested on the host in core/inference/src/test/cpp.
 namespace elvyn {
-
-struct CoreLayout {
-    int32_t total = 1;
-    std::vector<int32_t> fast; // numbers of the fastest cores; empty when all are alike or it is unknown
-};
 
 // How warm the phone says it is, as in Android's PowerManager.
 enum Heat : int32_t { kHeatNone = 0, kHeatModerate = 2, kHeatSevere = 3, kHeatCritical = 4 };
@@ -69,8 +65,6 @@ public:
     std::string describe() const;
 
 private:
-    struct Pools;
-
     void use(const CoreSetup &setup);
     void use_new_threads(int32_t threads);
 
@@ -79,7 +73,7 @@ private:
     int32_t max_threads_ = 1;
     SpeedTuner writing_;
     SpeedTuner reading_;
-    std::unique_ptr<Pools> pools_;
+    std::unique_ptr<CorePools> pools_;
     std::atomic<int32_t> heat_{kHeatNone};
 };
 

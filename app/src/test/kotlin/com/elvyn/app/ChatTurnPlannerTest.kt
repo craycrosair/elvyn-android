@@ -1,10 +1,13 @@
 package com.elvyn.app
 
 import com.elvyn.core.common.ChatMessage
+import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.PromptTurn
+import com.elvyn.core.models.ModelCatalog
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -47,5 +50,22 @@ class ChatTurnPlannerTest {
             context = 4096,
         )
         assertEquals(listOf(PromptTurn("user", "first question"), PromptTurn("assistant", "half an ans"), PromptTurn("user", "second question")), history)
+    }
+
+    /** The chat model has no eyes for them, or would pay for reading them again with every message. */
+    @Test
+    fun aPictureThatCocoMadeIsNamedButNotShownToTheChatModel() {
+        fun picture(id: String, status: MessageStatus, photo: Boolean) = message(id, MessageRole.ASSISTANT, "Here is your picture: a fox", status).copy(
+            modelId = ModelCatalog.PICTURES_ID,
+            attachments = if (photo) listOf(MessageAttachment("p1", MessageAttachment.PHOTO, "Picture")) else emptyList(),
+        )
+        val question = first.copy(attachments = listOf(MessageAttachment("mine", MessageAttachment.PHOTO, "Photo")))
+        val unfinished = picture("a2", MessageStatus.INCOMPLETE, photo = false)
+        val history = ChatTurnPlanner.history(listOf(question, picture("a1", MessageStatus.COMPLETE, photo = true), second, unfinished), context = 4096)
+        assertEquals(
+            listOf(PromptTurn("user", "first question", listOf("mine")), PromptTurn("assistant", "Here is your picture: a fox"), PromptTurn("user", "second question")),
+            history,
+        )
+        assertFalse("A picture cannot be written on", ChatTurnPlanner.canGoOn(unfinished))
     }
 }

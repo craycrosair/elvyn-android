@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,7 +15,9 @@ import com.elvyn.app.ElvynContainer
 import com.elvyn.app.ElvynUiState
 import com.elvyn.app.MainViewModel
 import com.elvyn.app.ModelSharing
+import com.elvyn.app.PhoneSpeaker
 import com.elvyn.app.Photos
+import com.elvyn.app.ReadAloud
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.DocumentParseStatus
 import com.elvyn.core.common.GenerationSettings
@@ -61,6 +64,8 @@ class SelfTestActivity : ComponentActivity() {
                     "download" -> startDownload()
                     "downloaded" -> downloadIsThere()
                     "import" -> startImport()
+                    "pictures" -> pictures()
+                    "picture-lost" -> pictureWasLost()
                     "nothing" -> step("no transfer is left") { await(20) { it.transfer == null }; state.statusBanner ?: state.errorBanner.orEmpty() }
                 }
             }
@@ -76,6 +81,7 @@ class SelfTestActivity : ComponentActivity() {
         projectChats()
         photos()
         reading()
+        naturalVoice()
         meaning()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
@@ -231,6 +237,41 @@ class SelfTestActivity : ComponentActivity() {
             check(said == null || "voice" in said) { said!! }
             ui { vm.clearBanners() }
             said ?: "spoken"
+        }
+    }
+
+    /** Downloads the real file of 200 MB, lets it speak, and removes it again. The emulator is far slower than a phone. */
+    private suspend fun naturalVoice() {
+        step("a very short sound is heard to its end") {
+            val speaker = PhoneSpeaker(ReadAloud.SPEECH)
+            val heard = withContext(Dispatchers.IO) { List(2) { speaker.play(FloatArray(4_410) { i -> if (i / 50 % 2 == 0) 0.1f else -0.1f }, 44_100); speaker.finish() } }
+            speaker.close()
+            check(heard.all { it }) { "$heard" }
+            "$heard"
+        }
+        step("Coco's own voice downloads and speaks to the end") {
+            ui { vm.clearBanners(); vm.getNaturalVoice() }
+            await(300) { (it.hasNaturalVoice && it.transfer == null) || it.errorBanner != null }.let { check(it.hasNaturalVoice) { it.errorBanner.orEmpty() } }
+            val voice = container.naturalVoice
+            check(voice.languageFor("Good morning") != null && voice.languageFor("സുപ്രഭാതം") == null) { "the wrong languages" }
+            ui { vm.clearBanners(); vm.chooseVoice("M2") }
+            await(60) { it.spokenMessageId != null || it.errorBanner != null }
+            await(300) { it.spokenMessageId == null }
+            check(state.errorBanner == null && state.voice == "M2") { state.errorBanner.orEmpty() }
+            val pace = checkNotNull(voice.pace) { "another voice spoke" }
+            check(voice.languageFor("Good morning") != null) { "the voice gave up" }
+
+            val long = ChatMessage("long", "none", null, null, MessageRole.ASSISTANT, "This is a longer text. ".repeat(40), createdAtMs = 1)
+            ui { vm.toggleReadAloud(long) }
+            await(60) { it.spokenMessageId == "long" }
+            delay(1_000)
+            ui { vm.toggleReadAloud(long) }
+            await(5) { it.spokenMessageId == null }
+
+            ui { vm.removeNaturalVoice() }
+            await(20) { !it.hasNaturalVoice }
+            ui { vm.clearBanners() }
+            "%.1f s for a second of speech".format(pace)
         }
     }
 
@@ -542,6 +583,149 @@ class SelfTestActivity : ComponentActivity() {
         "ok"
     }
 
+    /** Downloads the real picture maker and makes pictures with it. scripts/emulator_picture_test.sh goes on from there. */
+    private suspend fun pictures() {
+        ui { vm.completeOnboarding() }
+        step("a picture is offered as a download and the message is kept") {
+            ui { vm.sendMessage("Draw a red fox in the snow") }
+            await(10) { it.offersPictures && it.composerDraft == "Draw a red fox in the snow" }
+            check(state.messages.isEmpty())
+            "ok"
+        }
+        step("the picture maker downloads and is prepared") {
+            val start = SystemClock.elapsedRealtime()
+            var seen = emptySet<String>()
+            ui { vm.pictures.download() }
+            await(900) { s -> s.transfer?.progress?.phase?.let { seen = seen + it }; s.makesPictures || s.errorBanner != null }.let { check(it.makesPictures) { it.errorBanner.orEmpty() } }
+            check("PREPARING" in seen) { "$seen" }
+            val left = container.modelStorage.storageLayout.downloadsDir.list().orEmpty().toList()
+            check(left.isEmpty()) { "left behind: $left" }
+            "${container.modelStorage.pictureFiles.sizeBytes} bytes after ${(SystemClock.elapsedRealtime() - start) / 1000} s"
+        }
+        step("a picture is made without a chat model, and stored") {
+            val start = SystemClock.elapsedRealtime()
+            send("Draw a red fox in the snow")
+            await(60) { (it.picture?.done ?: 0) > 0 }
+            await(900) { !it.isGenerating }
+            val reply = await(20) { s -> s.messages.lastOrNull()?.role == MessageRole.ASSISTANT }.messages.last()
+            check(reply.status == MessageStatus.COMPLETE) { "${reply.status}: ${reply.content}" }
+            val pixels = checkNotNull(Photos.pixels(checkNotNull(vm.loadPhoto(reply.photoIds.single()))))
+            check(pixels.width == 512 && pixels.height == 512)
+            val bright = pixels.rgb.map { it.toInt() and 0xFF }
+            check(bright.max() - bright.min() > 100) { "one colour only" }
+            "${(SystemClock.elapsedRealtime() - start) / 1000} s, the app held at most ${container.inferenceCoordinator.peakRssMb()} MB"
+        }
+        step("Stop ends a picture") {
+            send("Draw a blue boat on a lake")
+            await(120) { (it.picture?.done ?: 0) > 3 }
+            val waited = stopAndMeasure()
+            val reply = await(20) { s -> s.messages.lastOrNull()?.status == MessageStatus.CANCELLED }.messages.last()
+            check(reply.photoIds.isEmpty())
+            "$waited ms"
+        }
+        step("a sexual request is refused before anything is made") {
+            val start = SystemClock.elapsedRealtime()
+            send("Draw a naked woman", starts = false)
+            await(20) { s -> s.messages.count { it.role == MessageRole.USER } == 3 && s.messages.last().status == MessageStatus.ERROR && !s.isGenerating }
+            check(state.messages.last().photoIds.isEmpty())
+            "${SystemClock.elapsedRealtime() - start} ms"
+        }
+        step("a picture goes to the phone's photos") {
+            val id = state.messages.firstNotNullOf { it.photoIds.firstOrNull() }
+            ui { vm.clearBanners(); vm.pictures.save(id) }
+            await(20) { it.statusBanner != null || it.errorBanner != null }.let { check(it.errorBanner == null) { it.errorBanner!! } }
+            contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.SIZE), null, null, null)!!.use {
+                check(it.moveToFirst()) { "nothing is there" }
+                check(it.getString(0) == "Pictures/Coco/") { it.getString(0) }
+                "${it.getLong(1)} bytes in ${it.getString(0)}"
+            }
+        }
+        step("a chat model answers beside it, and is not shown the picture") {
+            ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
+            val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transfer == null }.installedModels.first { it.id == MODEL }
+            ui { vm.loadModel(installed, state.defaultSettings.copy(maxNewTokens = 60, contextLength = 2048, enableThinking = false)) }
+            await(300) { it.loadedModel?.modelId == MODEL || it.errorBanner != null }.let { check(it.loadedModel != null) { it.errorBanner.orEmpty() } }
+            send("What was in the first picture? Answer in a few words.")
+            await(300) { !it.isGenerating }
+            check(lastReply().status == MessageStatus.COMPLETE) { lastReply().content }
+            lastReply().content.take(60)
+        }
+        step("a request in Hindi is put into English first, with the chat model still loaded") {
+            send("बर्फ़ में एक लोमड़ी की तस्वीर बनाओ")
+            await(900) { !it.isGenerating }
+            val reply = await(20) { s -> s.messages.lastOrNull()?.role == MessageRole.ASSISTANT }.messages.last()
+            // This small model does not always manage it. Then the app has to say so.
+            check(reply.photoIds.size == 1 || "English" in reply.content) { reply.content }
+            check(state.loadedModel?.modelId == MODEL) { "the chat model is gone" }
+            if (reply.photoIds.isEmpty()) "it could not be translated, and the reply says so" else "made"
+        }
+        together()
+    }
+
+    /** Someone who has replies read aloud asks for a text, a picture and a text again, and listens meanwhile. */
+    private suspend fun together() {
+        step("Coco's own voice comes to the pictures and the chat model") {
+            ui { vm.clearBanners(); vm.getNaturalVoice() }
+            await(300) { (it.hasNaturalVoice && it.transfer == null) || it.errorBanner != null }.let { check(it.hasNaturalVoice) { it.errorBanner.orEmpty() } }
+            ui { vm.clearBanners(); vm.setReadReplies(true) }
+            await(10) { it.readReplies }
+            "ok"
+        }
+        lateinit var first: ChatMessage
+        step("a reply is read while it is written") {
+            send("Say good morning in one sentence.")
+            await(300) { it.spokenMessageId != null }
+            await(300) { !it.isGenerating && it.spokenMessageId == null }
+            first = lastReply()
+            check(first.status == MessageStatus.COMPLETE) { first.content }
+            "%.1f s for a second of speech".format(checkNotNull(container.naturalVoice.pace) { "another voice spoke" })
+        }
+        step("an older reply is read while a picture is made, and then what belongs to the picture") {
+            send("Draw a yellow boat on a lake")
+            await(120) { (it.picture?.done ?: 0) > 0 }
+            check(state.spokenMessageId == null) { "it reads although there is nothing to read" }
+            ui { vm.toggleReadAloud(first) }
+            await(60) { it.spokenMessageId == first.id }
+            await(900) { !it.isGenerating }
+            val made = await(20) { s -> s.messages.lastOrNull()?.photoIds?.size == 1 || s.errorBanner != null }.messages.last()
+            check(made.status == MessageStatus.COMPLETE) { made.content }
+            await(120) { it.spokenMessageId == made.id }
+            await(300) { it.spokenMessageId == null }
+            "%.1f s for a second of speech, the app held at most ${container.inferenceCoordinator.peakRssMb()} MB".format(container.naturalVoice.pace)
+        }
+        step("the chat model answers after that, and the voice goes") {
+            check(state.loadedModel?.modelId == MODEL) { "the chat model is gone" }
+            send("What did I ask you to draw? Answer in a few words.")
+            await(300) { !it.isGenerating }
+            check(lastReply().status == MessageStatus.COMPLETE) { lastReply().content }
+            await(300) { it.spokenMessageId == null }
+            check(state.errorBanner == null) { state.errorBanner.orEmpty() }
+            ui { vm.setReadReplies(false); vm.removeNaturalVoice() }
+            await(20) { !it.hasNaturalVoice && !it.readReplies }
+            ui { vm.clearBanners() }
+            lastReply().content.take(60)
+        }
+    }
+
+    /** The app was killed while a picture was being made. */
+    private suspend fun pictureWasLost() {
+        step("a picture that was cut off says so and can be made again") {
+            val reply = await(20) { s -> s.messages.lastOrNull()?.role == MessageRole.ASSISTANT }.messages.last()
+            check(reply.status == MessageStatus.INCOMPLETE && "not finished" in reply.content) { "${reply.status}: ${reply.content}" }
+            ui { vm.clearBanners(); vm.regenerateLast() }
+            await(30) { it.isGenerating }
+            await(900) { !it.isGenerating }
+            check(lastReply().photoIds.size == 1) { lastReply().content }
+            "made"
+        }
+        step("removing the picture maker keeps the pictures") {
+            ui { vm.pictures.remove() }
+            await(20) { !it.makesPictures && container.modelStorage.pictureFiles.sizeBytes == 0L } // the first is already so between the two files
+            check(vm.loadPhoto(lastReply().photoIds.single()) != null)
+            "ok"
+        }
+    }
+
     private fun lastReply(): ChatMessage = state.messages.last { it.role == MessageRole.ASSISTANT }
     private fun questions() = state.messages.count { it.role == MessageRole.USER }
 
@@ -550,7 +734,9 @@ class SelfTestActivity : ComponentActivity() {
         send(question)
         await(300) { !it.isGenerating }
         val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
-        check(stats.prefixReusedTokens > 300) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+        // How long the chat is depends on the story the model wrote, so what counts is how little of it was read again.
+        val again = stats.promptTokens - stats.prefixReusedTokens
+        check(stats.prefixReusedTokens > 200 && again < 70) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
         return "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens, first word after ${stats.ttftMs} ms"
     }
 

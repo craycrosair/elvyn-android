@@ -38,12 +38,13 @@ class ReplyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notes = ReplyNotifications(this)
+        val replies = elvyn.container?.generationController
+        val running = ReplyNotifications(this).running(isPicture = replies?.state?.value?.picture != null)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(ReplyNotifications.RUNNING_ID, notes.running(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(ReplyNotifications.RUNNING_ID, running, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
-                startForeground(ReplyNotifications.RUNNING_ID, notes.running())
+                startForeground(ReplyNotifications.RUNNING_ID, running)
             }
         } catch (e: RuntimeException) {
             Log.w("ReplyService", "Android does not let the reply go on: ${e.message}")
@@ -51,7 +52,6 @@ class ReplyService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        val replies = elvyn.container?.generationController
         watching?.cancel()
         watching = scope.launch {
             if (replies != null) {
@@ -112,9 +112,9 @@ class ReplyNotifications(private val context: Context) {
         createNotificationChannel(NotificationChannel(READY, say(R.string.finished_replies), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    fun running(): Notification = Notification.Builder(context, WRITING)
+    fun running(isPicture: Boolean): Notification = Notification.Builder(context, WRITING)
         .setSmallIcon(R.drawable.ic_coco_status)
-        .setContentTitle(say(R.string.coco_is_writing_your_reply))
+        .setContentTitle(say(if (isPicture) R.string.coco_is_making_your_picture else R.string.coco_is_writing_your_reply))
         .setProgress(0, 0, true)
         .setOngoing(true)
         .setContentIntent(context.openApp())

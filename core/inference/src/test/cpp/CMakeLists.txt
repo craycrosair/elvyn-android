@@ -95,3 +95,28 @@ add_dependencies(elvyn_meaning_check elvyn_fast)
 target_compile_definitions(elvyn_meaning_check PRIVATE ELVYN_FAST_LIBRARY="$<TARGET_FILE:elvyn_fast>")
 target_include_directories(elvyn_meaning_check PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
 target_link_libraries(elvyn_meaning_check PRIVATE llama llama-common)
+
+# A tiny model with made-up numbers goes the whole way: downloaded files, the phone's files, a picture.
+set(ELVYN_PICTURE_SOURCES "${ELVYN_CPP}/elvyn_pictures.cpp" "${ELVYN_CPP}/elvyn_picture_files.cpp"
+        "${ELVYN_CPP}/elvyn_cores.cpp" "${ELVYN_CPP}/elvyn_speed_tuner.cpp")
+set(ELVYN_PICTURE_INCLUDES "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include" "${LLAMA_SRC}/vendor")
+add_executable(elvyn_pictures_test elvyn_pictures_test.cpp ${ELVYN_PICTURE_SOURCES})
+target_include_directories(elvyn_pictures_test PRIVATE ${ELVYN_PICTURE_INCLUDES})
+target_link_libraries(elvyn_pictures_test PRIVATE llama llama-common)
+target_compile_options(elvyn_pictures_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
+add_test(NAME elvyn_pictures_test COMMAND elvyn_pictures_test)
+
+# Needs the downloaded picture model. Run it with scripts/check_picture_model.sh.
+add_executable(elvyn_picture_check EXCLUDE_FROM_ALL elvyn_picture_check.cpp ${ELVYN_PICTURE_SOURCES} "${ELVYN_CPP}/elvyn_cpu.cpp")
+set_target_properties(elvyn_picture_check PROPERTIES ENABLE_EXPORTS ON)
+add_dependencies(elvyn_picture_check elvyn_fast)
+target_compile_definitions(elvyn_picture_check PRIVATE ELVYN_FAST_LIBRARY="$<TARGET_FILE:elvyn_fast>")
+target_include_directories(elvyn_picture_check PRIVATE ${ELVYN_PICTURE_INCLUDES})
+target_link_libraries(elvyn_picture_check PRIVATE llama llama-common)
+
+add_executable(elvyn_voice_check EXCLUDE_FROM_ALL elvyn_voice_check.cpp "${ELVYN_CPP}/elvyn_voice.cpp" "${ELVYN_CPP}/elvyn_cpu.cpp")
+set_target_properties(elvyn_voice_check PROPERTIES ENABLE_EXPORTS ON)
+add_dependencies(elvyn_voice_check elvyn_fast)
+target_compile_definitions(elvyn_voice_check PRIVATE ELVYN_FAST_LIBRARY="$<TARGET_FILE:elvyn_fast>")
+target_include_directories(elvyn_voice_check PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/ggml/include" "${LLAMA_SRC}/ggml/src")
+target_link_libraries(elvyn_voice_check PRIVATE ggml)

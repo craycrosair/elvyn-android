@@ -401,3 +401,36 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Tests | Unit tests, whole app compiled and `elvyn_prompt_test` outside the Android build; static checks | 0 | 267 unit tests pass, 35 more than before. |
 | Real models | `check_mode_models.sh` now also goes on with a begun reply and measures chats of 4096, 8192 and 16384 tokens | - | Runs in CI on an ARM server. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Coco's own voice
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Report | The owner: "Can it generates images and generate voice and things like that", then "Build both" | - | This is the voice. Pictures are a branch of their own. |
+| Trial | Supertonic 3, Kokoro, Kitten and Piper on a cloud computer, rated by UTMOS and written down by Whisper | 0 | Supertonic: near Kokoro, no GPL part, English and Hindi. |
+| Change | `elvyn_voice`, `VoiceEngine`, `NaturalVoice`, download, ten voices in Settings | - | ADR-050. |
+| Tests | New unit tests outside the Android build; `elvyn_voice_check` with the makers' weights on x86; static checks | 0 | All pass. Six steps take about 0.36 s for a second of speech with 2 threads and 0.23 s with 4 on that computer. |
+| Real model | `check_mode_models.sh voice-supertonic-3` on GitHub's ARM server | 0 | All 718 tables are the makers' own. Six steps take 0.08 s for a second of speech with 2 threads. |
+| Emulator | The optimised app downloads the voice, reads a text, stops a long one and removes the voice | 0 | 0.7 s for a second of speech, without fast maths. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Coco makes pictures
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Ask | The owner: "Can it generates images and generate voice and things like that", then "Build both" | - | The voice is ADR-050. |
+| Comparison | Four models, 12 requests, PyTorch on an ARM server in CI | 0 | MiniT2I compact chosen, ADR-051. |
+| Change | Picture engine, download, chat, share and save | - | [PICTURES](PICTURES.md). |
+| Tests | `elvyn_pictures_test`; unit tests and the whole app compiled outside the Android build | 0 | 323 unit tests pass. |
+| Real model | `check_picture_model.sh` with 12 requests on an ARM server with KleidiAI | 0 | 6.0 to 6.1 s each, at most 550 MB. |
+| Device | `adb` not available | - | No phone run. |
+| Emulator | `emulator_picture_test.sh` on Android 14 in CI, with the real download | 0 | Pictures of 26 s, one stopped, one in Hindi, one finished with the screen off, one made again after a kill, one shared, one saved. |
+
+## 2026-12-28 — The voice and pictures in one app
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Ask | The owner: "One app with both", for one new public test version | - | `feature/natural-voice` and `feature/make-pictures` joined, both additions kept everywhere. |
+| Found | With replies read aloud, the reply to a picture was taken for one that goes on | - | Its first words would have been left out. It is read only once the picture is there. |
+| Tests | Unit tests and the whole app compiled outside the Android build | 0 | 337 unit tests pass. |
+| Emulator | New steps in `emulator_picture_test.sh`: the voice, a picture and the chat model in one sitting | - | Runs in CI. |
