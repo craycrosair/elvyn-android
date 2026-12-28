@@ -40,19 +40,27 @@ class ChatWindow private constructor(
 
     companion object {
         private const val LEAST_WORTH_KEEPING = 60
+        private const val USUALLY_FULL = 4_096
 
         fun of(chat: List<PromptTurn>, context: Int): ChatWindow {
-            val full = minOf(context * 5 / 8, 8_192)
-            // Reading this much again takes a phone about as long as it always did, whatever the size of the chat.
-            val low = minOf(context * 3 / 8, 3_072)
+            // Every word that the model still sees slows down each one it writes: with 12,000 tokens it writes at less than
+            // half the speed that it has with 3,000 (ADR-049). So a chat does not fill a big context just because it could.
+            val most = context * 5 / 8
+            val low = minOf(context * 3 / 8, 2_048)
             val longest = low / 2
             val kept = ArrayDeque<PromptTurn>()
             var first = 0
             var size = 0
             var cuts = 0
+            val usual = minOf(most, USUALLY_FULL)
+            var full = usual
             for ((i, turn) in chat.withIndex()) {
                 kept += turn
                 size += tokens(turn)
+                full = usual
+                if (size <= usual) continue
+                // A long text that the user pasted is what the next questions are about. It stays whole while there is room.
+                full = minOf(most, USUALLY_FULL + kept.sumOf { if (it.isQuestion) (tokens(it) - longest).coerceAtLeast(0) else 0 })
                 if (size <= full) continue
                 cuts++
                 for (j in kept.indices) kept[j] = kept[j].shortened(longest)
@@ -66,6 +74,7 @@ class ChatWindow private constructor(
                     size -= tokens(kept.removeFirst())
                     first++
                 }
+                full = usual
             }
             return ChatWindow(first, kept.toList(), cuts, size, full)
         }
