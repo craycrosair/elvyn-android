@@ -186,4 +186,36 @@ class SchemaMigrationTest {
         assertEquals(listOf("hi"), find("दिल्ली"))
         assertEquals(listOf("ta"), find("காபி"))
     }
+
+    @Test
+    fun photosGoWithTheirMessageAndTheUpgradeKeepsTheChats() {
+        createVersion2()
+        fill(chats = 2)
+        migrate()
+        val before = rows("SELECT rowid || id || content || attachments_json FROM messages ORDER BY rowid")
+        ElvynSchema.V3_TO_V4_MIGRATION.forEach(::run)
+        assertEquals(before, rows("SELECT rowid || id || content || attachments_json FROM messages ORDER BY rowid"))
+        assertSearchMatchesTables()
+
+        run("INSERT INTO message_photos(id,message_id,jpeg,created_at_ms) VALUES ('ph1','m1_1',x'ffd8',1),('ph2','m2_1',x'ffd8',1)")
+        run("UPDATE messages SET content = 'edited' WHERE id = 'm1_1'")
+        assertEquals("changing a message keeps its photo", listOf("ph1", "ph2"), rows("SELECT id FROM message_photos ORDER BY id"))
+        run("DELETE FROM conversations WHERE id = 'c1'")
+        assertEquals(listOf("ph2"), rows("SELECT id FROM message_photos"))
+        assertTrue(rows("PRAGMA foreign_key_check").isEmpty())
+    }
+
+    @Test
+    fun aNewDatabaseAndAnUpgradedOneAreTheSame() {
+        val schema = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
+        createVersion2()
+        migrate()
+        ElvynSchema.V3_TO_V4_MIGRATION.forEach(::run)
+        val upgraded = rows(schema)
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { fresh ->
+            fresh.createStatement().use { st -> (ElvynSchema.V1_STATEMENTS + ElvynSchema.AFTER_V2).forEach(st::execute) }
+            val created = fresh.createStatement().executeQuery(schema).use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+            assertEquals(created, upgraded)
+        }
+    }
 }

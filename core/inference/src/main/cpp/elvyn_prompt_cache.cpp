@@ -20,7 +20,9 @@ bool cannot_drop_the_end(const llama_context *ctx) {
 
 } // namespace
 
-size_t PromptCache::reuse(llama_context *ctx, const std::vector<llama_token> &prompt) {
+size_t PromptCache::reuse(llama_context *ctx, const std::vector<llama_token> &prompt, const std::vector<llama_pos> &pos) {
+    // Equal beginnings have equal positions, so those of the new prompt serve for what was read, too.
+    const auto pos_of = [&](size_t index) { return pos.empty() ? static_cast<llama_pos>(index) : pos[index]; };
     llama_memory_t mem = llama_get_memory(ctx);
     if (mem == nullptr || tokens_.empty() || prompt.empty()) {
         clear(ctx);
@@ -37,19 +39,19 @@ size_t PromptCache::reuse(llama_context *ctx, const std::vector<llama_token> &pr
     const bool interrupted = std::exchange(interrupted_, false);
 
     // Everything read so far is still wanted, so nothing has to be dropped.
-    if (!interrupted && common == tokens_.size() && llama_memory_seq_pos_max(mem, 0) == static_cast<llama_pos>(common) - 1) {
+    if (!interrupted && common == tokens_.size() && llama_memory_seq_pos_max(mem, 0) == pos_of(common) - 1) {
         return common;
     }
     if (common > 0 && !cannot_drop_the_end(ctx) && llama_memory_seq_pos_min(mem, 0) == 0 &&
-        llama_memory_seq_pos_max(mem, 0) >= static_cast<llama_pos>(common) - 1 &&
-        llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(common), -1)) {
+        llama_memory_seq_pos_max(mem, 0) >= pos_of(common) - 1 &&
+        llama_memory_seq_rm(mem, 0, pos_of(common), -1)) {
         return common;
     }
     if (!snapshots_.empty()) {
         const Snapshot &s = snapshots_.back();
         const size_t restored = llama_state_seq_set_data_ext(
                 ctx, s.state.data(), s.state.size(), 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
-        if (restored == s.state.size() && llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(s.n_tokens), -1)) {
+        if (restored == s.state.size() && llama_memory_seq_rm(mem, 0, pos_of(s.n_tokens), -1)) {
             return s.n_tokens;
         }
     }

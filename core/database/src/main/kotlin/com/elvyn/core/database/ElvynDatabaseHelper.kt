@@ -39,7 +39,7 @@ class ElvynDatabaseHelper(
     override fun onCreate(db: SQLiteDatabase) {
         db.beginTransaction()
         try {
-            for (stmt in ElvynSchema.V1_STATEMENTS + ElvynSchema.V2_TO_V3_MIGRATION) {
+            for (stmt in ElvynSchema.V1_STATEMENTS + ElvynSchema.AFTER_V2) {
                 db.execSQL(stmt)
             }
             // Persist Strict Offline Mode = true on fresh install.
@@ -68,6 +68,10 @@ class ElvynDatabaseHelper(
             if (version == 2 && newVersion >= 3) {
                 for (stmt in ElvynSchema.V2_TO_V3_MIGRATION) db.execSQL(stmt)
                 version = 3
+            }
+            if (version == 3 && newVersion >= 4) {
+                for (stmt in ElvynSchema.V3_TO_V4_MIGRATION) db.execSQL(stmt)
+                version = 4
             }
             if (version != newVersion) {
                 throw IllegalStateException("Unsupported schema upgrade from $oldVersion to $newVersion")

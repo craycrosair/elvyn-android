@@ -123,8 +123,9 @@ int main(int argc, char **argv) {
     if (!warnings.empty()) return fail("the app would not use this model's own template");
 
     const llama_vocab *vocab = llama_model_get_vocab(model);
-    size_t question_start = 0;
-    std::vector<llama_token> tokens = elvyn::tokenize_prompt(vocab, prompt, &question_start);
+    const elvyn::Prompt first = elvyn::tokenize_prompt(vocab, prompt);
+    size_t question_start = first.question_start;
+    std::vector<llama_token> tokens = first.tokens;
     const size_t first_size = tokens.size();
     elvyn::PromptCache cache;
     if (read_prompt(ctx, cache, tokens, question_start) != 0) return fail("the prompt does not decode");
@@ -162,7 +163,8 @@ int main(int argc, char **argv) {
     // While nobody waits, the app reads up to the next message, whose text is still open.
     next.content = "?";
     const auto open_prompt = elvyn::render_prompt(templates.get(), {rules, question, reply, next}, false, &warnings);
-    std::vector<llama_token> open_tokens = elvyn::tokenize_prompt(vocab, open_prompt, &question_start);
+    std::vector<llama_token> open_tokens = elvyn::tokenize_prompt(vocab, open_prompt).tokens;
+    question_start = elvyn::tokenize_prompt(vocab, open_prompt).question_start;
     open_tokens.resize(question_start);
     std::printf("ahead: ");
     const int kept = read_prompt(ctx, cache, open_tokens, question_start);
@@ -173,7 +175,8 @@ int main(int argc, char **argv) {
 
     next.content = "And what does pwd do?";
     const auto next_prompt = elvyn::render_prompt(templates.get(), {rules, question, reply, next}, false, &warnings);
-    const std::vector<llama_token> next_tokens = elvyn::tokenize_prompt(vocab, next_prompt, &question_start);
+    const std::vector<llama_token> next_tokens = elvyn::tokenize_prompt(vocab, next_prompt).tokens;
+    question_start = elvyn::tokenize_prompt(vocab, next_prompt).question_start;
     const int reused = read_prompt(ctx, cache, next_tokens, question_start);
     if (reused < 0) return fail("the second prompt does not decode");
     if (reused != static_cast<int>(open_tokens.size())) return fail("reading ahead did not help the next message");

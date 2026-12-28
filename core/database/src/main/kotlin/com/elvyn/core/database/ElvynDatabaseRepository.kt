@@ -289,7 +289,29 @@ class ElvynDatabaseRepository(
         Unit
     }
 
-    fun insertMessage(msg: ChatMessage, updateActiveLeaf: Boolean = true): ElvynResult<PersistenceReceipt> = dbTx {
+    /** A question with its photos, each as an id of [ChatMessage.attachments] and a JPEG. All of it is stored, or nothing. */
+    fun insertQuestion(msg: ChatMessage, photos: Map<String, ByteArray>): ElvynResult<PersistenceReceipt> = dbTx {
+        val receipt = putMessage(msg, updateActiveLeaf = true)
+        for ((id, jpeg) in photos) {
+            val cv = ContentValues().apply {
+                put("id", id)
+                put("message_id", msg.id)
+                put("jpeg", jpeg)
+                put("created_at_ms", msg.createdAtMs)
+            }
+            db.insertOrThrow("message_photos", null, cv)
+        }
+        receipt
+    }
+
+    /** The JPEG of a photo, or null when its message is gone. */
+    fun getPhoto(id: String): ByteArray? =
+        db.rawQuery("SELECT jpeg FROM message_photos WHERE id = ?", arrayOf(id)).use { c -> if (c.moveToFirst()) c.getBlob(0) else null }
+
+    fun insertMessage(msg: ChatMessage, updateActiveLeaf: Boolean = true): ElvynResult<PersistenceReceipt> =
+        dbTx { putMessage(msg, updateActiveLeaf) }
+
+    private fun putMessage(msg: ChatMessage, updateActiveLeaf: Boolean): PersistenceReceipt {
         val cv = ContentValues().apply {
             put("id", msg.id)
             put("conversation_id", msg.conversationId)
@@ -315,7 +337,7 @@ class ElvynDatabaseRepository(
             }
             db.update("conversations", ucv, "id = ?", arrayOf(msg.conversationId))
         }
-        PersistenceReceipt("MESSAGE", msg.id, 1, msg.status.name, msg.createdAtMs)
+        return PersistenceReceipt("MESSAGE", msg.id, 1, msg.status.name, msg.createdAtMs)
     }
 
     fun listMessages(conversationId: String): List<ChatMessage> =

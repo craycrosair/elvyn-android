@@ -5,11 +5,13 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "common.h"
+#include "elvyn_photos.h"
 #include "elvyn_prompt_cache.h"
 #include "llama-cpp.h"
 #include "tiny_model.h"
@@ -215,6 +217,98 @@ void test_model(const std::string &arch, bool hybrid) {
     check(right && chat.reused == 0 && (chat.cache.snapshot_bytes() > 0) == hybrid, arch + ": cleared cache");
 }
 
+// A chat with a photo in its second message, read as the app does it. The photo must be read once, count its positions
+// the way the model wants, and not change the answer when it was read earlier.
+void test_photos(const std::string &arch) {
+    const llama_model_ptr model = tiny_model(arch);
+    if (!model) return check(false, arch + ": tiny model for photos");
+    const auto rope = llama_model_rope_type(model.get());
+    const bool grid = rope == LLAMA_ROPE_TYPE_MROPE || rope == LLAMA_ROPE_TYPE_IMROPE;
+    const auto photo = [&](const std::string &id, unsigned seed) {
+        auto p = std::make_shared<elvyn::Photo>();
+        p->id = id;
+        p->n_embd = llama_model_n_embd_inp(model.get());
+        p->n_tokens = 12; // four columns, three rows
+        p->n_pos = grid ? 4 : 12;
+        std::mt19937 rng(seed);
+        std::normal_distribution<float> normal(0.0f, 0.1f);
+        p->rows.resize(static_cast<size_t>(p->n_tokens) * static_cast<size_t>(p->n_embd));
+        for (float &v : p->rows) v = normal(rng);
+        for (int i = 0; grid && i < 12; ++i) p->grid.insert(p->grid.end(), {0, i / 4, i % 4, 0});
+        return std::shared_ptr<const elvyn::Photo>(p);
+    };
+    const auto text = [](elvyn::Prompt &to, const Tokens &tokens) {
+        if (to.pos.empty()) to.pos.push_back(0);
+        for (const llama_token t : tokens) {
+            to.tokens.push_back(t);
+            to.pos.push_back(to.pos.back() + 1);
+        }
+    };
+    const auto add = [&](elvyn::Prompt &to, const std::shared_ptr<const elvyn::Photo> &p) {
+        const size_t begin = to.tokens.size();
+        const llama_pos at = to.pos.back();
+        to.pos.pop_back();
+        for (int32_t i = 0; i < p->n_tokens; ++i) {
+            to.tokens.push_back(p->stand_in(i));
+            to.pos.push_back(grid ? at : at + i);
+        }
+        to.pos.push_back(at + p->n_pos);
+        to.photos.push_back({begin, to.tokens.size(), p});
+    };
+    struct Reader {
+        llama_context_ptr ctx;
+        elvyn::PromptCache cache;
+        size_t reused = 0;
+        std::vector<float> read(const elvyn::Prompt &prompt) {
+            reused = cache.reuse(ctx.get(), prompt.tokens, prompt.pos);
+            auto points = elvyn::PromptCache::save_points(ctx.get(), prompt.tokens.size(), prompt.question_start);
+            for (size_t &point : points) {
+                if (const auto *at = prompt.photo_at(point)) point = at->begin;
+            }
+            common_batch batch(ctx.get());
+            for (size_t i = reused, n = 0; i < prompt.tokens.size(); i += n) {
+                size_t stop = prompt.tokens.size();
+                for (const size_t p : points) {
+                    if (p > i) stop = std::min(stop, p);
+                }
+                n = std::min<size_t>(5, prompt.run_length(i, stop)); // so small that a photo needs several
+                batch.clear();
+                elvyn::add_to_batch(batch, prompt, i, n);
+                if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return {};
+                if (std::find(points.begin(), points.end(), i + n) != points.end()) cache.save(ctx.get(), i + n);
+            }
+            cache.set_tokens(prompt.tokens);
+            const float *logits = llama_get_logits_ith(ctx.get(), -1);
+            return std::vector<float>(logits, logits + kVocab);
+        }
+    };
+    const auto fresh = [&](const elvyn::Prompt &prompt) { return Reader{new_context(model.get()), {}, 0}.read(prompt); };
+
+    Reader chat{new_context(model.get()), {}, 0};
+    elvyn::Prompt first;
+    text(first, random_tokens(30, 1));
+    first.question_start = first.tokens.size();
+    add(first, photo("a", 1));
+    text(first, random_tokens(24, 2));
+    const auto answer = chat.read(first);
+    check(same(answer, fresh(first)), arch + ": answers about a photo");
+
+    elvyn::Prompt other = first;
+    other.photos[0].photo = photo("b", 2);
+    for (int32_t i = 0; i < 12; ++i) other.tokens[first.photos[0].begin + static_cast<size_t>(i)] = other.photos[0].photo->stand_in(i);
+    check(!same(fresh(other), answer), arch + ": the photo matters");
+
+    elvyn::Prompt second = first;
+    text(second, random_tokens(20, 3));
+    second.question_start = second.tokens.size();
+    text(second, random_tokens(24, 4));
+    const bool right = same(chat.read(second), fresh(second));
+    check(right && chat.reused >= first.photos[0].end, arch + ": the next message does not read the photo again",
+          "kept " + std::to_string(chat.reused) + " of " + std::to_string(second.tokens.size()));
+
+    check(same(chat.read(other), fresh(other)) && chat.reused <= first.photos[0].begin, arch + ": another photo leaves nothing of the first");
+}
+
 } // namespace
 
 int main() {
@@ -224,6 +318,8 @@ int main() {
     }, nullptr);
     test_model("llama", false);
     test_model("qwen35", true);
+    test_photos("llama");
+    test_photos("qwen35");
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

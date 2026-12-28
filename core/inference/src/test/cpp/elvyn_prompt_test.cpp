@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common.h"
+#include "elvyn_photos.h"
 #include "elvyn_prompt.h"
 
 namespace {
@@ -81,13 +82,60 @@ Messages conversation(const std::string &system, const std::string &user, const 
     };
 }
 
+std::shared_ptr<const elvyn::Photo> fake_photo(const std::string &id, int32_t n_tokens, bool grid) {
+    auto photo = std::make_shared<elvyn::Photo>();
+    photo->id = id;
+    photo->before = {11, 12};
+    photo->after = {13};
+    photo->n_tokens = n_tokens;
+    photo->n_pos = grid ? 3 : n_tokens;
+    if (grid) photo->grid.resize(static_cast<size_t>(n_tokens) * 4);
+    return photo;
+}
+
+// A photo stands before the text of its message, and nothing written in a message can bring one.
+void test_photos(const std::string &name, const Vocab &v, const common_chat_templates *templates) {
+    const elvyn::PhotoMark mark{elvyn::new_photo_mark(), fake_photo("a", 9, true)};
+    const std::string stolen = elvyn::new_photo_mark(); // a mark of another prompt
+    check(mark.mark != stolen, name + ": every prompt has marks of its own");
+    const auto build = [&](const std::string &question, const std::vector<elvyn::PhotoMark> &marks) {
+        const Messages m{msg("user", "Hello. " + stolen), msg("assistant", "Hi."), msg("user", question)};
+        return elvyn::tokenize_prompt(v.vocab, elvyn::render_prompt(templates, m, false), marks);
+    };
+    const elvyn::Prompt with = build(mark.mark + "What is this?", {mark});
+    const elvyn::Prompt without = build("What is this?", {});
+
+    check(with.photos.size() == 1 && without.photos.empty(), name + ": one photo");
+    if (with.photos.size() != 1) return;
+    const size_t begin = with.photos[0].begin, end = with.photos[0].end;
+    check(end - begin == 9 && with.tokens[begin - 1] == 12 && with.tokens[end] == 13 && begin - 2 == with.question_start,
+          name + ": it stands before the text of its message");
+    bool below = true;
+    for (size_t i = 0; i < with.tokens.size(); ++i) below = below && (with.tokens[i] < -1) == (i >= begin && i < end);
+    check(below, name + ": no text token can be taken for a photo");
+    std::vector<llama_token> rest(with.tokens.begin(), with.tokens.begin() + static_cast<std::ptrdiff_t>(begin - 2));
+    rest.insert(rest.end(), with.tokens.begin() + static_cast<std::ptrdiff_t>(end + 1), with.tokens.end());
+    check(rest == without.tokens, name + ": everything else is unchanged");
+
+    check(with.pos.size() == with.tokens.size() + 1 && with.pos[begin] == with.pos[begin + 8] &&
+              with.pos[end] == with.pos[begin] + 3 && with.pos.back() == static_cast<llama_pos>(with.tokens.size()) - 6,
+          name + ": positions follow the model's grid");
+    check(with.run_length(0, with.tokens.size()) == begin && with.run_length(begin + 2, with.tokens.size()) == 7 &&
+              with.run_length(end, end + 1) == 1, name + ": a batch never mixes photo and text");
+    const elvyn::Prompt other = build(mark.mark + "What is this?", {{mark.mark, fake_photo("b", 9, true)}});
+    check(other.tokens[begin] != with.tokens[begin], name + ": another photo is another prompt");
+    elvyn::Prompt open = with;
+    open.cut(open.question_start);
+    check(open.photos.empty() && open.pos.size() == open.tokens.size() + 1, name + ": reading ahead stops before the newest photo");
+}
+
 void test_template(const std::string &name, const Vocab &v, const common_chat_templates *templates, bool expect_warning = false) {
     auto run = [&](const Messages &m, std::string *text = nullptr) {
         std::vector<std::string> warnings;
         const common_chat_prompt prompt = elvyn::render_prompt(templates, m, true, &warnings);
         if (text != nullptr) *text = prompt.str();
         if (warnings.empty() == expect_warning) throw std::runtime_error(name + ": unexpected template path");
-        return elvyn::tokenize_prompt(v.vocab, prompt);
+        return elvyn::tokenize_prompt(v.vocab, prompt).tokens;
     };
 
     const std::string plain = "Plain text.";
@@ -170,6 +218,11 @@ int main(int argc, char **argv) {
         test_non_jinja_text("Non-Jinja Llama 3", llama3.get());
         // Both template engines fail.
         test_template("ChatML fallback, broken template", qwen, load("{{ raise_exception('x') }}").get(), true);
+        for (const char *t : {"Qwen-Qwen3-0.6B", "google-gemma-4-31B-it"}) {
+            const Vocab &v = std::string(t).starts_with("google") ? gemma : qwen;
+            test_photos(std::string("Photo in ") + t, v, load(read_file(models + "/templates/" + t + ".jinja")).get());
+        }
+        test_photos("Photo without a template", qwen, nullptr);
     } catch (const std::exception &e) {
         check(false, "test setup", e.what());
     }

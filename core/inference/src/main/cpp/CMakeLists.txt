@@ -67,6 +67,10 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
+# The part of llama.cpp that reads photos. Without its command line tools and without video.
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
+
 add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/build-llama" EXCLUDE_FROM_ALL)
 
 # The maths is compiled as its authors do it.
@@ -75,7 +79,7 @@ set_target_properties(ggml-base ggml-cpu PROPERTIES INTERPROCEDURAL_OPTIMIZATION
 # The maths is in ggml and stays at -O3. What runs once per message or less is built for size.
 option(ELVYN_SMALL_COLD_CODE "Build the rarely used parts of llama.cpp for size" ON)
 if(ELVYN_SMALL_COLD_CODE)
-    foreach(_cold llama-common cpp-httplib)
+    foreach(_cold llama-common cpp-httplib mtmd)
         if(TARGET ${_cold})
             target_compile_options(${_cold} PRIVATE -Os)
         endif()
@@ -86,6 +90,8 @@ add_library(elvyn_llama SHARED
     elvyn_cores.cpp
     elvyn_cpu.cpp
     elvyn_llama.cpp
+    elvyn_photo_reader.cpp
+    elvyn_photos.cpp
     elvyn_prompt.cpp
     elvyn_prompt_cache.cpp
     elvyn_sampler.cpp
@@ -126,6 +132,7 @@ target_include_directories(elvyn_llama PRIVATE
 target_link_libraries(elvyn_llama PRIVATE
     llama
     llama-common
+    mtmd
     android
     log
 )

@@ -1,9 +1,12 @@
 #include "elvyn_prompt.h"
 
+#include <algorithm>
 #include <exception>
+#include <random>
 #include <utility>
 
 #include "common.h"
+#include "elvyn_photos.h"
 
 namespace elvyn {
 namespace {
@@ -79,8 +82,36 @@ common_chat_prompt render_prompt(
     return format_messages_fallback(messages);
 }
 
-std::vector<llama_token> tokenize_prompt(
-        const llama_vocab *vocab, const common_chat_prompt &prompt, size_t *question_start) {
+const PhotoSpan *Prompt::photo_at(size_t index) const {
+    for (const auto &span : photos) {
+        if (index >= span.begin && index < span.end) return &span;
+    }
+    return nullptr;
+}
+
+size_t Prompt::run_length(size_t from, size_t end) const {
+    for (const auto &span : photos) {
+        if (from < span.begin) return std::min(end, span.begin) - from;
+        if (from < span.end) return std::min(end, span.end) - from;
+    }
+    return end - from;
+}
+
+void Prompt::cut(size_t size) {
+    if (size >= tokens.size()) return;
+    tokens.resize(size);
+    pos.resize(size + 1);
+    while (!photos.empty() && photos.back().begin >= size) photos.pop_back();
+}
+
+std::string new_photo_mark() {
+    std::random_device random;
+    std::string mark = "<photo ";
+    for (int i = 0; i < 4; ++i) mark += std::to_string(random()) + (i < 3 ? "-" : ">");
+    return mark;
+}
+
+Prompt tokenize_prompt(const llama_vocab *vocab, const common_chat_prompt &prompt, const std::vector<PhotoMark> &photos) {
     // BOS and EOS go around the whole prompt, not around each part, unless the template already wrote BOS.
     bool add_special = true;
     const llama_token bos_tok = llama_vocab_bos(vocab);
@@ -91,17 +122,54 @@ std::vector<llama_token> tokenize_prompt(
         }
     }
 
-    std::vector<llama_token> tokens;
-    if (add_special && llama_vocab_get_add_bos(vocab)) tokens.push_back(bos_tok);
-    if (question_start != nullptr) *question_start = 0;
+    Prompt out;
+    llama_pos next = 0;
+    const auto add = [&](const std::vector<llama_token> &tokens) {
+        for (const llama_token token : tokens) {
+            out.tokens.push_back(token);
+            out.pos.push_back(next++);
+        }
+    };
+    const auto add_text = [&](const std::string &text, bool parse_special) {
+        if (!text.empty()) add(common_tokenize(vocab, text, /* add_special */ false, parse_special));
+    };
+    const auto add_photo = [&](const std::shared_ptr<const Photo> &photo) {
+        add(photo->before);
+        const size_t begin = out.tokens.size();
+        for (int32_t i = 0; i < photo->n_tokens; ++i) {
+            out.tokens.push_back(photo->stand_in(i));
+            out.pos.push_back(photo->grid.empty() ? next + i : next);
+        }
+        next += photo->n_pos;
+        out.photos.push_back({begin, out.tokens.size(), photo});
+        add(photo->after);
+    };
+
+    if (add_special && llama_vocab_get_add_bos(vocab)) add({bos_tok});
     for (const auto &part : prompt.parts) {
         // Roles and contents are both input, and a content follows its role, so the last one is the newest message.
-        if (question_start != nullptr && part.is_input()) *question_start = tokens.size();
-        const auto piece = common_tokenize(vocab, part.text, /* add_special */ false, /* parse_special */ !part.is_input());
-        tokens.insert(tokens.end(), piece.begin(), piece.end());
+        if (part.is_input()) out.question_start = out.tokens.size();
+        size_t from = 0;
+        while (part.is_input()) {
+            size_t at = std::string::npos;
+            const PhotoMark *found = nullptr;
+            for (const auto &p : photos) {
+                const size_t here = part.text.find(p.mark, from);
+                if (here < at) {
+                    at = here;
+                    found = &p;
+                }
+            }
+            if (found == nullptr) break;
+            add_text(part.text.substr(from, at - from), false);
+            add_photo(found->photo);
+            from = at + found->mark.size();
+        }
+        add_text(part.text.substr(from), !part.is_input());
     }
-    if (add_special && llama_vocab_get_add_eos(vocab)) tokens.push_back(llama_vocab_eos(vocab));
-    return tokens;
+    if (add_special && llama_vocab_get_add_eos(vocab)) add({llama_vocab_eos(vocab)});
+    out.pos.push_back(next);
+    return out;
 }
 
 } // namespace elvyn
