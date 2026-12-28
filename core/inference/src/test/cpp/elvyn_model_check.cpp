@@ -2,6 +2,7 @@
 // that a second question does not make the model read the first one again.
 // Run with scripts/check_mode_models.sh. It proves a file loads and answers on a computer, not how it runs on a phone.
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include "common.h"
 #include "elvyn_cores.h"
 #include "elvyn_cpu.h"
+#include "elvyn_photos.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "elvyn_sampler.h"
@@ -78,10 +80,75 @@ void print_memory() {
     }
 }
 
+// A red circle or a blue square on white, 640 x 480.
+std::vector<uint8_t> draw(bool circle) {
+    std::vector<uint8_t> rgb(640 * 480 * 3, 255);
+    for (int y = 0; y < 480; ++y) {
+        for (int x = 0; x < 640; ++x) {
+            const int dx = x - 320, dy = y - 240;
+            if (circle ? dx * dx + dy * dy > 140 * 140 : std::max(std::abs(dx), std::abs(dy)) > 130) continue;
+            uint8_t *at = &rgb[static_cast<size_t>(y * 640 + x) * 3];
+            at[0] = circle ? 220 : 20;
+            at[1] = 20;
+            at[2] = circle ? 20 : 220;
+        }
+    }
+    return rgb;
+}
+
+// Shows the model a picture the way the app does and returns its answer in small letters, or nothing.
+std::string look(llama_model *model, llama_context *ctx, const common_chat_templates *templates, const std::string &reader, bool circle) {
+    const llama_vocab *vocab = llama_model_get_vocab(model);
+    const auto rgb = draw(circle);
+    std::string why;
+    const auto start = std::chrono::steady_clock::now();
+    std::shared_ptr<const elvyn::Photo> photo = elvyn::read_photo(
+            model, reader, circle ? "circle" : "square", rgb.data(), 640, 480, static_cast<int32_t>(std::thread::hardware_concurrency()), &why);
+    if (photo == nullptr) {
+        fail("the photo cannot be read: " + why);
+        return {};
+    }
+    const std::chrono::duration<double> reading = std::chrono::steady_clock::now() - start;
+    std::printf("photo: %d tokens in %.1f s\n", photo->n_tokens, reading.count());
+
+    const std::vector<elvyn::PhotoMark> marks{{elvyn::new_photo_mark(), photo}};
+    common_chat_msg question;
+    question.role = "user";
+    question.content = marks[0].mark + "\nWhich shape is in this picture, and which color does it have? Answer in one short sentence.";
+    const auto prompt = elvyn::tokenize_prompt(vocab, elvyn::render_prompt(templates, {question}, false, nullptr), marks);
+    llama_memory_clear(llama_get_memory(ctx), true);
+    common_batch batch(ctx);
+    for (size_t at = 0, count = 0; at < prompt.tokens.size(); at += count) {
+        count = std::min<size_t>(128, prompt.run_length(at, prompt.tokens.size()));
+        batch.clear();
+        elvyn::add_to_batch(batch, prompt, at, count);
+        if (cores.process(batch) != 0) {
+            fail("a prompt with a photo does not decode");
+            return {};
+        }
+    }
+    elvyn::SamplerSettings sampling;
+    sampling.temperature = 0.0f;
+    sampling.repeat_penalty = 1.0f;
+    elvyn::Sampler sampler(vocab, sampling);
+    std::string answer;
+    for (llama_pos pos = prompt.pos.back(), i = 0; i < 64; ++i) {
+        const llama_token token = sampler.next(ctx);
+        if (llama_vocab_is_eog(vocab, token)) break;
+        answer += common_token_to_piece(ctx, token);
+        batch.clear();
+        batch.add(token, pos + i, 0, true);
+        if (cores.process(batch) != 0) break;
+    }
+    std::printf("answer: %s\n", answer.c_str());
+    std::transform(answer.begin(), answer.end(), answer.begin(), [](unsigned char c) { return std::tolower(c); });
+    return answer;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) return fail("usage: elvyn_model_check MODEL.gguf");
+    if (argc != 2 && argc != 3) return fail("usage: elvyn_model_check MODEL.gguf [PHOTO-READER.gguf]");
     const bool fast = elvyn::can_use_fast_cpu() && elvyn::use_fast_cpu(ELVYN_FAST_LIBRARY);
     if (elvyn::can_use_fast_cpu() && !fast) return fail("the fast maths library does not load");
     std::printf("fast maths library: %s, KleidiAI: %s\n", fast ? "yes" : "no", elvyn::kleidiai_in_use() ? "yes" : "no");
@@ -123,8 +190,9 @@ int main(int argc, char **argv) {
     if (!warnings.empty()) return fail("the app would not use this model's own template");
 
     const llama_vocab *vocab = llama_model_get_vocab(model);
-    size_t question_start = 0;
-    std::vector<llama_token> tokens = elvyn::tokenize_prompt(vocab, prompt, &question_start);
+    const elvyn::Prompt first = elvyn::tokenize_prompt(vocab, prompt);
+    size_t question_start = first.question_start;
+    std::vector<llama_token> tokens = first.tokens;
     const size_t first_size = tokens.size();
     elvyn::PromptCache cache;
     if (read_prompt(ctx, cache, tokens, question_start) != 0) return fail("the prompt does not decode");
@@ -162,7 +230,8 @@ int main(int argc, char **argv) {
     // While nobody waits, the app reads up to the next message, whose text is still open.
     next.content = "?";
     const auto open_prompt = elvyn::render_prompt(templates.get(), {rules, question, reply, next}, false, &warnings);
-    std::vector<llama_token> open_tokens = elvyn::tokenize_prompt(vocab, open_prompt, &question_start);
+    std::vector<llama_token> open_tokens = elvyn::tokenize_prompt(vocab, open_prompt).tokens;
+    question_start = elvyn::tokenize_prompt(vocab, open_prompt).question_start;
     open_tokens.resize(question_start);
     std::printf("ahead: ");
     const int kept = read_prompt(ctx, cache, open_tokens, question_start);
@@ -173,7 +242,8 @@ int main(int argc, char **argv) {
 
     next.content = "And what does pwd do?";
     const auto next_prompt = elvyn::render_prompt(templates.get(), {rules, question, reply, next}, false, &warnings);
-    const std::vector<llama_token> next_tokens = elvyn::tokenize_prompt(vocab, next_prompt, &question_start);
+    const std::vector<llama_token> next_tokens = elvyn::tokenize_prompt(vocab, next_prompt).tokens;
+    question_start = elvyn::tokenize_prompt(vocab, next_prompt).question_start;
     const int reused = read_prompt(ctx, cache, next_tokens, question_start);
     if (reused < 0) return fail("the second prompt does not decode");
     if (reused != static_cast<int>(open_tokens.size())) return fail("reading ahead did not help the next message");
@@ -182,6 +252,15 @@ int main(int argc, char **argv) {
         std::printf("speed check, %s: read %.1f, write %.1f tokens a second\n", m.name.c_str(), m.read_per_second, m.write_per_second);
     }
     print_memory();
+    if (argc == 3) {
+        const std::string circle = look(model, ctx, templates.get(), argv[2], true);
+        const std::string square = look(model, ctx, templates.get(), argv[2], false);
+        const auto has = [](const std::string &text, const char *word) { return text.find(word) != std::string::npos; };
+        if (!has(circle, "red") || !has(circle, "circle") || !has(square, "blue") || !has(square, "square")) {
+            return fail("the model does not see what is in the photo");
+        }
+        print_memory();
+    }
     std::printf("PASS\n");
     return 0;
 }

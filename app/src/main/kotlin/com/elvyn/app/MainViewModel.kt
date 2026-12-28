@@ -28,6 +28,7 @@ import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRevision
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageHit
+import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
@@ -60,6 +61,7 @@ import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.WorkModes
 import com.elvyn.core.security.ExportCrypto
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -88,6 +90,11 @@ data class ElvynUiState(
     val showArchivedConversations: Boolean = false,
     val activeConversationId: String? = null,
     val composerDraft: String = "",
+    val draftPhotos: List<DraftPhoto> = emptyList(),
+    /** The files on this phone with which models see photos, by id. */
+    val photoReaders: Set<String> = emptySet(),
+    /** Set when a photo was wanted and the model needs one more file to see it. */
+    val photoReaderRequest: Sight.NeedsReader? = null,
     val messages: List<ChatMessage> = emptyList(),
     val searchResults: List<MessageHit> = emptyList(),
     /** Projects without chats are not in here. */
@@ -151,6 +158,9 @@ data class ElvynUiState(
 ) {
     fun modelFor(mode: WorkMode): ModeModel =
         WorkModes.resolve(mode, chosenModeModels[mode], installedModels, loadedModel?.modelId, phoneMemory)
+
+    val sight: Sight
+        get() = Sight.of(Sight.answering(activeMode?.let(::modelFor), installedModels.find { it.id == loadedModel?.modelId }), photoReaders)
 
     /** Whether this phone can load a model with this much in memory, or null while that is not known. */
     fun fitOf(weights: Long, contextLength: Int): ModelFit? = phoneMemory?.let { ModelFit.onThisPhone(weights, contextLength, it) }
@@ -407,6 +417,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 projectDecisions = decisions,
                 documents = docs,
                 installedModels = models,
+                photoReaders = c.installedPhotoReaders(),
                 skills = skills,
                 tools = c.toolExecutor.listDefinitions(),
                 approvals = approvals,
@@ -743,9 +754,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendMessage(rawText: String) {
-        val text = rawText.trim()
-        if (text.isNotEmpty()) dispatchMessage(text, regenerate = false)
+        val photos = _state.value.draftPhotos
+        val text = rawText.trim().ifEmpty { if (photos.isEmpty()) return else "What is in this photo?" }
+        dispatchMessage(text, regenerate = false, photos)
     }
+
+    /** False when the model cannot see yet. Then the user is asked for the file it needs, or told that it cannot. */
+    fun mayAddPhoto(): Boolean = when (val sight = _state.value.sight) {
+        Sight.Ready -> {
+            val room = _state.value.draftPhotos.size < ContextAssembler.MOST_PHOTOS
+            if (!room) _state.update { it.copy(errorBanner = "A message can hold ${ContextAssembler.MOST_PHOTOS} photos.") }
+            room
+        }
+        is Sight.NeedsReader -> {
+            _state.update { it.copy(photoReaderRequest = sight) }
+            false
+        }
+        Sight.None -> {
+            val seeing = ModelCatalog.entries.filter { it.photoReader != null }.joinToString(" or ") { it.displayName.substringBefore(" (") }
+            _state.update { it.copy(errorBanner = "This model cannot see photos. Choose $seeing in Library.") }
+            false
+        }
+    }
+
+    fun dismissPhotoReader() = _state.update { it.copy(photoReaderRequest = null) }
+
+    fun downloadPhotoReader(wanted: Sight.NeedsReader) {
+        _state.update { it.copy(photoReaderRequest = null) }
+        startDownload(DownloadRequest(wanted.reader.downloadUrl, "Photos for ${wanted.entry.displayName}", wanted.entry.id, wanted.reader.expectedSha256, photoReader = true))
+    }
+
+    fun addPhoto(uri: Uri, fromCamera: Boolean = false) {
+        launchIo {
+            try {
+                val photo = DraftPhoto("photo_${UUID.randomUUID()}", Photos.shrink(app.contentResolver, uri))
+                _state.update { it.copy(draftPhotos = (it.draftPhotos + photo).take(ContextAssembler.MOST_PHOTOS)) }
+            } catch (_: Exception) {
+                _state.update { it.copy(errorBanner = "This photo could not be opened.") }
+            } finally {
+                if (fromCamera) Photos.deleteCameraPicture(app)
+            }
+        }
+    }
+
+    fun removeDraftPhoto(id: String) = _state.update { s -> s.copy(draftPhotos = s.draftPhotos.filterNot { it.id == id }) }
+
+    /** The stored copy of a photo in the chat. */
+    suspend fun loadPhoto(id: String): ByteArray? = withContext(Dispatchers.IO) { containerRef?.repository?.getPhoto(id) }
 
     /** Answers the last question again. The old answer stays stored beside the new one but is not sent to the model. */
     fun regenerateLast() {
@@ -753,7 +808,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dispatchMessage(question.content, regenerate = true)
     }
 
-    private fun dispatchMessage(text: String, regenerate: Boolean) {
+    private fun dispatchMessage(text: String, regenerate: Boolean, photos: List<DraftPhoto> = emptyList()) {
         val c = containerRef ?: return
         val before = _state.value
         if (before.isGenerating || before.loadingMode != null) return
@@ -765,15 +820,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(composerDraft = if (regenerate) it.composerDraft else text, modeDownloadRequest = modeModel.entry) }
             return
         }
+        // The model may have changed since the photo was picked.
+        if (photos.isNotEmpty() && before.sight != Sight.Ready) {
+            mayAddPhoto()
+            return
+        }
         // Claimed before anything runs, because a second tap can arrive before the first message is stored.
         val slot = c.generationController.claimTurn() ?: return
         val modelToLoad = (modeModel as? ModeModel.Installed)?.takeUnless { it.isLoaded }?.model
         if (modelToLoad != null) _state.update { it.copy(loadingMode = mode) }
-        if (!regenerate) updateComposerDraft("")
+        if (!regenerate) {
+            updateComposerDraft("")
+            _state.update { it.copy(draftPhotos = emptyList()) }
+        }
 
         launchIo {
             try {
-                answer(c, slot, before, text, regenerate, modelToLoad)
+                answer(c, slot, before, text, regenerate, modelToLoad, photos)
             } finally {
                 c.generationController.releaseTurn(slot)
                 if (modelToLoad != null) _state.update { it.copy(loadingMode = null) }
@@ -791,6 +854,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         text: String,
         regenerate: Boolean,
         modelId: String?,
+        photos: List<DraftPhoto>,
     ): RegeneratePlan? {
         val repo = c.repository
         val now = c.clock.nowMs()
@@ -817,9 +881,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             content = text,
             modelId = modelId,
             status = MessageStatus.COMPLETE,
+            attachments = photos.map { MessageAttachment(it.id, MessageAttachment.PHOTO, "Photo") },
             createdAtMs = now,
         )
-        if (!done(repo.insertMessage(question))) return null
+        if (!done(repo.insertQuestion(question, photos.associate { it.id to it.jpeg }))) return null
         if (branch.isEmpty() && conv.title == NEW_CONVERSATION_TITLE) {
             done(repo.renameConversation(conv.id, text.take(42)))
         }
@@ -833,13 +898,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         text: String,
         regenerate: Boolean,
         modelToLoad: InstalledModel?,
+        photos: List<DraftPhoto>,
     ) {
         val repo = c.repository
         var activeModel = c.inferenceCoordinator.loadedModel.value
-        val turn = storeQuestion(c, before, text, regenerate, modelToLoad?.id ?: activeModel?.modelId)
+        val turn = storeQuestion(c, before, text, regenerate, modelToLoad?.id ?: activeModel?.modelId, photos)
         if (turn == null) {
             // Nothing was stored, so give the text back unless something new was typed meanwhile.
             if (!regenerate && _state.value.composerDraft.isEmpty()) updateComposerDraft(text)
+            _state.update { if (it.draftPhotos.isEmpty()) it.copy(draftPhotos = photos) else it }
             refreshAll()
             return
         }
@@ -930,11 +997,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         val (pinnedHits, relevantHits) = memHits.partition { it.matchedBy == "PINNED_IDENTITY" }
         // The whole chat goes in; ContextAssembler decides how much of it fits.
-        val recentPairs = ChatTurnPlanner.history(turn.before)
+        val recentTurns = ChatTurnPlanner.history(turn.before)
+        val answeringId = activeModel.modelId
+        val sees = Sight.of(repo.listInstalledModels().find { it.id == answeringId }?.catalogId?.let(ModelCatalog::findById), c.installedPhotoReaders()) is Sight.Ready
 
         val summary = repo.getConversation(convId)?.rollingSummary
         val contextLength = activeModel.contextLength
-        fun assemble(message: String, history: List<Pair<String, String>>, withFinds: Boolean) = ContextAssembler.assemble(
+        fun assemble(message: String, photosHere: List<String>, history: List<PromptTurn>, withFinds: Boolean) = ContextAssembler.assemble(
             userMessage = message,
             projectName = proj?.name,
             projectInstructions = proj?.instructions,
@@ -950,10 +1019,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mood = PersonaMood.FOCUSED,
             modeInstructions = convSettings.workMode?.let(WorkModes::instructions),
             pinnedMemoryBlock = pinnedHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
-        )
+            photos = photosHere,
+        ).let { if (sees) it else it.copy(turns = it.turns.withoutPhotos()) }
 
-        val assembled = assemble(text, recentPairs, withFinds = true)
-        val turns = assembled.turns.map { PromptTurn(it.first, it.second) }
+        val assembled = assemble(text, userMsg.photoIds, recentTurns, withFinds = true)
         // The old answer gives way to the new one, also after loading a model has refreshed the list.
         _state.update { if (it.activeConversationId == convId) it.copy(messages = shown) else it }
         val started = c.generationController.startGeneration(
@@ -962,14 +1031,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             projectId = projId,
             parentUserMessageId = userMsg.id,
             modelId = activeModel.modelId,
-            turns = turns,
+            turns = assembled.turns,
             settings = convSettings,
             citations = assembled.usedCitations,
             memoryReceipts = memOutcome.receipts,
             // The Efficiency profile saves battery, so it only works when there is something to answer.
             nextTurns = if (convSettings.performanceProfile == PerformanceProfile.EFFICIENCY) null else { reply ->
-                assemble("?", recentPairs + ("user" to text) + ("assistant" to reply), withFinds = false)
-                    .turns.map { PromptTurn(it.first, it.second) }
+                assemble("?", emptyList(), recentTurns + PromptTurn("user", text, userMsg.photoIds) + PromptTurn("assistant", reply), withFinds = false).turns
             },
         )
         if (!done(started)) refreshAll()
@@ -1329,6 +1397,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launchIo
             }
             if (!done(c.repository.deleteInstalledModel(model.id))) return@launchIo
+            c.deleteUnusedPhotoReaders()
             _state.update { it.copy(statusBanner = "Removed '${model.displayName}'. All conversations and memories are retained.") }
             refreshAll()
         }

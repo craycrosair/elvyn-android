@@ -1,5 +1,7 @@
 package com.elvyn.app.selftest
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
 import android.util.Log
@@ -10,6 +12,7 @@ import com.elvyn.app.ElvynApplication
 import com.elvyn.app.ElvynContainer
 import com.elvyn.app.ElvynUiState
 import com.elvyn.app.MainViewModel
+import com.elvyn.app.Photos
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.DocumentParseStatus
 import com.elvyn.core.common.MemoryLayer
@@ -63,6 +66,7 @@ class SelfTestActivity : ComponentActivity() {
         documents()
         memories()
         projectChats()
+        photos()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
             val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transfer == null }.installedModels.first { it.id == MODEL }
@@ -151,6 +155,28 @@ class SelfTestActivity : ComponentActivity() {
             ui { vm.deleteConversation(chat) }
             await(10) { s -> s.conversations.none { it.id == chat } }
             "ok"
+        }
+    }
+
+    /** The small test model cannot see. scripts/check_mode_models.sh shows pictures to the models that can. */
+    private suspend fun photos() {
+        step("a photo is made small, and waits for a model that can see") {
+            val picture = Bitmap.createBitmap(3000, 1500, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(200, 30, 40)) }
+            SelfTestFiles.file(this, "wide.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val uri = SelfTestFiles.uri(this, "wide.png")
+            ui { vm.clearBanners(); vm.addPhoto(uri) }
+            val photo = await(20) { it.draftPhotos.size == 1 || it.errorBanner != null }.also { check(it.errorBanner == null) { it.errorBanner!! } }.draftPhotos.single()
+            val pixels = checkNotNull(Photos.pixels(photo.jpeg))
+            check(pixels.width == 1280 && pixels.height == 640 && pixels.rgb.size == 1280 * 640 * 3) { "${pixels.width} x ${pixels.height}" }
+            val (red, green, blue) = pixels.rgb.takeLast(3).map { it.toInt() and 0xFF }
+            check(red in 190..210 && green in 20..40 && blue in 30..50) { "$red $green $blue" }
+
+            ui { vm.sendMessage("what is this") }
+            await(10) { it.errorBanner?.contains("cannot see photos") == true }
+            check(state.draftPhotos.size == 1 && !state.isGenerating) { "the photo must wait in the composer" }
+            ui { vm.removeDraftPhoto(photo.id); vm.clearBanners() }
+            await(10) { it.draftPhotos.isEmpty() }
+            "${photo.jpeg.size} bytes"
         }
     }
 

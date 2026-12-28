@@ -63,10 +63,14 @@ internal object LlamaNativeBridge {
         copyWeights: Boolean,
     ): Int
     external fun nativeStopThrough(replyNumber: Long)
+    external fun nativeKnowsPhoto(id: String): Boolean
+    external fun nativeReadPhoto(id: String, reader: String, rgb: ByteArray, width: Int, height: Int): Int
     external fun nativeGenerateMessages(
         replyNumber: Long,
         roles: Array<String>,
         contents: Array<String>,
+        /** The photo ids of each message, one per line. Null when the prompt has no photo. */
+        photos: Array<String?>?,
         maxNewTokens: Int,
         timeoutMillis: Long,
         temperature: Float,
@@ -91,7 +95,10 @@ internal object LlamaNativeBridge {
  * Native library loading is deferred via lazy initialization so cold startup never stalls the first UI frame.
  * Native pointers never leave C++.
  */
-class LlamaCppEngine : InferenceEngine {
+class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine {
+    @Volatile
+    private var loadedModelId = ""
+
     @Volatile
     private var backendInited = false
     private var heat = 0 // guarded by this
@@ -199,6 +206,7 @@ class LlamaCppEngine : InferenceEngine {
         if (rc != 0) {
             return ElvynResult.Err(mapNativeError(rc))
         }
+        loadedModelId = modelId
         val nativeConfirmed = LlamaNativeBridge.nativeIsModelLoaded()
         if (!nativeConfirmed) {
             return ElvynResult.Err(ElvynError.NativeError(-3, "Native load returned OK, but native runtime reports no active model."))
@@ -295,19 +303,27 @@ class LlamaCppEngine : InferenceEngine {
         private val turns: List<PromptTurn>,
         private val settings: GenerationSettings,
     ) : NativeReply {
+        /** Why the photos of this prompt could not be read. The native side does not know it. */
+        private var photoError: ElvynError? = null
+
         override fun isAvailable(): Boolean = ensureNativeInit()
 
-        override fun generate(number: Long, handler: (String) -> Boolean): Int = callNative(
-            number,
-            object : NativeTokenCallback {
-                override fun onToken(piece: String): Boolean = handler(piece)
-            },
-        )
+        override fun generate(number: Long, handler: (String) -> Boolean): Int {
+            photoError = readPhotos(turns.flatMap { it.photos }, loadedModelId, photos, LlamaPhotos) { replyNumbers.isStopped(number) }
+            photoError?.let { return if (it is ElvynError.Cancelled) NativeStatus.CANCELLED else NativeStatus.PHOTO_MISSING }
+            return callNative(
+                number,
+                object : NativeTokenCallback {
+                    override fun onToken(piece: String): Boolean = handler(piece)
+                },
+            )
+        }
 
         fun callNative(number: Long, callback: NativeTokenCallback?): Int = LlamaNativeBridge.nativeGenerateMessages(
             replyNumber = number,
             roles = Array(turns.size) { turns[it].role },
             contents = Array(turns.size) { turns[it].content },
+            photos = if (turns.all { it.photos.isEmpty() }) null else Array(turns.size) { i -> turns[i].photos.takeIf { it.isNotEmpty() }?.joinToString("\n") },
             maxNewTokens = settings.maxNewTokens,
             timeoutMillis = settings.timeoutMillis,
             temperature = settings.temperature,
@@ -328,7 +344,14 @@ class LlamaCppEngine : InferenceEngine {
         }
 
         override fun error(code: Int, metrics: NativeReplyMetrics): ElvynError =
-            mapNativeError(code, metrics.stats.promptTokens, metrics.contextLength)
+            photoError ?: mapNativeError(code, metrics.stats.promptTokens, metrics.contextLength)
+    }
+
+    private object LlamaPhotos : NativePhotos {
+        override fun knows(photoId: String) = LlamaNativeBridge.nativeKnowsPhoto(photoId)
+        override fun read(photoId: String, reader: File, pixels: PhotoPixels) =
+            LlamaNativeBridge.nativeReadPhoto(photoId, reader.path, pixels.rgb, pixels.width, pixels.height)
+        override fun lastError() = LlamaNativeBridge.nativeGetLastErrorMessage()
     }
 
     private data class ParsedMetrics(

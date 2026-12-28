@@ -97,6 +97,8 @@ enum class PerformanceProfile(
 data class PromptTurn(
     val role: String,
     val content: String,
+    /** Ids of the photos that stand before the text. */
+    val photos: List<String> = emptyList(),
 )
 
 @Serializable
@@ -183,7 +185,11 @@ data class MessageAttachment(
     val displayName: String,
     val documentId: String? = null,
     val preview: String = "",
-)
+) {
+    companion object {
+        const val PHOTO = "PHOTO"
+    }
+}
 
 @Serializable
 data class ChatMessage(
@@ -202,7 +208,9 @@ data class ChatMessage(
     val citations: List<DocumentCitation> = emptyList(),
     val memoryReceipts: List<PersistenceReceipt> = emptyList(),
     val createdAtMs: Long,
-)
+) {
+    val photoIds: List<String> get() = attachments.filter { it.kind == MessageAttachment.PHOTO }.map { it.id }
+}
 
 /** A message found by search. [projectName] is null when its chat belongs to no project. */
 data class MessageHit(val message: ChatMessage, val projectName: String?)
@@ -453,6 +461,19 @@ data class GgufMetadata(
     val fromStorageBytes: Long = 0L,
 )
 
+/**
+ * The second file that some models need to see ("mmproj"). It is loaded only while a photo is read. Models that were
+ * made from the same one share it, so [id] names the file and not the model.
+ */
+@Serializable
+data class PhotoReader(
+    val id: String,
+    val sourceRepo: String,
+    val downloadUrl: String,
+    val expectedSizeBytes: Long,
+    val expectedSha256: String,
+)
+
 @Serializable
 data class ModelCatalogEntry(
     val id: String,
@@ -474,6 +495,8 @@ data class ModelCatalogEntry(
     val supportsThinkingTags: Boolean = false,
     val category: ModelCategory = ModelCategory.EVERYDAY,
     val verificationNote: String = "Upstream Hugging Face LFS SHA-256 catalog digest verified; load test required on device.",
+    /** Null when the model cannot see, or not with this version of ELVYN. */
+    val photoReader: PhotoReader? = null,
     /** See [GgufMetadata.fromStorageBytes]. The model check compares it with the real file. */
     val fromStorageBytes: Long = 0L,
 ) {

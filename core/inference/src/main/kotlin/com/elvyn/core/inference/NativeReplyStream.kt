@@ -61,6 +61,7 @@ internal object NativeStatus {
     const val CONTEXT_LIMIT = 9
     const val TIMEOUT = 11
     const val TOO_HOT = 12
+    const val PHOTO_MISSING = 13
 }
 
 internal fun nativeReplyStream(

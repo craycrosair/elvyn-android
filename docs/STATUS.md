@@ -4,11 +4,12 @@
 
 - **Verdict:** ready for testing on the phone, not release-ready. A first test version (`5a06c36`) runs on the target phone; the checks in [NEXT_WORK](NEXT_WORK.md) are open.
 - **Audit:** 36 findings. All high and medium ones are fixed with tests.
-- **Tests:** 149 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
+- **Photos:** Everyday, Pentest and Gemma 4 E2B can answer about photos after one more download (ADR-035). Not run on a phone.
+- **Tests:** 169 unit tests and 4 native tests pass. The native tests also run on an ARM processor in CI. The optimised app runs end to end on an emulator in CI (T-046).
 - **Size:** the unsigned release for phones is one APK of its own (ADR-023). See [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md) for the size by part.
 - **Speed:** newer phones use maths built for them (ADR-024). Measured on an ARM server only: about 3.5 times faster at reading a prompt, about 1.5 times at writing. A follow-up message reads only its own words, because the last reply is read while nobody waits (ADR-025). After Stop too, nothing old is read again.
 - **Speed and safety:** the engine now measures which cores are fastest while it writes, slows down when the phone is hot and loads without its fast copy when memory is short (ADR-027). What was tried and left out is in ADR-028. On an ARM server the kept threads alone write 3 to 15 percent faster. No phone number exists yet; the Speed Check in Settings makes one.
-- **Database:** schema version 3 (ADR-022). Upgrading is tested with real SQLCipher files on the emulator.
+- **Database:** schema version 4 (ADR-022, ADR-035). Upgrading is tested with real SQLCipher files on the emulator.
 - **Downloads:** go on when the app is left, closed or killed (ADR-031, T-057). The owner found the defect in the first run on the phone (BUG-054); the fix has not run there.
 - **Any phone:** one memory rule (`ModelFit`) decides what is offered, what a mode uses and what is loaded (ADR-032, BUG-055). Not run on a phone.
 - **Small phones:** Gemma 4 E2B and Ternary Bonsai 2 2B are in the catalog and stand in where the 4B model does not load (ADR-034). Tested on an ARM server only.

@@ -273,6 +273,7 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Trials | Five small models on GitHub's ARM server | 0 | Table in ADR-034. |
 | Change | Two catalog models, lazy reading, more kinds of models, early refusal | - | ADR-034, BUG-057. |
 | Tests | Unit tests outside the Android build | 0 | 152, all pass. |
+| Device | `adb` not available | - | No phone run. |
 
 ## 2026-12-28 — Replies That Finish When You Leave (BUG-056)
 
@@ -280,4 +281,13 @@ No Android SDK was available in this environment, so app builds and unit tests r
 |---|---|---:|---|
 | Change | `ReplyService`, `GenerationSessionController`, `MainActivity`, manifest | - | ADR-033. |
 | Tests | Unit tests outside the Android build | 0 | All pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Photos
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Trial | Qwen3.5 4B with its F16 photo reader on GitHub's ARM server | 0 | Read a newspaper page correctly. |
+| Change | Engine (`elvyn_photos`, `elvyn_photo_reader`), schema version 4, reader download, chat screen | - | ADR-035. |
+| Tests | Unit tests outside the Android build, native prompt and cache tests | 0 | 169 unit tests, all pass. |
 | Device | `adb` not available | - | No phone run. |

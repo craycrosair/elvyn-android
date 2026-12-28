@@ -15,10 +15,12 @@ endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 endif()
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 add_subdirectory("${LLAMA_SRC}" "${CMAKE_CURRENT_BINARY_DIR}/build-llama" EXCLUDE_FROM_ALL)
 
 set(ELVYN_CPP "${CMAKE_CURRENT_LIST_DIR}/../../main/cpp")
-add_executable(elvyn_prompt_test elvyn_prompt_test.cpp "${ELVYN_CPP}/elvyn_prompt.cpp")
+add_executable(elvyn_prompt_test elvyn_prompt_test.cpp "${ELVYN_CPP}/elvyn_prompt.cpp" "${ELVYN_CPP}/elvyn_photos.cpp")
 target_include_directories(elvyn_prompt_test PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
 target_link_libraries(elvyn_prompt_test PRIVATE llama llama-common)
 target_compile_options(elvyn_prompt_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -26,7 +28,8 @@ target_compile_options(elvyn_prompt_test PRIVATE -Wall -Wextra -Wno-unused-param
 enable_testing()
 add_test(NAME elvyn_prompt_test COMMAND elvyn_prompt_test "${LLAMA_SRC}/models")
 
-add_executable(elvyn_prompt_cache_test elvyn_prompt_cache_test.cpp "${ELVYN_CPP}/elvyn_prompt_cache.cpp")
+add_executable(elvyn_prompt_cache_test elvyn_prompt_cache_test.cpp "${ELVYN_CPP}/elvyn_prompt_cache.cpp"
+        "${ELVYN_CPP}/elvyn_prompt.cpp" "${ELVYN_CPP}/elvyn_photos.cpp")
 target_include_directories(elvyn_prompt_cache_test PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
 target_link_libraries(elvyn_prompt_cache_test PRIVATE llama llama-common)
 target_compile_options(elvyn_prompt_cache_test PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -77,10 +80,11 @@ add_test(NAME elvyn_reply_test COMMAND elvyn_reply_test)
 # Needs a downloaded model, so it is not part of ctest. Run it with scripts/check_mode_models.sh.
 add_executable(elvyn_model_check EXCLUDE_FROM_ALL elvyn_model_check.cpp "${ELVYN_CPP}/elvyn_prompt.cpp"
         "${ELVYN_CPP}/elvyn_prompt_cache.cpp" "${ELVYN_CPP}/elvyn_cpu.cpp" "${ELVYN_CPP}/elvyn_cores.cpp"
-        "${ELVYN_CPP}/elvyn_sampler.cpp" "${ELVYN_CPP}/elvyn_speed_tuner.cpp")
+        "${ELVYN_CPP}/elvyn_sampler.cpp" "${ELVYN_CPP}/elvyn_speed_tuner.cpp" "${ELVYN_CPP}/elvyn_photos.cpp"
+        "${ELVYN_CPP}/elvyn_photo_reader.cpp")
 # On an ARM computer it uses the same maths library as a phone, which takes ggml from this program.
 set_target_properties(elvyn_model_check PROPERTIES ENABLE_EXPORTS ON)
 add_dependencies(elvyn_model_check elvyn_fast)
 target_compile_definitions(elvyn_model_check PRIVATE ELVYN_FAST_LIBRARY="$<TARGET_FILE:elvyn_fast>")
 target_include_directories(elvyn_model_check PRIVATE "${ELVYN_CPP}" "${LLAMA_SRC}/common" "${LLAMA_SRC}/include")
-target_link_libraries(elvyn_model_check PRIVATE llama llama-common)
+target_link_libraries(elvyn_model_check PRIVATE llama llama-common mtmd)

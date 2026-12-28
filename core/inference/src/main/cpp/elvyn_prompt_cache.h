@@ -18,7 +18,8 @@ class PromptCache {
 public:
     // Brings the context back to the longest usable beginning of `prompt` and returns its length, which is always
     // smaller than the prompt because the last token has to be read again to get an answer.
-    size_t reuse(llama_context *ctx, const std::vector<llama_token> &prompt);
+    // `pos` holds the position of each token of the prompt; empty means that they are simply counted.
+    size_t reuse(llama_context *ctx, const std::vector<llama_token> &prompt, const std::vector<llama_pos> &pos = {});
 
     // Positions at which the caller must stop reading `prompt` and call save(). Empty when the model needs none.
     // `question_start` is where the newest message begins: the next prompt can differ from there on. When the prompt

@@ -27,6 +27,8 @@ data class DownloadRequest(
     /** Set for a model of the catalog, which knows the rest. */
     val catalogId: String? = null,
     val sha256: String? = null,
+    /** Set when not the model of [catalogId] is wanted, but the file with which it sees photos. */
+    val photoReader: Boolean = false,
 )
 
 data class ModelTransfer(
@@ -254,7 +256,7 @@ class ModelTransfers(
                     show(p)
                 }
                 if (result !is ElvynResult.Err || !worthRetrying(result.error)) {
-                    return end(result, if (wanted.sha256 != null) "Downloaded '%s' (SHA-256 verified). Tap Load to run." else "Downloaded '%s'. Run Load & test to activate.")
+                    return end(result, if (wanted.photoReader) "'%s' can see photos now." else if (wanted.sha256 != null) "Downloaded '%s' (SHA-256 verified). Tap Load to run." else "Downloaded '%s'. Run Load & test to activate.")
                 }
                 if (failures >= RETRY_AFTER_MS.size) return giveUpForNow(result.error)
                 waiting()

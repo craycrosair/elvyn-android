@@ -44,6 +44,9 @@ object GgufMetadataParser {
     private const val ROWS_FROM_STORAGE = "per_layer_token_embd.weight"
     private val READS_ROWS_FROM_STORAGE = setOf("gemma4")
     private const val MAX_TENSORS = 65_536L
+
+    /** What a photo reader calls itself. */
+    const val PHOTO_READER = "clip"
     private const val ARCHITECTURE = "general.architecture"
 
     private val FILE_TYPE_LABELS = mapOf(
@@ -136,7 +139,7 @@ object GgufMetadataParser {
      * Why the beginning of a file already shows that it cannot be used, or null while nothing speaks against it.
      * A download asks after its first megabyte, so nobody waits for gigabytes that are then thrown away.
      */
-    fun refuse(beginning: File): ElvynError? = try {
+    fun refuse(beginning: File, accepts: (kind: String) -> Boolean = ::isArchitectureSupported): ElvynError? = try {
         BufferedInputStream(FileInputStream(beginning), 64 * 1024).use { stream ->
             val reader = GgufReader(DataInputStream(stream))
             if (reader.readIntLE() != GGUF_MAGIC_LE) return ElvynError.CorruptModel("This is not a GGUF model file.")
@@ -147,7 +150,7 @@ object GgufMetadataParser {
             // The standard asks for this key first. A file that has another one there is judged when it is complete.
             if (firstKeyLength != ARCHITECTURE.length.toLong() || reader.readStringBytes(ARCHITECTURE.length) != ARCHITECTURE) return null
             val arch = reader.readValue(reader.readIntLE(), capture = true) as? String ?: return null
-            if (isArchitectureSupported(arch.trim())) null else ElvynError.UnsupportedArchitecture(arch.trim().take(64))
+            if (accepts(arch.trim())) null else ElvynError.UnsupportedArchitecture(arch.trim().take(64))
         }
     } catch (_: Exception) {
         null

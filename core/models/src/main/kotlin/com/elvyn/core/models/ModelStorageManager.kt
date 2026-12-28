@@ -11,6 +11,7 @@ import com.elvyn.core.common.IdGenerator
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.common.PhotoReader
 import com.elvyn.core.common.SystemClock
 import com.elvyn.core.common.UuidIdGenerator
 import com.elvyn.core.security.OfflineNetworkGate
@@ -208,6 +209,31 @@ class ModelStorageManager(
         onProgress = onProgress,
     )
 
+    /** The file with which [entry] sees photos. It is not a model, so the result must not be listed as one. */
+    suspend fun downloadPhotoReader(
+        entry: ModelCatalogEntry,
+        reader: PhotoReader,
+        consentToken: DownloadConsentToken,
+        onProgress: (TransferProgress) -> Unit = {},
+    ): ElvynResult<InstalledModel> = executeHttpsDownload(
+        modelId = reader.id,
+        catalogId = null,
+        displayName = entry.displayName,
+        publisher = entry.publisher,
+        sourceLabel = reader.sourceRepo,
+        license = entry.license,
+        downloadUrl = reader.downloadUrl,
+        filename = PHOTO_READER_FILE,
+        expectedSizeBytes = reader.expectedSizeBytes,
+        expectedSha256 = reader.expectedSha256,
+        consentToken = consentToken,
+        onProgress = onProgress,
+        accepts = { it == GgufMetadataParser.PHOTO_READER },
+    )
+
+    /** Where the photo reader is once it was downloaded completely. */
+    fun photoReaderFile(reader: PhotoReader) = File(modelsDir, "${reader.id}-$PHOTO_READER_FILE")
+
     /**
      * Explicit user-initiated download of a custom HTTPS GGUF URL (for example a Hugging Face resolve URL).
      */
@@ -282,6 +308,7 @@ class ModelStorageManager(
         consentToken: DownloadConsentToken,
         onProgress: (TransferProgress) -> Unit,
         partName: String = "$modelId-${sanitizeFileName(filename)}.part",
+        accepts: (kind: String) -> Boolean = GgufMetadataParser::isArchitectureSupported,
     ): ElvynResult<InstalledModel> = withContext(Dispatchers.IO) {
         val safeName = sanitizeFileName(filename)
         val partFile = File(downloadsDir, partName)
@@ -299,7 +326,7 @@ class ModelStorageManager(
             freeBytes = ::availableStorageBytes,
             headroomBytes = safetyHeadroomBytes,
             maxBytes = maxDownloadBytes,
-            refuse = GgufMetadataParser::refuse,
+            refuse = { GgufMetadataParser.refuse(it, accepts) },
         )
         try {
             val fetched = download.fetch(downloadUrl, expectedSizeBytes, !expectedSha256.isNullOrBlank()) { written, total ->
@@ -327,7 +354,7 @@ class ModelStorageManager(
                 return@withContext metaRes
             }
             val meta = (metaRes as ElvynResult.Ok).value
-            if (!GgufMetadataParser.isArchitectureSupported(meta.architecture)) {
+            if (!accepts(meta.architecture)) {
                 download.discard()
                 return@withContext ElvynResult.Err(ElvynError.UnsupportedArchitecture(meta.architecture))
             }
@@ -419,6 +446,7 @@ class ModelStorageManager(
 
     private companion object {
         const val MIB = 1024L * 1024L
+        const val PHOTO_READER_FILE = "photo-reader.gguf"
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

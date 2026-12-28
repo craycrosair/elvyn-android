@@ -7,7 +7,7 @@ package com.elvyn.core.database
  */
 object ElvynSchema {
     const val DATABASE_NAME = "elvyn_encrypted.db"
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 4
 
     val V1_STATEMENTS: List<String> = listOf(
         // 1. App settings (Strict Offline Mode persisted default = true)
@@ -494,7 +494,7 @@ object ElvynSchema {
     )
 
     /**
-     * Runs on new installs too, right after [V1_STATEMENTS], so both ways end with the same schema.
+     * Runs on new installs too, right after [V1_STATEMENTS], so both ways end with the same schema. So does every later one.
      *
      * - Search rows are removed by rowid. Finding them by an unindexed id read the whole search table, and a reply does
      *   that every 1.5 seconds while it is written. The insert triggers have always given both rows the same rowid.
@@ -527,4 +527,16 @@ object ElvynSchema {
         "ALTER TABLE approval_requests ADD COLUMN project_id TEXT",
         "UPDATE approval_requests SET status = 'EXPIRED' WHERE status = 'PENDING'",
     )
+
+    /**
+     * Photos in chats (ADR-035). They live in the encrypted database and go with their message. A row is one JPEG of a few
+     * hundred kilobytes: Android cannot read a row of two megabytes or more.
+     */
+    val V3_TO_V4_MIGRATION: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS message_photos (id TEXT PRIMARY KEY NOT NULL, message_id TEXT NOT NULL, jpeg BLOB NOT NULL, created_at_ms INTEGER NOT NULL, FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE)",
+        "CREATE INDEX IF NOT EXISTS idx_message_photos_message ON message_photos(message_id)",
+    )
+
+    /** What a new database needs after [V1_STATEMENTS], which already hold version 2. */
+    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION
 }
