@@ -243,4 +243,6 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Report | Owner, first run on the phone | - | A model download fails when the app is left. |
 | Tests | Unit tests outside the Android build | 0 | 149, 0 failed (138 before). |
 | Emulators | `scripts/emulator_download_test.sh` in CI | 0 | Passed on Android 9, 13, 14 and 16 with commit `a8b55d4`: the 1.9 GB file went on in every step and matched its digest. Before the second job, Android 14 did not continue after a killed process. |
+| Repeats | The same test, several times on Android 14 | 1 | `b300015` sometimes stayed stopped after a second kill. Cause in ADR-031. |
+| Comparison | Five kills with the screen off, old and new app | 0 | `b300015`: up to 225 s until it went on, and once not within 240 s. `ccff859`: 35 of 35 kills recovered in 4 to 100 s (5 runs on Android 14, 2 on Android 16), and opening the app continued the download in all 7 runs. |
 | Device | `adb` not available | - | The fix has not run on the phone. |

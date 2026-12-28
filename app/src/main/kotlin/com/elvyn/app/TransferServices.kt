@@ -70,6 +70,7 @@ class AndroidTransferKeeper(private val context: Context) : TransferKeeper {
 
     override fun release() {
         // The service sees for itself that nothing is left. Stopping it before its first line ran would end the app.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         scheduler.cancel(DownloadJobService.JOB_ID)
         scheduler.cancel(DownloadJobService.SPARE_JOB_ID)
         RestartReceiver.stopLooking(context)
