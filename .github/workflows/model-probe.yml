@@ -5,42 +5,33 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  photos:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: |
+          for r in unsloth/Qwen3.5-4B-GGUF unsloth/Qwen3.5-4B-MTP-GGUF ggml-org/Qwen3.5-4B-GGUF ggml-org/Qwen3.5-2B-GGUF ggml-org/gemma-4-E2B-it-GGUF unsloth/Qwen3.5-2B-GGUF; do
+            python3 probe/find.py $r x 2>&1 | grep -i "INFO [^ ]\|mmproj\|q4_k_m\|Error" | tail -20 || true
+          done
       - run: ./scripts/bootstrap_native.sh
       - run: |
           sudo apt-get install -y clang lld ninja-build > /dev/null
           cmake -S third_party/llama.cpp -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_LLAMAFILE=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DGGML_CPU_KLEIDIAI=ON > /dev/null
-          cmake --build /tmp/b --target llama-server | tail -1
-          mkdir /tmp/out; cp /tmp/b/bin/llama-server /tmp/out
-      - uses: actions/upload-artifact@v4
-        with: { name: bin, path: /tmp/out, retention-days: 1 }
-  model:
-    needs: build
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        cfg:
-          - { n: bonsai-2b, r: prism-ml/Ternary-Bonsai-2-2B-gguf, f: '2B-Q2_0' }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
-        with: { name: bin, path: /tmp/bin }
-      - run: |
-          chmod +x /tmp/bin/*
-          url="$(python3 probe/find.py ${{ matrix.cfg.r }} '${{ matrix.cfg.f }}')"; echo "RESULT url $url"
-          curl -sfL --retry 3 -o /tmp/m.gguf "$url"; stat -c 'RESULT size %s' /tmp/m.gguf; sha256sum /tmp/m.gguf | sed 's/^/RESULT sha /'
-          python3 probe/run.py ${{ matrix.cfg.n }} 300 -v -m /tmp/m.gguf -t 4 --lazy-mode off
-          if [ -n "${{ matrix.cfg.lazy }}" ]; then
-            sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
-            python3 probe/run.py ${{ matrix.cfg.n }}-lazy 300 - -m /tmp/m.gguf -t 4 --lazy-mode on
-            python3 probe/run.py ${{ matrix.cfg.n }}-lazy-nocopy 100 - -m /tmp/m.gguf -t 4 --lazy-mode on --no-repack
-          fi
-          grep -i "lazy\|arch  \|file type\|repack\|kleidiai\|buffer size" /tmp/server.log | sort | uniq -c | head -40
+          cmake --build /tmp/b --target llama-mtmd-cli | tail -1
+          get() { curl -sfL --retry 3 -o "$2" "$(python3 probe/find.py "$1" "$3" 2>/dev/null)"; ls -l "$2"; }
+          try() { # label model mmproj extra
+            for img in third_party/llama.cpp/tools/mtmd/test-1.jpeg; do
+              /usr/bin/time -v /tmp/b/bin/llama-mtmd-cli -m $2 --mmproj $3 --image $img -p "What is in this picture? Read any large text in it. Answer in two sentences." -t 4 -c 4096 -n 120 --temp 0 -ctk q8_0 -ctv q8_0 -fa on --lazy-mode on "${@:4}" > /tmp/out.txt 2> /tmp/err.txt || true
+              echo "RESULT $1 ::" $(tr '\n' ' ' < /tmp/out.txt | tail -c 700)
+              grep -iE "encoded in|decoded in|image slice|prompt eval|eval time|Maximum resident|load time|n_tokens|error" /tmp/err.txt | sed "s/^/RESULT $1 /" | head -14
+            done
+          }
+          get unsloth/gemma-4-E2B-it-GGUF /tmp/g.gguf Q4_K_M; get unsloth/gemma-4-E2B-it-GGUF /tmp/gp.gguf 'mmproj-F16'
+          try gemma-e2b /tmp/g.gguf /tmp/gp.gguf
+          try gemma-e2b-140 /tmp/g.gguf /tmp/gp.gguf --image-max-tokens 140
+          rm /tmp/g.gguf /tmp/gp.gguf
+          get unsloth/Qwen3.5-4B-GGUF /tmp/q.gguf Q4_K_M; get unsloth/Qwen3.5-4B-GGUF /tmp/qp.gguf 'mmproj-F16'
+          try q4b-256 /tmp/q.gguf /tmp/qp.gguf --image-max-tokens 256
+          try q4b-512 /tmp/q.gguf /tmp/qp.gguf --image-max-tokens 512
