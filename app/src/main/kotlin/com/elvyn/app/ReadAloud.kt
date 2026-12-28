@@ -14,18 +14,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Reads text with a voice of this phone. Only voices that work without a network are used, because others send the text
- * to a server. Use it from one thread.
+ * Reads text with Coco's own voice where it is on this phone and knows the language, and with a voice of this phone
+ * otherwise. Only voices that work without a network are used, because others send the text to a server.
  */
-class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
+class ReadAloud(
+    context: Context,
+    /** Coco's own voice, or null while the voice of the phone is chosen. */
+    private val natural: () -> Natural? = { null },
+    private val onProblem: (String) -> Unit,
+) {
+    /** [name] is one of [NaturalVoice.VOICES]. */
+    class Natural(val voice: NaturalVoice, val name: String)
+
     private val app = context.applicationContext
     private val audio = app.getSystemService(AudioManager::class.java)
-    private val attributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANT)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        .setAudioAttributes(attributes)
+        .setAudioAttributes(SPEECH)
         .setOnAudioFocusChangeListener { change -> if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) stop() }
         .build()
 
@@ -34,6 +38,9 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
     private var ready = false
     private val waiting = ArrayDeque<String>()
     private var queued = 0
+
+    /** The one that reads what is [queued], or null for the voice of the phone. The other waits until it is done. */
+    private var reader: NaturalVoice? = null
     private var number = 0
 
     /** False while more text may come, so that a pause between two sentences does not look like the end. */
@@ -51,16 +58,51 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
         mutableSpeaking.value = messageId
         complete = !more
         audio.requestAudioFocus(focus)
-        if (text.isNotBlank()) add(messageId, text) else endIfDone()
+        if (text.isNotBlank()) add(messageId, text) else {
+            natural()?.voice?.warmUp()
+            endIfDone()
+        }
     }
 
     @Synchronized
     fun add(messageId: String, text: String) {
         if (mutableSpeaking.value != messageId || text.isBlank()) return
-        if (ready) say(text) else {
-            waiting += text
-            open()
+        waiting += text
+        next()
+    }
+
+    /** Hands on what waits, as long as the same voice reads it. */
+    private fun next() {
+        while (waiting.isNotEmpty()) {
+            val own = natural()
+            val language = own?.voice?.languageFor(waiting.first())
+            val by = own?.voice?.takeIf { language != null }
+            if (queued > 0 && by !== reader) return
+            if (by == null && !ready) return open()
+            reader = by
+            val text = waiting.removeFirst()
+            if (own != null && by != null && language != null) {
+                queued++
+                by.say(number, text, language, own.name, listener)
+            } else {
+                say(text)
+            }
         }
+    }
+
+    private val listener = object : NaturalVoice.Listener {
+        override fun onSaid(turn: Int) = ended("$turn")
+
+        /** The voice of the phone takes over, so nobody waits for a voice that never comes. */
+        override fun onBroken(turn: Int, texts: List<String>) = takeOver(turn, texts)
+    }
+
+    @Synchronized
+    private fun takeOver(turn: Int, texts: List<String>) {
+        if (turn != number) return
+        queued -= texts.size // another one may have come in since
+        waiting.addAll(0, texts)
+        next()
     }
 
     /** Nothing more comes for [messageId]. */
@@ -78,6 +120,8 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
         number++
         complete = true
         engine?.stop()
+        reader?.stop()
+        reader = null
         if (mutableSpeaking.value != null) audio.abandonAudioFocusRequest(focus)
         mutableSpeaking.value = null
     }
@@ -107,7 +151,7 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
             return fail(say(R.string.this_phone_has_no_voice_to_read))
         }
         ready = true
-        tts.setAudioAttributes(attributes)
+        tts.setAudioAttributes(SPEECH)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = Unit
             override fun onDone(id: String) = ended(id)
@@ -116,7 +160,7 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
             @Deprecated("Android still asks for it")
             override fun onError(id: String) = ended(id)
         })
-        while (waiting.isNotEmpty() && ready) say(waiting.removeFirst())
+        next()
     }
 
     private fun say(text: String) {
@@ -149,6 +193,7 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
     private fun ended(id: String) {
         if (id != "$number") return // of a text that was stopped
         queued--
+        if (queued <= 0) next()
         endIfDone()
     }
 
@@ -162,5 +207,12 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
     private fun fail(why: String) {
         stop()
         onProblem(why)
+    }
+
+    companion object {
+        val SPEECH: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
     }
 }

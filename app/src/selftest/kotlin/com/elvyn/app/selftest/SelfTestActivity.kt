@@ -14,7 +14,9 @@ import com.elvyn.app.ElvynContainer
 import com.elvyn.app.ElvynUiState
 import com.elvyn.app.MainViewModel
 import com.elvyn.app.ModelSharing
+import com.elvyn.app.PhoneSpeaker
 import com.elvyn.app.Photos
+import com.elvyn.app.ReadAloud
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.DocumentParseStatus
 import com.elvyn.core.common.GenerationSettings
@@ -76,6 +78,7 @@ class SelfTestActivity : ComponentActivity() {
         projectChats()
         photos()
         reading()
+        naturalVoice()
         meaning()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
@@ -231,6 +234,41 @@ class SelfTestActivity : ComponentActivity() {
             check(said == null || "voice" in said) { said!! }
             ui { vm.clearBanners() }
             said ?: "spoken"
+        }
+    }
+
+    /** Downloads the real file of 200 MB, lets it speak, and removes it again. The emulator is far slower than a phone. */
+    private suspend fun naturalVoice() {
+        step("a very short sound is heard to its end") {
+            val speaker = PhoneSpeaker(ReadAloud.SPEECH)
+            val heard = withContext(Dispatchers.IO) { List(2) { speaker.play(FloatArray(4_410) { i -> if (i / 50 % 2 == 0) 0.1f else -0.1f }, 44_100); speaker.finish() } }
+            speaker.close()
+            check(heard.all { it }) { "$heard" }
+            "$heard"
+        }
+        step("Coco's own voice downloads and speaks to the end") {
+            ui { vm.clearBanners(); vm.getNaturalVoice() }
+            await(300) { (it.hasNaturalVoice && it.transfer == null) || it.errorBanner != null }.let { check(it.hasNaturalVoice) { it.errorBanner.orEmpty() } }
+            val voice = container.naturalVoice
+            check(voice.languageFor("Good morning") != null && voice.languageFor("സുപ്രഭാതം") == null) { "the wrong languages" }
+            ui { vm.clearBanners(); vm.chooseVoice("M2") }
+            await(60) { it.spokenMessageId != null || it.errorBanner != null }
+            await(300) { it.spokenMessageId == null }
+            check(state.errorBanner == null && state.voice == "M2") { state.errorBanner.orEmpty() }
+            val pace = checkNotNull(voice.pace) { "another voice spoke" }
+            check(voice.languageFor("Good morning") != null) { "the voice gave up" }
+
+            val long = ChatMessage("long", "none", null, null, MessageRole.ASSISTANT, "This is a longer text. ".repeat(40), createdAtMs = 1)
+            ui { vm.toggleReadAloud(long) }
+            await(60) { it.spokenMessageId == "long" }
+            delay(1_000)
+            ui { vm.toggleReadAloud(long) }
+            await(5) { it.spokenMessageId == null }
+
+            ui { vm.removeNaturalVoice() }
+            await(20) { !it.hasNaturalVoice }
+            ui { vm.clearBanners() }
+            "%.1f s for a second of speech".format(pace)
         }
     }
 
@@ -550,7 +588,9 @@ class SelfTestActivity : ComponentActivity() {
         send(question)
         await(300) { !it.isGenerating }
         val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
-        check(stats.prefixReusedTokens > 300) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+        // How long the chat is depends on the story the model wrote, so what counts is how little of it was read again.
+        val again = stats.promptTokens - stats.prefixReusedTokens
+        check(stats.prefixReusedTokens > 200 && again < 70) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
         return "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens, first word after ${stats.ttftMs} ms"
     }
 
