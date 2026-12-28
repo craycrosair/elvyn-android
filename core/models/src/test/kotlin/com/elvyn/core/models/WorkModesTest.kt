@@ -55,7 +55,7 @@ class WorkModesTest {
     @Test
     fun modeUsesItsOwnModelAndSaysWhetherItMustBeLoaded() {
         val coding = installed("granite41-3b-q4km", catalogId = "granite41-3b-q4km")
-        val everyday = installed("qwen35-4b-q4km", catalogId = "qwen35-4b-q4km")
+        val everyday = installed("gemma4-e2b-q4km", catalogId = "gemma4-e2b-q4km")
         val both = listOf(everyday, coding)
         assertEquals(
             ModeModel.Installed(coding, isLoaded = false),
@@ -130,6 +130,16 @@ class WorkModesTest {
         assertEquals(WorkModes.defaultModel(WorkMode.CODING), WorkModes.modelFor(WorkMode.CODING, memory = null))
     }
 
+    /** The owner's choice of 2026-12-28. Qwen3.5 4B, the model before it, stays in the catalog for whoever chooses it. */
+    @Test
+    fun everydayUsesGemmaOnBigAndSmallPhonesAlike() {
+        for (total in listOf(3.7, 7.3, 11.0)) assertEquals("gemma4-e2b-q4km", WorkModes.modelFor(WorkMode.EVERYDAY, phone(total)).id)
+        val before = installed("qwen", catalogId = "qwen35-4b-q4km")
+        val gemma = WorkModes.defaultModel(WorkMode.EVERYDAY)
+        assertEquals(ModeModel.NeedsDownload(gemma), WorkModes.resolve(WorkMode.EVERYDAY, null, listOf(before), before.id, phone(11.0)))
+        assertEquals(ModeModel.Installed(before, isLoaded = true), WorkModes.resolve(WorkMode.EVERYDAY, before.id, listOf(before), before.id, phone(11.0)))
+    }
+
     @Test
     fun aSmallPhoneGetsAStandInThatItCanLoad() {
         val small = phone(3.7)
@@ -141,15 +151,15 @@ class WorkModesTest {
         assertEquals("two gigabytes", "bonsai2-2b-q20", WorkModes.modelFor(WorkMode.EVERYDAY, phone(1.9)).id)
 
         // The default is on the phone but cannot be loaded, so the mode must not pick it.
-        val tooBig = installed("big", catalogId = WorkModes.defaultModel(WorkMode.EVERYDAY).id)
+        val tooBig = installed("big", catalogId = WorkModes.defaultModel(WorkMode.CODING).id)
         assertEquals(
-            ModeModel.NeedsDownload(models.first()),
-            WorkModes.resolve(WorkMode.EVERYDAY, null, listOf(tooBig), loadedModelId = null, memory = small),
+            ModeModel.NeedsDownload(models[1]),
+            WorkModes.resolve(WorkMode.CODING, null, listOf(tooBig), loadedModelId = null, memory = small),
         )
-        val standIn = installed("small", catalogId = models.first().id)
+        val standIn = installed("small", catalogId = models[1].id)
         assertEquals(
             ModeModel.Installed(standIn, isLoaded = false),
-            WorkModes.resolve(WorkMode.EVERYDAY, null, listOf(tooBig, standIn), loadedModelId = null, memory = small),
+            WorkModes.resolve(WorkMode.CODING, null, listOf(tooBig, standIn), loadedModelId = null, memory = small),
         )
     }
 

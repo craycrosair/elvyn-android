@@ -19,7 +19,7 @@ sealed interface ModeModel {
 /**
  * Model, instructions and generation limits for each [WorkMode].
  *
- * The owner chose the three default models on 2026-12-27 (ADR-019). Any installed model can replace a default.
+ * The owner chose the default models: Coding and Pentest on 2026-12-27 (ADR-019), Everyday on 2026-12-28 (ADR-046). Any installed model can replace a default.
  * A phone that cannot load a default gets the best stand-in that it can load (ADR-032).
  */
 object WorkModes {
@@ -28,7 +28,7 @@ object WorkModes {
 
     fun defaultModel(mode: WorkMode): ModelCatalogEntry {
         val id = when (mode) {
-            WorkMode.EVERYDAY -> "qwen35-4b-q4km"
+            WorkMode.EVERYDAY -> "gemma4-e2b-q4km"
             WorkMode.CODING -> "granite41-3b-q4km"
             WorkMode.PENTEST -> "qwen35-4b-uncensored-q4km"
         }
@@ -37,7 +37,7 @@ object WorkModes {
 
     /** Smaller models for the same work, best first, for phones that cannot load [defaultModel]. */
     fun standIns(mode: WorkMode): List<ModelCatalogEntry> = when (mode) {
-        WorkMode.EVERYDAY -> listOf("gemma4-e2b-q4km", "qwen35-2b-q4km", "bonsai2-2b-q20", "qwen3-06b-q4km")
+        WorkMode.EVERYDAY -> listOf("qwen35-2b-q4km", "bonsai2-2b-q20", "qwen3-06b-q4km")
         WorkMode.CODING -> listOf("qwen25-coder-15b-q4km")
         WorkMode.PENTEST -> listOf("qwen3-17b-abliterated-q4km", "dolphin3-llama32-1b-q4km")
     }.map(::entry)

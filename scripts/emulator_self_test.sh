@@ -105,13 +105,15 @@ ui_checks() {
 
 # Nothing may be set before the tap, and the tap opens the phone's own clock (T-067).
 offered_timer() {
-    local front
+    local front _
     screen before-timer
     tap before-timer "Message for Coco" || return 1
-    adb shell input text "Set%sa%stimer%sfor%s10%sminutes"
-    sleep 1; screen timer-typed
+    type_text timer-typed "Set a timer for 10 minutes" || return 1
     tap timer-typed "Send message" || return 1
-    sleep 3; screen offer
+    for _ in 1 2 3 4 5 6; do # a slow emulator needs more than a moment
+        sleep 3; screen offer
+        if grep -qF "Timer for 10 minutes" "$OUT/offer.xml"; then break; fi
+    done
     expect "a timer is offered in the chat" offer "Timer for 10 minutes" || return 1
     tap offer "Open in clock" || return 1
     sleep 3
