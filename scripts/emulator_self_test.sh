@@ -84,7 +84,6 @@ ui_checks() {
     adb exec-out screencap -p > "$OUT/reply-later.png"
     if cmp -s "$OUT/reply-early.png" "$OUT/reply-later.png"; then echo "FAIL a reply moves on screen while it is written"; failed=1
     else echo "PASS a reply moves on screen while it is written"; fi
-    adb shell input keyevent KEYCODE_BACK # closes the keyboard
     leaves_while_replying || failed=1
     shared_text || failed=1
     return $failed
@@ -100,22 +99,38 @@ service_runs() { adb shell dumpsys activity services "$PKG" | grep -A25 "ReplySe
 notified() { adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 | grep -F "$1" > /dev/null; }
 
 # Android 14 stops an app about ten seconds after it left the screen. The reply must end all the same (T-059).
+# The small model may answer in a few words, and then there is nothing to go on. So it is asked up to four times.
 leaves_while_replying() {
-    local waited=0 failed=0
-    adb shell input keyevent KEYCODE_HOME; sleep 3
-    if service_runs && notified "Elvyn is writing your reply"; then echo "PASS a reply goes on after the app was left"
-    else
-        echo "FAIL a reply goes on after the app was left"; failed=1
-        adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" | head -10 || true
-        adb logcat -d | grep -E "$PKG|ForegroundService|ReplyService" | tail -20 | cut -c1-200 || true
-    fi
-    adb shell input keyevent KEYCODE_SLEEP
-    until notified "Your reply is ready" || notified "A reply stopped early"; do
-        sleep 5; waited=$((waited + 5))
-        if [ "$waited" -ge 400 ]; then break; fi
+    local waited=0 failed=1 attempt
+    for attempt in 1 2 3 4; do
+        adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
+        adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 2
+        screen "ask-$attempt"
+        if grep -qF "Stop generation" "$OUT/ask-$attempt.xml"; then tap "ask-$attempt" "Stop generation" || true; screen "ask-$attempt"; fi
+        tap "ask-$attempt" "Message for Elvyn" || return 1
+        adb shell input text "Write%sall%snumbers%sfrom%s1%sto%s900,%seach%son%sa%sline%sof%sits%sown."
+        sleep 1; screen "asked-$attempt"
+        tap "asked-$attempt" "Send message" || return 1
+        sleep 2
+        adb logcat -c
+        adb shell input keyevent KEYCODE_HOME; sleep 3
+        if ! { service_runs && notified "Elvyn is writing your reply"; }; then
+            echo "-- attempt $attempt: nothing was running 5 s after the question"
+            adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" | head -10 || true
+            adb logcat -d | grep -E "ReplyService|ForegroundService|ElvynLlama" | tail -12 | cut -c1-240 || true
+            continue
+        fi
+        adb shell input keyevent KEYCODE_SLEEP
+        waited=0
+        until notified "Your reply is ready" || notified "A reply stopped early"; do
+            sleep 5; waited=$((waited + 5))
+            if [ "$waited" -ge 400 ]; then echo "FAIL the reply did not end in the background ($waited s)"; break 2; fi
+        done
+        if [ "$waited" -ge 15 ]; then failed=0; break; fi
+        echo "-- attempt $attempt: the reply was too short to tell ($waited s)"
     done
-    if [ "$waited" -lt 400 ] && [ "$waited" -ge 15 ]; then echo "PASS it ended after $waited s with the screen off, and a notification says so"
-    else echo "FAIL the reply did not end in the background ($waited s)"; failed=1; fi
+    if [ "$failed" = 0 ]; then echo "PASS a reply goes on after the app was left, and a notification says that it ended after $waited s with the screen off"
+    else echo "FAIL a reply goes on after the app was left"; fi
     if service_runs; then echo "FAIL nothing keeps running after the reply"; failed=1; else echo "PASS nothing keeps running after the reply"; fi
     adb shell dumpsys activity services "$PKG" > "$OUT/services.txt"
     adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 > "$OUT/notifications.txt" || true
