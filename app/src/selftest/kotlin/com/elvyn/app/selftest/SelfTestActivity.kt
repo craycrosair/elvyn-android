@@ -52,6 +52,8 @@ class SelfTestActivity : ComponentActivity() {
                     "first" -> firstRun()
                     "second" -> afterProcessDeath()
                     "upgraded" -> afterUpgrade()
+                    "evening" -> evening()
+                    "morning" -> morning()
                     "download" -> startDownload()
                     "downloaded" -> downloadIsThere()
                     "import" -> startImport()
@@ -354,6 +356,29 @@ class SelfTestActivity : ComponentActivity() {
         }
     }
 
+    // scripts/emulator_self_test.sh leaves the app and starts the job of the night between these two.
+
+    private suspend fun evening() = step("a question can be left for the night, with all documents") {
+        ui { vm.newConversation() }
+        await(20) { it.messages.isEmpty() }
+        await(20) { it.installedModels.isNotEmpty() }
+        ui { vm.leaveForTonight(NIGHT_QUESTION, vm.nightModels().first(), readAll = true) }
+        await(20) { s -> s.nightQuestions.size == 1 && s.messages.lastOrNull()?.content == NIGHT_QUESTION }
+        check(!state.isGenerating)
+        "waiting"
+    }
+
+    private suspend fun morning() = step("the question of the night is answered") {
+        val messages = await(20) { s -> s.messages.any { it.content == NIGHT_QUESTION } }.messages
+        val answer = messages.last()
+        check(answer.role == MessageRole.ASSISTANT && answer.status in setOf(MessageStatus.COMPLETE, MessageStatus.INCOMPLETE)) { "${answer.status}: ${answer.content}" }
+        check(state.nightQuestions.isEmpty())
+        // The later phases expect the first chat to be the newest.
+        ui { vm.deleteConversation(answer.conversationId) }
+        await(20) { now -> now.conversations.none { it.id == answer.conversationId } }
+        answer.content.take(80).replace('\n', ' ')
+    }
+
     /** The version of the base branch ran the first phase. This one was then installed over it. */
     private suspend fun afterUpgrade() {
         step("the chats, documents and memories of the older version are still there") {
@@ -453,6 +478,7 @@ class SelfTestActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "ElvynSelfTest"
+        const val NIGHT_QUESTION = "Which bird is named in the documents?"
         const val MODEL = "qwen3-06b-q4km"
         const val LARGE_MODEL = "qwen35-2b-q80"
     }

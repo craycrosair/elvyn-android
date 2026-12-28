@@ -212,6 +212,19 @@ data class ChatMessage(
     val photoIds: List<String> get() = attachments.filter { it.kind == MessageAttachment.PHOTO }.map { it.id }
 }
 
+/**
+ * A question that is answered while the phone charges and nobody uses it. With [readAll] the model first reads every
+ * document of the project and keeps [notes]; [chunksRead] says how far it got, so that the next night goes on there.
+ */
+data class NightQuestion(
+    val messageId: String,
+    val modelId: String,
+    val readAll: Boolean,
+    val notes: String = "",
+    val chunksRead: Int = 0,
+    val tries: Int = 0,
+)
+
 /** A message found by search. [projectName] is null when its chat belongs to no project. */
 data class MessageHit(val message: ChatMessage, val projectName: String?)
 

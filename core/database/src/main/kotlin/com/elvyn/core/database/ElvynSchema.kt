@@ -8,7 +8,7 @@ package com.elvyn.core.database
 object ElvynSchema {
     /** From when the app was called ELVYN. Another name would open an empty database beside the old one. */
     const val DATABASE_NAME = "elvyn_encrypted.db"
-    const val SCHEMA_VERSION = 6
+    const val SCHEMA_VERSION = 7
 
     val V1_STATEMENTS: List<String> = listOf(
         // 1. App settings (Strict Offline Mode persisted default = true)
@@ -572,6 +572,15 @@ object ElvynSchema {
         "CREATE TRIGGER trg_meanings_doc_chunks_ad AFTER DELETE ON document_chunks BEGIN DELETE FROM meanings WHERE kind = 'document_chunks' AND row_id = old.rowid; END",
     )
 
+    /**
+     * Questions that wait for the night (ADR-042). A row goes with its question. The notes hold words of documents, so
+     * deleting any document empties them, and the documents that are left are read again.
+     */
+    val V6_TO_V7_MIGRATION: List<String> = listOf(
+        "CREATE TABLE night_questions (message_id TEXT PRIMARY KEY NOT NULL, model_id TEXT NOT NULL, read_all INTEGER NOT NULL, notes TEXT NOT NULL DEFAULT '', chunks_read INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE)",
+        "CREATE TRIGGER trg_night_documents_ad AFTER DELETE ON documents BEGIN UPDATE night_questions SET notes = '', chunks_read = 0; END",
+    )
+
     /** What a new database needs after [V1_STATEMENTS], which already hold version 2. */
-    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION + V4_TO_V5_MIGRATION + V5_TO_V6_MIGRATION
+    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION + V4_TO_V5_MIGRATION + V5_TO_V6_MIGRATION + V6_TO_V7_MIGRATION
 }

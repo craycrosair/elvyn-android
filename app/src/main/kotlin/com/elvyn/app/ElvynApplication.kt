@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,11 +57,23 @@ class ElvynApplication : Application() {
     private val activityLock = Any()
     private val startedActivityTokens = mutableSetOf<Int>()
 
-    private val isInForeground: Boolean get() = synchronized(activityLock) { startedActivityTokens.isNotEmpty() }
+    val isInForeground: Boolean get() = synchronized(activityLock) { startedActivityTokens.isNotEmpty() }
 
     /** On screen the same words are shown by the app itself. */
     fun announce(outcome: TransferOutcome) {
         if (!isInForeground) TransferNotifications(this).finished(outcome)
+    }
+
+    /** The work of the night that runs right now. */
+    @Volatile
+    var nightWork: Job? = null
+
+    fun announceNight(answered: Boolean) {
+        if (isInForeground) return
+        ReplyNotifications(this).ended(
+            if (answered) "The answer to your question is ready" to "It was written while the phone was charging."
+            else "A question for the night got no answer" to "Open the chat and ask it again.",
+        )
     }
 
     /** The same for a reply that ended while the app was not on screen. */
@@ -81,6 +94,7 @@ class ElvynApplication : Application() {
                 if (becameForeground) {
                     container?.inferenceCoordinator?.onAppForegroundChanged(true)
                     container?.transfers?.onAppVisible()
+                    nightWork?.cancel() // the phone's speed belongs to the user now
                     ReplyService.stop(this@ElvynApplication)
                     ReplyNotifications(this@ElvynApplication).clear()
                 }

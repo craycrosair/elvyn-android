@@ -53,9 +53,13 @@ import com.elvyn.core.database.ElvynDatabaseHelper
 import com.elvyn.core.database.ElvynDatabaseRepository
 import com.elvyn.core.database.MeaningText
 import com.elvyn.core.documents.LocalDocumentParser
+import com.elvyn.core.common.GenerationSettings
+import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceCoordinator
 import com.elvyn.core.inference.LlamaCppEngine
 import com.elvyn.core.inference.LlamaMeaningEngine
+import com.elvyn.core.inference.LoadedModelRuntimeInfo
 import com.elvyn.core.inference.PhotoPixels
 import com.elvyn.core.inference.PhotoSource
 import com.elvyn.core.memory.MemoryEngine
@@ -337,6 +341,7 @@ class ElvynContainer(
         for (skill in BuiltInSkills.all) {
             repository.upsertSkill(skill)
         }
+        if (repository.listNightQuestions().isNotEmpty()) NightJobService.schedule(appContext) // Android forgets jobs at a restart
         // At the start and after every reply there may be something new to read.
         appScope.launch { generationController.state.map { it.isGenerating }.distinctUntilChanged().collect { if (!it) meanings.catchUp() } }
         recordAudit("APP", "STARTUP", "INFO", "Initialized encrypted DB asynchronously; Strict Offline Mode=${offlinePolicy.strictOfflineMode}")
@@ -373,6 +378,39 @@ class ElvynContainer(
         } finally {
             token.revoke()
         }
+    }
+
+    /** Loads [model] and remembers that it did. Used by the screen and by the work of the night. */
+    suspend fun loadModel(model: InstalledModel, settings: GenerationSettings, runSmokeTest: Boolean, isRestore: Boolean): ElvynResult<LoadedModelRuntimeInfo> {
+        val config = EngineLoadConfig.fromSettings(settings).copy(copyWeights = mayCopyWeights(model.id), fromStorageBytes = model.metadata?.fromStorageBytes ?: 0L)
+        val res = inferenceCoordinator.loadOrSwitchModel(
+            modelId = model.id,
+            filePath = model.filePath,
+            contextLength = config.contextLength,
+            threads = config.threads,
+            runSmokeTest = runSmokeTest,
+            configOverride = config,
+            displayName = model.displayName,
+            isRestore = isRestore,
+        )
+        when (res) {
+            is ElvynResult.Ok -> {
+                val hasTrustedHash = !model.sha256.isNullOrBlank() && model.sha256.equals(model.expectedSha256, ignoreCase = true)
+                val info = res.value
+                repository.upsertInstalledModel(
+                    model.copy(
+                        verificationState = if (hasTrustedHash) ModelVerificationState.VERIFIED_HASH_AND_LOAD else ModelVerificationState.VERIFIED_LOAD_ONLY,
+                        verificationNote = "Loaded via ${info.backendDescription} in ${info.loadTimeMs} ms (ctx=${info.contextLength}, kv=${info.kvCacheType}, RSS=${info.rssMbAfterLoad} MiB).",
+                        isActive = true,
+                        lastUsedAtMs = clock.nowMs(),
+                    ),
+                )
+                repository.setActiveModel(model.id)
+            }
+            // The model that was loaded before had to make room first, so none is active now.
+            is ElvynResult.Err -> if (inferenceCoordinator.loadedModel.value == null) repository.setActiveModel(null)
+        }
+        return res
     }
 
     private fun installModel(model: InstalledModel): ElvynResult<Unit> {

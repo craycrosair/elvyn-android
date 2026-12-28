@@ -242,7 +242,7 @@ class CancelTransferReceiver : BroadcastReceiver() {
 
 internal val Service.elvyn get() = application as ElvynApplication
 
-private suspend fun ElvynApplication.awaitContainer(): ElvynContainer? =
+internal suspend fun ElvynApplication.awaitContainer(): ElvynContainer? =
     (containerState.first { it !is ContainerInitState.Initializing } as? ContainerInitState.Ready)?.container
 
 /** Returns when nothing runs any more. Every two seconds is enough for a notification. */

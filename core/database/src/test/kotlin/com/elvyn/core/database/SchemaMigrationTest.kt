@@ -285,12 +285,26 @@ class SchemaMigrationTest {
         assertTrue("nothing is left of deleted texts", read().isEmpty())
     }
 
+    /** Version 7: questions for the night. */
+    @Test
+    fun aNightQuestionGoesWithItsMessageAndForgetsDeletedDocuments() {
+        fillProjects()
+        val old = rows("SELECT rowid || id || content FROM messages ORDER BY rowid")
+        (ElvynSchema.AFTER_V2 - ElvynSchema.V2_TO_V3_MIGRATION.toSet()).forEach(::run)
+        assertEquals(old, rows("SELECT rowid || id || content FROM messages ORDER BY rowid"))
+        run("INSERT INTO night_questions(message_id,model_id,read_all,notes,chunks_read,created_at_ms) VALUES ('m1_1','x',1,'granite',2,1),('beacon','x',0,'',0,2)")
+        run("DELETE FROM documents WHERE id = 'd1'")
+        assertEquals("words of a deleted document do not stay", listOf("0"), rows("SELECT notes || chunks_read FROM night_questions WHERE message_id = 'm1_1'"))
+        run("DELETE FROM conversations WHERE id = 'beacon'")
+        assertEquals(listOf("m1_1"), rows("SELECT message_id FROM night_questions"))
+    }
+
     @Test
     fun aNewDatabaseAndAnUpgradedOneAreTheSame() {
         val schema = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
         createVersion2()
         migrate()
-        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION + ElvynSchema.V5_TO_V6_MIGRATION).forEach(::run)
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION + ElvynSchema.V5_TO_V6_MIGRATION + ElvynSchema.V6_TO_V7_MIGRATION).forEach(::run)
         val upgraded = rows(schema)
         DriverManager.getConnection("jdbc:sqlite::memory:").use { fresh ->
             fresh.createStatement().use { st -> (ElvynSchema.V1_STATEMENTS + ElvynSchema.AFTER_V2).forEach(st::execute) }

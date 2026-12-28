@@ -341,3 +341,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | `ActionFinder`, `OfferedActionCard`, a note to the model, one permission (`SET_ALARM`) | - | ADR-041. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 208, all pass, 8 of them new. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Questions For The Night
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `NightWork`, `NightJobService`, `NightDialog`, schema version 7; `TurnPrompt` and `ElvynContainer.loadModel` taken out of `MainViewModel`, so that both ways of answering share them | - | ADR-042. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 215, all pass, 7 of them new. |
+| Device | `adb` not available | - | No phone run. |

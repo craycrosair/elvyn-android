@@ -14,6 +14,7 @@ import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
+import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.RiskTier
 import net.zetetic.database.sqlcipher.SQLiteDatabase
@@ -319,6 +320,13 @@ class SqlCipherInstrumentedTest {
         assertTrue(repo.nearMessages(seen, null, limit = 10).any { it.message.id == "m2" })
         assertTrue(repo.nearMessages(seen, "elsewhere", limit = 10).isEmpty())
 
+        // Version 7: questions for the night (ADR-042).
+        val night = NightQuestion("m1", "model", readAll = true)
+        assertTrue(repo.putNightQuestion(night).isOk)
+        assertTrue(repo.putNightQuestion(night.copy(notes = "so far", chunksRead = 5, tries = 1)).isOk)
+        assertEquals(listOf(night.copy(notes = "so far", chunksRead = 5, tries = 1)), repo.listNightQuestions())
+        assertEquals("c1", repo.findMessage("m1")?.conversationId)
+
         val photo = ByteArray(300_000) { (it * 31).toByte() }
         val question = ChatMessage(
             "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 9,
@@ -333,6 +341,7 @@ class SqlCipherInstrumentedTest {
 
         assertTrue(repo.deleteConversation("c1").isOk)
         assertEquals("A deleted chat leaves no photo behind", null, repo.getPhoto("p1"))
+        assertTrue(repo.listNightQuestions().isEmpty())
         repo.forEachMeaning("messages") { _, _ -> throw AssertionError("A deleted chat leaves its meaning behind") }
     }
 

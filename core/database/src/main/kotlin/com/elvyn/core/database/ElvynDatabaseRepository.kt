@@ -38,6 +38,7 @@ import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.PersistenceReceipt
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.RiskTier
@@ -339,6 +340,9 @@ class ElvynDatabaseRepository(
         }
         return PersistenceReceipt("MESSAGE", msg.id, 1, msg.status.name, msg.createdAtMs)
     }
+
+    fun findMessage(id: String): ChatMessage? =
+        db.rawQuery("SELECT * FROM messages WHERE id = ?", arrayOf(id)).use { c -> if (c.moveToFirst()) c.toMessage() else null }
 
     fun listMessages(conversationId: String): List<ChatMessage> =
         db.rawQuery(
@@ -804,6 +808,41 @@ class ElvynDatabaseRepository(
         db.rawQuery("SELECT row_id, vector FROM meanings WHERE kind = ?", arrayOf(kind)).use { c -> while (c.moveToNext()) use(c.getLong(0), c.getBlob(1)) }
 
     fun clearMeanings(): ElvynResult<Unit> = dbCall { db.execSQL("DELETE FROM meanings") }
+
+    // --- Questions for the night ---
+
+    fun putNightQuestion(q: NightQuestion): ElvynResult<Unit> = dbCall {
+        db.execSQL(
+            "INSERT INTO night_questions(message_id, model_id, read_all, notes, chunks_read, tries, created_at_ms) VALUES (?,?,?,?,?,?,?) " +
+                "ON CONFLICT(message_id) DO UPDATE SET model_id = excluded.model_id, read_all = excluded.read_all, notes = excluded.notes, chunks_read = excluded.chunks_read, tries = excluded.tries",
+            arrayOf<Any>(q.messageId, q.modelId, if (q.readAll) 1 else 0, q.notes, q.chunksRead, q.tries, clock.nowMs()),
+        )
+    }
+
+    /** Oldest first. */
+    fun listNightQuestions(): List<NightQuestion> = db.rawQuery("SELECT * FROM night_questions ORDER BY created_at_ms, message_id", emptyArray()).use { c ->
+        buildList {
+            while (c.moveToNext()) add(
+                NightQuestion(
+                    messageId = c.getString(c.getColumnIndexOrThrow("message_id")),
+                    modelId = c.getString(c.getColumnIndexOrThrow("model_id")),
+                    readAll = c.getInt(c.getColumnIndexOrThrow("read_all")) == 1,
+                    notes = c.getString(c.getColumnIndexOrThrow("notes")),
+                    chunksRead = c.getInt(c.getColumnIndexOrThrow("chunks_read")),
+                    tries = c.getInt(c.getColumnIndexOrThrow("tries")),
+                ),
+            )
+        }
+    }
+
+    fun deleteNightQuestion(messageId: String): ElvynResult<Unit> = dbCall { db.delete("night_questions", "message_id = ?", arrayOf(messageId)) }
+
+    /** Every part of every document of the project, or of those without one, in reading order. */
+    fun documentParts(projectId: String?, skip: Int, limit: Int): List<Pair<String, String>> = db.rawQuery(
+        "SELECT d.display_name, c.content FROM document_chunks c JOIN documents d ON d.id = c.document_id " +
+            "WHERE c.project_id ${if (projectId != null) "= ?" else "IS NULL"} ORDER BY d.imported_at_ms, d.id, c.chunk_index LIMIT ? OFFSET ?",
+        listOfNotNull(projectId, limit.toString(), skip.toString()).toTypedArray(),
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
 
     // --- Models ---
 
