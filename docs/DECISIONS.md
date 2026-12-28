@@ -346,7 +346,8 @@
   | AMD Nitro-1-SD | 5.9 s | 7.9 GB | weak |
 
   Our own engine needs 6.0 to 6.1 s on that server for the same 12 pictures and at most 550 MB, which is the one-time preparation. For the Nothing Phone (2a) Plus that means roughly 10 to 20 s, **by calculation and not measured**.
-- **Engine:** Two files of our own on the ggml and llama.cpp that are in the app already. stable-diffusion.cpp would bring a second copy of ggml and many models that nobody needs.
+  On an Android 14 emulator (x86_64, without the fast maths of a phone) a picture took 26 s, the whole app held at most 681 MB, and a Stop was heard after 0.8 s.
+- **Engine:** Two files of our own on the ggml and llama.cpp that are in the app already. stable-diffusion.cpp would bring a second copy of ggml and many models that nobody needs. The app for phones grows by 287,316 bytes, from 17.65 to 17.94 MB unsigned.
 - **Files:** The makers publish no file that our engine reads, and the app may not host weights. So the phone downloads the original files, checks their digests and makes its own from them, half as large.
 - **Every picture is checked** by Marqo/nsfw-image-detection-384 before it is shown, and there is no setting to turn that off. The app can be used by anyone, also by children, and the image model has no limits of its own. Clearly sexual requests are refused before that.
 - **Marked as AI:** A shared or saved copy says inside that it was made with AI. It does not hold the request.

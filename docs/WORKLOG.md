@@ -409,6 +409,7 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Ask | The owner: "Can it generates images and generate voice and things like that", then "Build both" | - | The voice is ADR-050. |
 | Comparison | Four models, 12 requests, PyTorch on an ARM server in CI | 0 | MiniT2I compact chosen, ADR-051. |
 | Change | Picture engine, download, chat, share and save | - | [PICTURES](PICTURES.md). |
-| Tests | `elvyn_pictures_test`; unit tests and the whole app compiled outside the Android build | 0 | 322 unit tests pass. |
+| Tests | `elvyn_pictures_test`; unit tests and the whole app compiled outside the Android build | 0 | 323 unit tests pass. |
 | Real model | `check_picture_model.sh` with 12 requests on an ARM server with KleidiAI | 0 | 6.0 to 6.1 s each, at most 550 MB. |
 | Device | `adb` not available | - | No phone run. |
+| Emulator | `emulator_picture_test.sh` on Android 14 in CI, with the real download | 0 | Pictures of 26 s, one stopped, one in Hindi, one finished with the screen off, one made again after a kill, one shared, one saved. |
