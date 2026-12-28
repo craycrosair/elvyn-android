@@ -462,11 +462,11 @@ data class GgufMetadata(
 )
 
 /**
- * The second file that some models need to see ("mmproj"). It is loaded only while a photo is read. Models that were
- * made from the same one share it, so [id] names the file and not the model.
+ * A file that is downloaded for one ability and is not a chat model itself: the photo reader ("mmproj") that some models
+ * need to see, or the small model for search by meaning. Models can share one, so [id] names the file and not the model.
  */
 @Serializable
-data class PhotoReader(
+data class ExtraFile(
     val id: String,
     val sourceRepo: String,
     val downloadUrl: String,
@@ -496,7 +496,7 @@ data class ModelCatalogEntry(
     val category: ModelCategory = ModelCategory.EVERYDAY,
     val verificationNote: String = "Upstream Hugging Face LFS SHA-256 catalog digest verified; load test required on device.",
     /** Null when the model cannot see, or not with this version of ELVYN. */
-    val photoReader: PhotoReader? = null,
+    val photoReader: ExtraFile? = null,
     /** See [GgufMetadata.fromStorageBytes]. The model check compares it with the real file. */
     val fromStorageBytes: Long = 0L,
 ) {

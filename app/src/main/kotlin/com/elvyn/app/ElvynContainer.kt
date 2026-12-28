@@ -6,6 +6,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Build
 import android.os.Debug
+import android.os.PowerManager
 import com.elvyn.core.agent.AgentPersistence
 import com.elvyn.core.agent.AgentTaskRunner
 import com.elvyn.core.agent.AgentTaskStore
@@ -19,6 +20,7 @@ import com.elvyn.core.common.ApprovalRequest
 import com.elvyn.core.common.ApprovalStatus
 import com.elvyn.core.common.AuditEvent
 import com.elvyn.core.common.DecisionRecord
+import com.elvyn.core.common.DocumentCitation
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.LastExit
@@ -32,13 +34,15 @@ import java.net.URL
 import java.security.SecureRandom
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.MemoryRecord
+import com.elvyn.core.common.MemoryRetrievalHit
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MemoryRelation
 import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.OfflinePolicy
 import com.elvyn.core.common.PhoneMemory
-import com.elvyn.core.common.PhotoReader
+import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.RiskTier
 import com.elvyn.core.common.RuntimeMemorySnapshot
 import com.elvyn.core.common.SystemClock
@@ -47,9 +51,11 @@ import com.elvyn.core.common.ToolParameterSpec
 import com.elvyn.core.common.UuidIdGenerator
 import com.elvyn.core.database.ElvynDatabaseHelper
 import com.elvyn.core.database.ElvynDatabaseRepository
+import com.elvyn.core.database.MeaningText
 import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.InferenceCoordinator
 import com.elvyn.core.inference.LlamaCppEngine
+import com.elvyn.core.inference.LlamaMeaningEngine
 import com.elvyn.core.inference.PhotoPixels
 import com.elvyn.core.inference.PhotoSource
 import com.elvyn.core.memory.MemoryEngine
@@ -57,6 +63,8 @@ import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
 import com.elvyn.core.security.OfflineNetworkGate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -105,6 +113,42 @@ class ElvynContainer(
         },
     )
 
+    /** Search by what is meant, once the user got the file for it. */
+    val meanings = Meanings(
+        store = object : MeaningStore {
+            override fun unread(limit: Int) = repository.unreadMeanings(limit)
+            override fun put(texts: List<Pair<MeaningText, ByteArray>>) { repository.putMeanings(texts) }
+            override fun each(kind: String, use: (Long, ByteArray) -> Unit) = repository.forEachMeaning(kind, use)
+            override fun clear() { repository.clearMeanings() }
+        },
+        engine = LlamaMeaningEngine,
+        file = modelStorage.extraFile(ModelCatalog.MEANING),
+        scope = appScope,
+        mayRead = {
+            !generationController.state.value.isGenerating &&
+                ((appContext as? ElvynApplication)?.phoneHeat ?: 0) < PowerManager.THERMAL_STATUS_MODERATE &&
+                systemMemory().let { !it.lowMemory && it.availMem > MEANING_MEMORY_BYTES }
+        },
+    )
+
+    /** Messages that say something like [query] and are not in [found] already. */
+    fun similarMessages(query: String, projectId: String?, found: List<MessageHit>): List<MessageHit> {
+        val known = found.mapTo(HashSet()) { it.message.id }
+        return repository.nearMessages(meanings.near(query, "messages", Meanings.FOR_A_LIST), projectId, limit = 10).filter { it.message.id !in known }
+    }
+
+    fun findDocumentChunks(query: String, projectId: String?, limit: Int): List<DocumentCitation> = Meanings.together(
+        repository.searchDocumentChunksScoped(query, projectId, limit),
+        repository.nearDocumentChunks(meanings.near(query, "document_chunks", Meanings.FOR_A_PROMPT), projectId, Meanings.MOST_IN_A_PROMPT),
+        limit,
+    ) { it.chunkId }
+
+    fun findMemories(query: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit> = Meanings.together(
+        repository.searchMemoriesScoped(query, projectId, includeGlobalIdentity, limit),
+        repository.nearMemories(meanings.near(query, "memories", Meanings.FOR_A_PROMPT), projectId, includeGlobalIdentity, Meanings.MOST_IN_A_PROMPT),
+        limit,
+    ) { it.memory.id }
+
     /**
      * After something was deleted: what a model has read of it goes too. Without [chat] all of them go, because a memory
      * or a document can be in any. Does not wait, because a reply may be running.
@@ -119,7 +163,7 @@ class ElvynContainer(
     /** A photo reader is of no use without a model that reads with it. */
     fun deleteUnusedPhotoReaders() {
         val used = repository.listInstalledModels().mapNotNull { it.catalogId?.let(ModelCatalog::findById)?.photoReader?.id }
-        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { it.id !in used }.forEach { modelStorage.photoReaderFile(it).delete() }
+        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { it.id !in used }.forEach { modelStorage.extraFile(it).delete() }
     }
 
     private val photoSource = object : PhotoSource {
@@ -128,7 +172,7 @@ class ElvynContainer(
         override fun readerFor(modelId: String): ElvynResult<File> {
             val reader = repository.listInstalledModels().find { it.id == modelId }?.catalogId?.let(ModelCatalog::findById)?.photoReader
                 ?: return ElvynResult.Err(ElvynError.Validation("This model cannot see photos."))
-            val file = modelStorage.photoReaderFile(reader)
+            val file = modelStorage.extraFile(reader)
             if (!file.exists()) return ElvynResult.Err(ElvynError.Validation("The file for seeing photos is missing. Add a photo to download it again."))
             // The reader is copied into memory for a moment. Without room for it Android would close the app.
             val memory = phoneMemory()
@@ -194,7 +238,7 @@ class ElvynContainer(
         override fun findActiveByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?) =
             repository.findActiveMemoriesByEntityKey(entityKey, scope, projectId)
         override fun searchScoped(query: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int) =
-            repository.searchMemoriesScoped(query, projectId, includeGlobalIdentity, limit)
+            findMemories(query, projectId, includeGlobalIdentity, limit)
         override fun listPinnedIdentity() = repository.listPinnedIdentityMemories()
         override fun listAll(includeDeleted: Boolean) = repository.listMemories(includeDeleted = includeDeleted)
         override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId).also { if (it is ElvynResult.Ok) dropSavedChats() }
@@ -293,6 +337,8 @@ class ElvynContainer(
         for (skill in BuiltInSkills.all) {
             repository.upsertSkill(skill)
         }
+        // At the start and after every reply there may be something new to read.
+        appScope.launch { generationController.state.map { it.isGenerating }.distinctUntilChanged().collect { if (!it) meanings.catchUp() } }
         recordAudit("APP", "STARTUP", "INFO", "Initialized encrypted DB asynchronously; Strict Offline Mode=${offlinePolicy.strictOfflineMode}")
     }
 
@@ -312,11 +358,13 @@ class ElvynContainer(
         recordAudit("NETWORK", "USER_DOWNLOAD", "SECURITY", "Connecting to $host for the download of ${request.name}")
         return try {
             val entry = request.catalogId?.let(ModelCatalog::findById)
-            val reader = entry?.photoReader?.takeIf { request.photoReader }
-            if (request.photoReader && reader == null) {
-                ElvynResult.Err(ElvynError.NotFound("Photo reader", request.name))
+            val reader = entry?.photoReader?.takeIf { it.id == request.extraFile }
+            if (request.extraFile == ModelCatalog.MEANING.id) {
+                modelStorage.downloadExtraFile(ModelCatalog.MEANING, GgufMetadataParser.MEANING, request.name, "IBM", "Apache-2.0", token, onProgress)
             } else if (entry != null && reader != null) {
-                modelStorage.downloadPhotoReader(entry, reader, token, onProgress)
+                modelStorage.downloadExtraFile(reader, GgufMetadataParser.PHOTO_READER, entry.displayName, entry.publisher, entry.license, token, onProgress)
+            } else if (request.extraFile != null) {
+                ElvynResult.Err(ElvynError.NotFound("File", request.name))
             } else if (entry != null) {
                 modelStorage.downloadCatalogModel(entry, token, onProgress)
             } else {
@@ -332,15 +380,20 @@ class ElvynContainer(
             recordAudit("MODEL", "PHOTO_READER_ADDED", "INFO", "${model.displayName} can see photos (${model.fileSizeBytes} bytes)")
             return ElvynResult.Ok(Unit)
         }
+        if (model.id == ModelCatalog.MEANING.id) {
+            recordAudit("MODEL", "MEANING_ADDED", "INFO", "Search by meaning can be used (${model.fileSizeBytes} bytes)")
+            meanings.catchUp()
+            return ElvynResult.Ok(Unit)
+        }
         val saved = repository.upsertInstalledModel(model)
         if (saved is ElvynResult.Err) return saved
         recordAudit("MODEL", "ADDED", "INFO", "Added ${model.displayName} (${model.fileSizeBytes} bytes) from ${model.publisher}")
         return ElvynResult.Ok(Unit)
     }
 
-    /** The photo readers on this phone, by [PhotoReader.id]. */
+    /** The photo readers on this phone, by [ExtraFile.id]. */
     fun installedPhotoReaders(): Set<String> =
-        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { modelStorage.photoReaderFile(it).exists() }.map { it.id }.toSet()
+        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { modelStorage.extraFile(it).exists() }.map { it.id }.toSet()
 
     fun setStrictOfflineMode(enabled: Boolean) {
         offlinePolicy.setStrictOfflineMode(enabled)
@@ -434,7 +487,7 @@ class ElvynContainer(
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val hits = repository.searchMemoriesScoped(q, projectId, includeGlobalIdentity = true, limit = 8)
+                val hits = findMemories(q, projectId, includeGlobalIdentity = true, limit = 8)
                 val out = hits.map { "[${it.memory.layer.label}] ${it.memory.content} (id=${it.memory.id})" }
                 return ElvynResult.Ok(json.encodeToString(out) to null)
             }
@@ -448,7 +501,8 @@ class ElvynContainer(
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val hits = repository.searchMessages(q, projectId, limit = 8)
+                val byWords = repository.searchMessages(q, projectId, limit = 8)
+                val hits = (byWords + similarMessages(q, projectId, byWords)).take(8)
                 val out = hits.map { hit ->
                     // The same rule as the search on screen (AUD-014).
                     val source = if (projectId == null) " (${hit.projectName?.let { "project $it" } ?: "no project"})" else ""
@@ -466,7 +520,7 @@ class ElvynContainer(
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val hits = repository.searchDocumentChunksScoped(q, projectId, limit = 6)
+                val hits = findDocumentChunks(q, projectId, limit = 6)
                 return ElvynResult.Ok(json.encodeToString(hits) to null)
             }
         },
@@ -537,6 +591,8 @@ class ElvynContainer(
 
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
+        /** The search model needs far less, but nothing here may push out the user's other apps. */
+        private const val MEANING_MEMORY_BYTES = 700L * 1024 * 1024
         private const val KEY_DOWNLOAD = "download_in_progress"
         private const val KEY_SAVED_CHATS = "saved_chats_key"
         private const val PHOTO_WORK_BYTES = 200L * 1024 * 1024

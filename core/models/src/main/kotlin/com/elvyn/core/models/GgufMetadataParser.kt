@@ -47,6 +47,9 @@ object GgufMetadataParser {
 
     /** What a photo reader calls itself. */
     const val PHOTO_READER = "clip"
+
+    /** What the model for search by meaning calls itself. */
+    const val MEANING = "bert"
     private const val ARCHITECTURE = "general.architecture"
 
     private val FILE_TYPE_LABELS = mapOf(

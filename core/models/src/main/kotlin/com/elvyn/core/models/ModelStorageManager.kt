@@ -11,7 +11,7 @@ import com.elvyn.core.common.IdGenerator
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelVerificationState
-import com.elvyn.core.common.PhotoReader
+import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.SystemClock
 import com.elvyn.core.common.UuidIdGenerator
 import com.elvyn.core.security.OfflineNetworkGate
@@ -209,30 +209,33 @@ class ModelStorageManager(
         onProgress = onProgress,
     )
 
-    /** The file with which [entry] sees photos. It is not a model, so the result must not be listed as one. */
-    suspend fun downloadPhotoReader(
-        entry: ModelCatalogEntry,
-        reader: PhotoReader,
+    /** [file] is not a chat model, so the result must not be listed as one. [kind] is what it calls itself inside. */
+    suspend fun downloadExtraFile(
+        file: ExtraFile,
+        kind: String,
+        name: String,
+        publisher: String,
+        license: String,
         consentToken: DownloadConsentToken,
         onProgress: (TransferProgress) -> Unit = {},
     ): ElvynResult<InstalledModel> = executeHttpsDownload(
-        modelId = reader.id,
+        modelId = file.id,
         catalogId = null,
-        displayName = entry.displayName,
-        publisher = entry.publisher,
-        sourceLabel = reader.sourceRepo,
-        license = entry.license,
-        downloadUrl = reader.downloadUrl,
-        filename = PHOTO_READER_FILE,
-        expectedSizeBytes = reader.expectedSizeBytes,
-        expectedSha256 = reader.expectedSha256,
+        displayName = name,
+        publisher = publisher,
+        sourceLabel = file.sourceRepo,
+        license = license,
+        downloadUrl = file.downloadUrl,
+        filename = EXTRA_FILE,
+        expectedSizeBytes = file.expectedSizeBytes,
+        expectedSha256 = file.expectedSha256,
         consentToken = consentToken,
         onProgress = onProgress,
-        accepts = { it == GgufMetadataParser.PHOTO_READER },
+        accepts = { it == kind },
     )
 
-    /** Where the photo reader is once it was downloaded completely. */
-    fun photoReaderFile(reader: PhotoReader) = File(modelsDir, "${reader.id}-$PHOTO_READER_FILE")
+    /** Where [file] is once it was downloaded completely. */
+    fun extraFile(file: ExtraFile) = File(modelsDir, "${file.id}-$EXTRA_FILE")
 
     /**
      * Explicit user-initiated download of a custom HTTPS GGUF URL (for example a Hugging Face resolve URL).
@@ -446,7 +449,7 @@ class ModelStorageManager(
 
     private companion object {
         const val MIB = 1024L * 1024L
-        const val PHOTO_READER_FILE = "photo-reader.gguf"
+        const val EXTRA_FILE = "extra.gguf"
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

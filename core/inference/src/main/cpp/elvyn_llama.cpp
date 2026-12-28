@@ -23,6 +23,7 @@
 #include "common.h"
 #include "elvyn_cores.h"
 #include "elvyn_cpu.h"
+#include "elvyn_meaning.h"
 #include "elvyn_photos.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
@@ -903,6 +904,54 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeReadPhoto(
         s.set_last_error(std::string("The photo could not be read: ") + e.what());
         return STATUS_DECODE_FAILED;
     }
+}
+
+// The model for search by meaning has its own lock and thread, so a search need not wait for a reply.
+namespace {
+std::mutex meaning_mutex;
+std::unique_ptr<elvyn::MeaningModel> meaning_model;
+} // namespace
+
+JNIEXPORT jboolean JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningLoad(JNIEnv *env, jobject, jstring jpath, jint threads) {
+    if (!jpath) return JNI_FALSE;
+    if (auto &s = state(); !s.backend_initialized.load()) { // a running reply holds that lock
+        std::lock_guard<std::mutex> lock(s.mutex);
+        init_backend_locked(s);
+    }
+    std::lock_guard<std::mutex> lock(meaning_mutex);
+    try {
+        auto model = std::make_unique<elvyn::MeaningModel>();
+        if (!model->load(jstring_to_utf8_safe(env, jpath), std::clamp<jint>(threads, 1, 8))) return JNI_FALSE;
+        meaning_model = std::move(model);
+        return JNI_TRUE;
+    } catch (const std::exception &e) {
+        LOGE("The search model does not load: %s", e.what());
+        return JNI_FALSE;
+    }
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningOf(JNIEnv *env, jobject, jstring jtext) {
+    if (!jtext) return nullptr;
+    const std::string text = jstring_to_utf8_safe(env, jtext);
+    std::lock_guard<std::mutex> lock(meaning_mutex);
+    if (!meaning_model) return nullptr;
+    try {
+        const std::vector<int8_t> meaning = meaning_model->of(text);
+        if (meaning.empty()) return nullptr;
+        jbyteArray out = env->NewByteArray(static_cast<jsize>(meaning.size()));
+        if (out != nullptr) env->SetByteArrayRegion(out, 0, static_cast<jsize>(meaning.size()), meaning.data());
+        return out;
+    } catch (const std::exception &) {
+        return nullptr;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningFree(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(meaning_mutex);
+    meaning_model.reset();
 }
 
 // What was read of the current chat, in memory of its own that nativeFree gives back. Java's own memory is too small for

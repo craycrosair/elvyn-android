@@ -9,6 +9,8 @@ on:
       - core/inference/src/main/cpp/elvyn_prompt.cpp
       - core/inference/src/main/cpp/elvyn_prompt_cache.cpp
       - core/inference/src/main/cpp/elvyn_photos.cpp
+      - core/inference/src/main/cpp/elvyn_meaning.cpp
+      - core/inference/src/test/cpp/elvyn_meaning_check.cpp
       - core/inference/src/main/cpp/elvyn_photo_reader.cpp
       - core/inference/src/main/cpp/elvyn_cores.cpp
       - core/inference/src/main/cpp/elvyn_cpu.cpp
@@ -37,12 +39,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Empty means the default model of each mode. The others are in the catalog for a mode to use instead,
+        # Empty means the default model of each mode. meaning-... is the model for search by meaning. The others are in the catalog for a mode to use instead,
         # and the smaller models that modes use on phones with less memory (WorkModes.standIns).
         models:
           - ''
           - ling3-tiny-q4km ling3-tiny-uncensored-q4km
-          - gemma4-e2b-q4km bonsai2-2b-q20
+          - gemma4-e2b-q4km bonsai2-2b-q20 meaning-granite-107m
           - qwen35-2b-q4km qwen3-06b-q4km qwen25-coder-15b-q4km qwen3-17b-abliterated-q4km dolphin3-llama32-1b-q4km
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

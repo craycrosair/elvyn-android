@@ -7,7 +7,7 @@ package com.elvyn.core.database
  */
 object ElvynSchema {
     const val DATABASE_NAME = "elvyn_encrypted.db"
-    const val SCHEMA_VERSION = 5
+    const val SCHEMA_VERSION = 6
 
     val V1_STATEMENTS: List<String> = listOf(
         // 1. App settings (Strict Offline Mode persisted default = true)
@@ -558,6 +558,19 @@ object ElvynSchema {
         )
     }
 
+    /**
+     * What texts mean, for search by meaning (ADR-039). One row for each message, memory and document part that was read,
+     * kept outside their tables because it can be made again. A changed or deleted text takes its row with it.
+     */
+    val V5_TO_V6_MIGRATION: List<String> = listOf(
+        "CREATE TABLE meanings (kind TEXT NOT NULL CHECK(kind IN ('messages','memories','document_chunks')), row_id INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (kind, row_id)) WITHOUT ROWID",
+        "CREATE TRIGGER trg_meanings_messages_ad AFTER DELETE ON messages BEGIN DELETE FROM meanings WHERE kind = 'messages' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_messages_au AFTER UPDATE OF content ON messages WHEN old.content IS NOT new.content BEGIN DELETE FROM meanings WHERE kind = 'messages' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_memories_ad AFTER DELETE ON memories BEGIN DELETE FROM meanings WHERE kind = 'memories' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_memories_au AFTER UPDATE OF content ON memories WHEN old.content IS NOT new.content BEGIN DELETE FROM meanings WHERE kind = 'memories' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_doc_chunks_ad AFTER DELETE ON document_chunks BEGIN DELETE FROM meanings WHERE kind = 'document_chunks' AND row_id = old.rowid; END",
+    )
+
     /** What a new database needs after [V1_STATEMENTS], which already hold version 2. */
-    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION + V4_TO_V5_MIGRATION
+    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION + V4_TO_V5_MIGRATION + V5_TO_V6_MIGRATION
 }

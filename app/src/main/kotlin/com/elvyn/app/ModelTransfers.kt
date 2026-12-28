@@ -3,6 +3,7 @@ package com.elvyn.app
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.InstalledModel
+import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.TransferProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,8 +28,8 @@ data class DownloadRequest(
     /** Set for a model of the catalog, which knows the rest. */
     val catalogId: String? = null,
     val sha256: String? = null,
-    /** Set when not the model of [catalogId] is wanted, but the file with which it sees photos. */
-    val photoReader: Boolean = false,
+    /** Set when not a chat model is wanted, but the [com.elvyn.core.common.ExtraFile] with this id. */
+    val extraFile: String? = null,
 )
 
 data class ModelTransfer(
@@ -256,7 +257,15 @@ class ModelTransfers(
                     show(p)
                 }
                 if (result !is ElvynResult.Err || !worthRetrying(result.error)) {
-                    return end(result, if (wanted.photoReader) "'%s' can see photos now." else if (wanted.sha256 != null) "Downloaded '%s' (SHA-256 verified). Tap Load to run." else "Downloaded '%s'. Run Load & test to activate.")
+                    return end(
+                        result,
+                        when {
+                            wanted.extraFile == ModelCatalog.MEANING.id -> "Search now also finds what you mean. It reads your old chats while the phone is idle."
+                            wanted.extraFile != null -> "'%s' can see photos now."
+                            wanted.sha256 != null -> "Downloaded '%s' (SHA-256 verified). Tap Load to run."
+                            else -> "Downloaded '%s'. Run Load & test to activate."
+                        },
+                    )
                 }
                 if (failures >= RETRY_AFTER_MS.size) return giveUpForNow(result.error)
                 waiting()

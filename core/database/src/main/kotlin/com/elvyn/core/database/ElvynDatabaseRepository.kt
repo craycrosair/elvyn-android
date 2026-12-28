@@ -366,8 +366,14 @@ class ElvynDatabaseRepository(
     }
 
     /** Null as [projectId] searches every chat, also those of projects. */
-    fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<MessageHit> {
-        val found = ElvynQueries.found(query, "messages") ?: return emptyList()
+    fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<MessageHit> =
+        findMessages(ElvynQueries.found(query, "messages"), projectId, limit)
+
+    /** The messages among [near] that belong to the project, or to any chat without one. */
+    fun nearMessages(near: List<Near>, projectId: String?, limit: Int): List<MessageHit> = findMessages(ElvynQueries.found(near), projectId, limit)
+
+    private fun findMessages(found: ElvynQueries.Found?, projectId: String?, limit: Int): List<MessageHit> {
+        if (found == null) return emptyList()
         val args = (found.args + listOfNotNull(projectId, limit.toString())).toTypedArray()
         return db.rawQuery(found.sql + "\n" + ElvynQueries.searchMessages(inOneProject = projectId != null), args).use { c ->
             buildList { while (c.moveToNext()) add(MessageHit(c.toMessage(), c.nullableString("project_name"))) }
@@ -489,8 +495,13 @@ class ElvynDatabaseRepository(
         projectId: String?,
         includeGlobalIdentity: Boolean = true,
         limit: Int = 12,
-    ): List<MemoryRetrievalHit> {
-        val found = ElvynQueries.found(query, "memories") ?: return emptyList()
+    ): List<MemoryRetrievalHit> = findMemories(ElvynQueries.found(query, "memories"), "FTS5", projectId, includeGlobalIdentity, limit)
+
+    fun nearMemories(near: List<Near>, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit> =
+        findMemories(ElvynQueries.found(near), "MEANING", projectId, includeGlobalIdentity, limit)
+
+    private fun findMemories(found: ElvynQueries.Found?, how: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit> {
+        if (found == null) return emptyList()
 
         val (scopeClause, scopeArgs) = if (projectId != null) {
             if (includeGlobalIdentity) {
@@ -519,7 +530,7 @@ class ElvynDatabaseRepository(
         val records = db.rawQuery(sql, args).use { c ->
             c.toMemories { scores += c.getDouble(c.getColumnIndexOrThrow("fts_score")) }
         }
-        return records.mapIndexed { i, record -> MemoryRetrievalHit(record, scores[i], "FTS5") }
+        return records.mapIndexed { i, record -> MemoryRetrievalHit(record, scores[i], how) }
     }
 
     fun listPinnedIdentityMemories(): List<MemoryRecord> =
@@ -732,8 +743,14 @@ class ElvynDatabaseRepository(
         return db.rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(c.toDocument()) } }
     }
 
-    fun searchDocumentChunksScoped(query: String, projectId: String?, limit: Int = 6): List<DocumentCitation> {
-        val found = ElvynQueries.found(query, "document_chunks") ?: return emptyList()
+    fun searchDocumentChunksScoped(query: String, projectId: String?, limit: Int = 6): List<DocumentCitation> =
+        findDocumentChunks(ElvynQueries.found(query, "document_chunks"), projectId, limit)
+
+    fun nearDocumentChunks(near: List<Near>, projectId: String?, limit: Int): List<DocumentCitation> =
+        findDocumentChunks(ElvynQueries.found(near), projectId, limit)
+
+    private fun findDocumentChunks(found: ElvynQueries.Found?, projectId: String?, limit: Int): List<DocumentCitation> {
+        if (found == null) return emptyList()
         val sql = """
             ${found.sql}
             SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content, d.display_name, f.score
@@ -767,6 +784,26 @@ class ElvynDatabaseRepository(
     fun deleteDocument(documentId: String): ElvynResult<Unit> = dbCall {
         db.delete("documents", "id = ?", arrayOf(documentId))
     }
+
+    // --- Search by meaning ---
+
+    fun unreadMeanings(limit: Int): List<MeaningText> = buildList {
+        for (kind in ElvynQueries.MEANING_TABLES) {
+            if (size >= limit) break
+            db.rawQuery(ElvynQueries.unreadMeanings(kind), arrayOf((limit - size).toString())).use { c ->
+                while (c.moveToNext()) add(MeaningText(kind, c.getLong(0), c.getString(1)))
+            }
+        }
+    }
+
+    fun putMeanings(texts: List<Pair<MeaningText, ByteArray>>): ElvynResult<Unit> = dbTx {
+        for ((text, vector) in texts) db.execSQL(ElvynQueries.putMeaning(text.kind), arrayOf<Any>(vector, text.rowId, text.content))
+    }
+
+    fun forEachMeaning(kind: String, use: (rowId: Long, vector: ByteArray) -> Unit) =
+        db.rawQuery("SELECT row_id, vector FROM meanings WHERE kind = ?", arrayOf(kind)).use { c -> while (c.moveToNext()) use(c.getLong(0), c.getBlob(1)) }
+
+    fun clearMeanings(): ElvynResult<Unit> = dbCall { db.execSQL("DELETE FROM meanings") }
 
     // --- Models ---
 

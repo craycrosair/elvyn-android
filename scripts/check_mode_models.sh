@@ -24,6 +24,19 @@ cmake -S core/inference/src/test/cpp -B "$BUILD" \
 cmake --build "$BUILD" --target elvyn_model_check elvyn_fast --parallel "$(nproc)" | tail -n 1
 
 for id in "${IDS[@]}"; do
+    if [[ "$id" == meaning-* ]]; then
+        entry="$(sed -n "/id = \"$id\"/,/^    )/p" "$MODELS/ModelCatalog.kt")"
+        field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
+        file="$BUILD/$id.gguf"
+        echo "== $id"
+        cmake --build "$BUILD" --target elvyn_meaning_check --parallel "$(nproc)" | tail -n 1
+        curl -fsSL --retry 3 -o "$file" "$(field downloadUrl)"
+        [[ "$(stat -c %s "$file")" == "$(field expectedSizeBytes | tr -d '_L')" ]] || { echo "FAIL: the search model has another size" >&2; exit 1; }
+        sha256sum -c - <<< "$(field expectedSha256)  $file"
+        "$BUILD/elvyn_meaning_check" "$file" 2> "$BUILD/$id.log" || { tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+        rm -f "$file"
+        continue
+    fi
     entry="$(sed -n "/id = \"$id\"/,/^        ),/p" "$MODELS/ModelCatalog.kt")"
     field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
     url="$(field downloadUrl)"
