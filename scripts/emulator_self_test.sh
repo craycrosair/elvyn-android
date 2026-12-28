@@ -217,7 +217,19 @@ print(round(total / count, 2) if count > 500 else "none")
 PY
 }
 
-reads_motion() { adb shell dumpsys sensorservice | sed '/Previous Registrations/,$d' | grep -F "$PKG" > /dev/null; }
+reads_motion() { # Android lists who listens by the name of a class, which R8 shortens, and by the number of the app
+    local app
+    app=$(adb shell pm list packages -U "$PKG" | tr -d '\r' | sed -n "s/^package:$PKG uid:\([0-9]*\).*/\1/p")
+    adb shell dumpsys sensorservice | tr -d '\r' | sed '/Previous Registrations/,$d' > "$OUT/sensors.txt"
+    if [ -z "$app" ] || ! grep -q "active connections" "$OUT/sensors.txt"; then echo "FAIL the list of who reads the sensors can be read"; tail -5 "$OUT/sensors.txt"; return 2; fi
+    grep -E "uid $app( |$)" "$OUT/sensors.txt" > /dev/null
+}
+
+left_alone() { # when. Not being able to tell is a failure too.
+    local answer=0
+    reads_motion || answer=$?
+    if [ "$answer" = 1 ]; then echo "PASS the motion sensor is left alone $1"; else echo "FAIL the motion sensor is left alone $1"; return 1; fi
+}
 
 frames() { # what was drawn since the last call. The emulator draws without a graphics chip, so a phone is much faster.
     adb shell dumpsys gfxinfo "$PKG" | grep -E "Total frames|Janky frames:|50th percentile|90th percentile|99th percentile" | head -5 | tr -s ' \r\n' ' '
@@ -244,7 +256,7 @@ tilt() {
     local failed=0 left right middle x1 y1 x2 y2
     hold 0:6.94:6.94; sleep 12 # the middle settles
     screen coco-tilt
-    if reads_motion; then echo "PASS Coco reads the motion sensor while the app is in front"; else echo "FAIL Coco reads the motion sensor while the app is in front"; failed=1; fi
+    if reads_motion; then echo "PASS Coco reads the motion sensor while the app is in front"; else echo "FAIL Coco reads the motion sensor while the app is in front"; grep -A30 "active connections" "$OUT/sensors.txt" | head -40; failed=1; fi
     raw middle; hold 3.4:6.5:6.5; sleep 1; raw left; hold -3.4:6.5:6.5; sleep 1; raw right; hold 0:6.94:6.94
     left=$(hair_at left coco-tilt "Coco waves hello"); middle=$(hair_at middle coco-tilt "Coco waves hello"); right=$(hair_at right coco-tilt "Coco waves hello")
     if python3 -c "import sys; l, m, r = map(float, sys.argv[1:]); sys.exit(not (l < m - 1 and r > m + 1))" "$left" "$middle" "$right"; then
@@ -271,7 +283,7 @@ PY
     frames > /dev/null; rock 6; echo "-- frames while the phone turns: $(frames)" | tee -a "$OUT/coco-frames.txt"
 
     adb shell input keyevent KEYCODE_HOME; sleep 3
-    if reads_motion; then echo "FAIL the motion sensor is left alone when the app is not in front"; failed=1; else echo "PASS the motion sensor is left alone when the app is not in front"; fi
+    left_alone "when the app is not in front" || failed=1
     return $failed
 }
 
@@ -306,7 +318,7 @@ coco() {
     raw one; sleep 3; raw two; sleep 4; raw three
     if same_pixels one two && same_pixels one three; then echo "PASS Coco stands still when animations are off in Android"
     else echo "FAIL Coco stands still when animations are off in Android"; failed=1; fi
-    if reads_motion; then echo "FAIL the motion sensor is left alone when animations are off"; failed=1; else echo "PASS the motion sensor is left alone when animations are off"; fi
+    left_alone "when animations are off" || failed=1
     adb shell settings put global animator_duration_scale 1
 
     for try in 1 2 3 4 5 6; do
