@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -28,15 +29,17 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import com.elvyn.core.common.ExtraFile
-import com.elvyn.core.models.ModelCatalog
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.elvyn.core.common.ExtraFile
+import com.elvyn.core.common.sizeText
+import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
+import com.elvyn.core.models.ModelCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -120,11 +123,13 @@ private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license
         onDismissRequest = onDismiss,
         title = { Text(title, color = Elvyn.Text) },
         text = {
-            Text(
-                "$why It is downloaded once from huggingface.co.\n\n" +
-                    "Size: ${file.expectedSizeBytes / (1024 * 1024)} MiB\nLicense: $license\nSHA-256: ${file.expectedSha256}\n\n$promise",
-                color = Elvyn.Dim,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "$why It takes ${sizeText(file.expectedSizeBytes)} and is downloaded once from huggingface.co. $promise\n\nLicence: $license",
+                    color = Elvyn.Dim,
+                )
+                Details { Text("SHA-256: ${file.expectedSha256}", color = Elvyn.Dim) }
+            }
         },
         confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text("Download now", color = Elvyn.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },

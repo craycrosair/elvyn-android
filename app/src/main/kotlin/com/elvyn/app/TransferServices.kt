@@ -24,6 +24,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
+import com.elvyn.core.common.progressText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -298,7 +299,7 @@ class TransferNotifications(private val context: Context) {
         val text = when {
             progress == null || percent == null -> null
             progress.phase == "VERIFYING_HASH" -> "Checking the file, $percent%"
-            else -> "${progress.bytesTransferred / MIB} of ${progress.totalBytes / MIB} MiB"
+            else -> progressText(progress.bytesTransferred, progress.totalBytes)
         }
         fun base(title: String) = builder().setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title).setOngoing(true).setProgress(100, percent ?: 0, percent == null)

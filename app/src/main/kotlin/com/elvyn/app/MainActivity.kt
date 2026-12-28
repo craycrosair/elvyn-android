@@ -205,7 +205,7 @@ class MainActivity : ComponentActivity() {
                     if (state.initError != null) {
                         Box(Modifier.fillMaxSize().padding(Elvyn.Gutter), contentAlignment = Alignment.Center) {
                             Panel(fill = Elvyn.SurfaceHigh) {
-                                Text("Storage initialization failed", style = MaterialTheme.typography.titleLarge, color = Elvyn.Danger)
+                                Text("The storage could not be opened", style = MaterialTheme.typography.titleLarge, color = Elvyn.Danger)
                                 Text(state.initError.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                                 PrimaryAction("Retry", onClick = viewModel::retryInitialization, modifier = Modifier.fillMaxWidth())
                             }
@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize().padding(Elvyn.Gutter), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Coco Pocket AI", style = MaterialTheme.typography.headlineSmall, color = Elvyn.Text)
-                                Text("Unlocking encrypted local workspace…", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                                Text("Opening your chats…", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
                     } else if (state.locked) {

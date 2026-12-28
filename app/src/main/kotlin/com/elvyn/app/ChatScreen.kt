@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,19 +46,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,6 +84,8 @@ import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.WorkMode
+import com.elvyn.core.common.sizeText
+import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
@@ -281,15 +283,15 @@ fun ChatScreen(
                         },
                         label = when (state.inferenceState) {
                             InferenceState.LOADING -> "Loading model…"
-                            InferenceState.RESTORING -> "Restoring model…"
-                            InferenceState.PREFILLING -> "Prefilling prompt…"
-                            InferenceState.GENERATING -> "Generating locally"
-                            InferenceState.UNLOADING -> "Unloading model…"
-                            InferenceState.EVICTED_BY_SYSTEM -> "Reclaimed by Android"
-                            InferenceState.BACKGROUND_RESIDENT -> "Resident (background)"
-                            InferenceState.READY_RESIDENT -> if (state.strictOfflineMode) "Resident • Offline" else "Resident • Downloads open"
-                            InferenceState.ERROR -> "Runtime error"
-                            InferenceState.UNLOADED -> if (state.strictOfflineMode) "Unloaded • Offline" else "Unloaded"
+                            InferenceState.RESTORING -> "Loading model again…"
+                            InferenceState.PREFILLING -> "Reading your message…"
+                            InferenceState.GENERATING -> "Writing on this phone"
+                            InferenceState.UNLOADING -> "Closing model…"
+                            InferenceState.EVICTED_BY_SYSTEM -> "Closed by Android"
+                            InferenceState.BACKGROUND_RESIDENT -> "Ready"
+                            InferenceState.READY_RESIDENT -> if (state.strictOfflineMode) "Ready • Offline" else "Ready • Downloads allowed"
+                            InferenceState.ERROR -> "The model stopped"
+                            InferenceState.UNLOADED -> if (state.strictOfflineMode) "No model loaded • Offline" else "No model loaded"
                         },
                     )
                 }
@@ -324,13 +326,13 @@ fun ChatScreen(
                 glyph = Glyph.CHIP,
                 label = when {
                     loadedDisplayName != null ->
-                        "$loadedDisplayName • ${state.loadedModel?.kvCacheType ?: "F16"} • ${state.loadedModel?.contextLength ?: 4096} ctx"
+                        loadedDisplayName
                     state.inferenceState == InferenceState.EVICTED_BY_SYSTEM ->
-                        "Evicted • Tap to reload"
+                        "Closed by Android • Tap to load"
                     state.inferenceState == InferenceState.LOADING || state.inferenceState == InferenceState.RESTORING ->
                         "Loading model…"
                     state.installedModels.isNotEmpty() ->
-                        "Select model (${state.installedModels.size} installed)"
+                        "Choose a model (${state.installedModels.size})"
                     else ->
                         "No model • Tap to add"
                 },
@@ -429,7 +431,7 @@ fun ChatScreen(
                     Panel(fill = Elvyn.Surface) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill(
-                                text = if (state.inferenceState == InferenceState.PREFILLING) "PREFILLING PROMPT" else "GENERATING",
+                                text = if (state.inferenceState == InferenceState.PREFILLING) "READING" else "WRITING",
                                 color = Elvyn.Warning,
                             )
                             if (loadedDisplayName != null) {
@@ -451,7 +453,7 @@ fun ChatScreen(
                             )
                         } else {
                             Text(
-                                if (state.inferenceState == InferenceState.PREFILLING) "Evaluating prompt on local CPU…" else "Decoding response tokens…",
+                                if (state.inferenceState == InferenceState.PREFILLING) "Reading your message…" else "Writing the first words…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Elvyn.Dim,
                             )
@@ -689,7 +691,7 @@ fun ChatScreen(
                     } else {
                         if (state.conversations.isEmpty()) {
                             item {
-                                Text("No conversations in this scope yet.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                                Text("No chats here yet.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
                         items(state.conversations, key = { "conv_${it.id}" }) { c ->
@@ -758,10 +760,10 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Elvyn.Gutter, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Local Models", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
+                Text("Models on this phone", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
                 if (state.installedModels.isEmpty()) {
                     Text(
-                        "No local GGUF model installed yet. Download a verified model or import one from phone storage.",
+                        "There is no model on this phone yet. Download one in Library, or open a model file you already have.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
@@ -773,8 +775,8 @@ fun ChatScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(mdl.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${mdl.metadata?.architecture ?: "?"} • ${mdl.fileSizeBytes / (1024 * 1024)} MiB",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = Elvyn.Mono),
+                                        sizeText(mdl.fileSizeBytes),
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = Elvyn.Dim,
                                     )
                                 }
@@ -788,7 +790,7 @@ fun ChatScreen(
                         }
                     }
                 }
-                QuietAction("Open full Model Library", onClick = { showModelSheet = false; onNavigate("LIBRARY") }, modifier = Modifier.fillMaxWidth())
+                QuietAction("All models in Library", onClick = { showModelSheet = false; onNavigate("LIBRARY") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(16.dp))
             }
         }
@@ -1025,9 +1027,9 @@ private fun EmptyChatWorkspace(
     onSelectPrompt: (String) -> Unit,
 ) {
     val starters = listOf(
-        "Summarize the key principles of offline-first SQLCipher storage.",
-        "Remember I prefer concise Kotlin examples with clear tests.",
-        "Give a 3-point plan to structure my active project cleanly.",
+        "Explain how a rainbow forms, in simple words.",
+        "Remember that I like short answers.",
+        "Help me plan my week in three steps.",
     )
     var confirmDownload by remember { mutableStateOf<ModelCatalogEntry?>(null) }
     Column(
@@ -1037,9 +1039,9 @@ private fun EmptyChatWorkspace(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = if (mode != null) "${mode.label} mode"
-                else if (loadedModelName != null) "Ready on $loadedModelName"
+                else if (loadedModelName != null) "Ready with $loadedModelName"
                 else if (activeProjectName != null) "Workspace: $activeProjectName"
-                else "Local encrypted workspace",
+                else "What can I help you with?",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Elvyn.Text,
             )
@@ -1047,9 +1049,9 @@ private fun EmptyChatWorkspace(
                 text = if (modeModel != null) {
                     modeModelLine(modeModel)
                 } else if (loadedModelName != null) {
-                    "Conversations, indexed docs, and 8-layer memory run locally and survive model switches."
+                    "Everything stays on this phone. Your chats and memories stay when you change the model."
                 } else {
-                    "No model is currently loaded in RAM. Pick or import a GGUF file in Library to generate replies offline."
+                    "Coco needs a model to answer. Pick a mode, or choose a model yourself."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Elvyn.Dim,
@@ -1079,13 +1081,13 @@ private fun EmptyChatWorkspace(
             }
         } else if (modeModel == null && loadedModelName == null) {
             if (installedCount > 0) {
-                PrimaryAction("Load an installed model ($installedCount)", onClick = onOpenModels, modifier = Modifier.fillMaxWidth())
+                PrimaryAction("Choose a model on this phone ($installedCount)", onClick = onOpenModels, modifier = Modifier.fillMaxWidth())
             } else {
-                PrimaryAction("Choose or import a GGUF model", onClick = onOpenLibrary, modifier = Modifier.fillMaxWidth())
+                PrimaryAction("Get a model", onClick = onOpenLibrary, modifier = Modifier.fillMaxWidth())
             }
         }
 
-        Text("SUGGESTED PROMPTS", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+        Text("TRY ONE OF THESE", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
         for (prompt in starters) {
             Panel(
                 onClick = { onSelectPrompt(prompt) },
@@ -1113,7 +1115,7 @@ internal fun modeModelLine(target: ModeModel): String = when (target) {
         if (target.isLoaded) "${target.model.displayName} is loaded"
         else "${target.model.displayName}, loads when you send a message"
     is ModeModel.NeedsDownload ->
-        "${target.entry.displayName}, needs a ${target.entry.expectedSizeBytes / (1024 * 1024)} MiB download"
+        "${target.entry.displayName}, needs a download of ${sizeText(target.entry.expectedSizeBytes)}"
 }
 
 @Composable
@@ -1216,15 +1218,8 @@ private fun ChatMessageItem(
                 }
             }
 
-            message.generationDiagnostics?.let { d ->
-                if (d.finishReason.name != "MODEL_END_TOKEN" || d.effectiveOutputBudget < d.requestedOutputBudget) {
-                    Text(
-                        "${d.finishReason.name} · ${d.actualGeneratedTokenCount}/${d.effectiveOutputBudget} output · ${d.promptTokenCount} prompt · ${d.availableContext} context available" +
-                            (d.budgetReductionReason?.let { " · $it" } ?: ""),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = Elvyn.Mono),
-                        color = Elvyn.TertiaryReadable,
-                    )
-                }
+            endedEarly(message.generationDiagnostics?.finishReason)?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium, color = Elvyn.Warning)
             }
 
             if (!message.thinkingContent.isNullOrBlank()) {
@@ -1269,11 +1264,21 @@ private fun ChatMessageItem(
                 val decSpeed = if (st.decodeMs > 0) "%.1f tok/s".format(st.decodeTokPerSec) else "—"
                 val preSpeed = if (st.promptEvalMs > 0) "%.1f tok/s".format(st.promptTokPerSec) else "—"
                 val reuseNote = if (st.prefixReusedTokens > 0) " (reused ${st.prefixReusedTokens})" else ""
-                Text(
-                    "in ${st.promptTokens}$reuseNote ($preSpeed) • out ${st.decodeTokens} ($decSpeed) • TTFT ${st.ttftMs} ms • peak ${st.peakRssMb} MiB",
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = Elvyn.Mono, fontSize = 11.sp),
-                    color = Elvyn.TertiaryReadable,
-                )
+                Details {
+                    Text(
+                        "in ${st.promptTokens}$reuseNote ($preSpeed) • out ${st.decodeTokens} ($decSpeed) • TTFT ${st.ttftMs} ms • peak ${st.peakRssMb} MiB",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = Elvyn.Mono, fontSize = 11.sp),
+                        color = Elvyn.TertiaryReadable,
+                    )
+                    message.generationDiagnostics?.let { d ->
+                        Text(
+                            "${d.finishReason.name} · ${d.actualGeneratedTokenCount}/${d.effectiveOutputBudget} output · ${d.promptTokenCount} prompt · ${d.availableContext} context available" +
+                                (d.budgetReductionReason?.let { " · $it" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = Elvyn.Mono),
+                            color = Elvyn.TertiaryReadable,
+                        )
+                    }
+                }
             }
         }
     }

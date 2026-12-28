@@ -232,10 +232,10 @@ class GenerationSessionController(
                             ) {
                                 finalStatus = MessageStatus.INCOMPLETE
                                 errorMsg = when (ev.finishReason) {
-                                    GenerationFinishReason.CONTEXT_LIMIT -> "Response incomplete: context limit reached."
-                                    GenerationFinishReason.TIMEOUT -> "Response incomplete: generation timed out."
+                                    GenerationFinishReason.CONTEXT_LIMIT -> "The reply stopped because this chat is full. Start a new chat to go on."
+                                    GenerationFinishReason.TIMEOUT -> "The reply stopped because it took too long."
                                     GenerationFinishReason.TOO_HOT -> "The reply stopped because the phone is too hot. Let it cool down, then ask for the rest."
-                                    else -> "Response incomplete: output token limit reached. Continue by asking for the next part."
+                                    else -> "The reply reached its longest length. Ask for the next part."
                                 }
                             }
                             synchronized(bufLock) {

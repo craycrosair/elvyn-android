@@ -353,7 +353,7 @@ class ElvynContainer(
      */
     private suspend fun downloadModel(request: DownloadRequest, onProgress: (TransferProgress) -> Unit): ElvynResult<InstalledModel> {
         val host = try { URL(request.url).host } catch (e: MalformedURLException) {
-            return ElvynResult.Err(ElvynError.Validation("Invalid model URL: ${e.message}", "url"))
+            return ElvynResult.Err(ElvynError.Validation("This link does not work: ${e.message}", "url"))
         }
         val consent = offlinePolicy.issueUserDownloadConsent(host, NetworkPurpose.MODEL_DOWNLOAD_USER_INITIATED, allowDuringStrictOffline = true)
         val token = when (consent) {

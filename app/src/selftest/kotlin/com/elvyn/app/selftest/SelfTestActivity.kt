@@ -188,7 +188,7 @@ class SelfTestActivity : ComponentActivity() {
             ui { vm.searchMessages("zebra") }
             val left = await(10) { it.searchResults.size == 1 }.searchResults.single()
             check(left.message.content == "zebra lantern one" && left.projectName == null) { left.toString() }
-            check(state.errorBanner == null || "GGUF" in state.errorBanner!!) { state.errorBanner!! }
+            check(state.errorBanner == null || "no model is loaded" in state.errorBanner!!) { state.errorBanner!! }
             val chat = left.message.conversationId
             ui { vm.deleteConversation(chat) }
             await(10) { s -> s.conversations.none { it.id == chat } }

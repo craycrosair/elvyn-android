@@ -65,8 +65,8 @@ enum class PerformanceProfile(
     val maxAutoContext: Int,
 ) {
     PERFORMANCE(
-        label = "Performance",
-        summary = "Allows every core and more RAM for speed; more heat.",
+        label = "Fastest",
+        summary = "Uses every core and more memory. Fastest, and warms the phone most.",
         defaultThreadsCap = 8,
         batchSize = 512,
         ubatchSize = 256,
@@ -75,7 +75,7 @@ enum class PerformanceProfile(
     ),
     BALANCED(
         label = "Balanced",
-        summary = "Balances speed, Q8 KV-cache RAM savings, and thermals.",
+        summary = "Fast, without warming the phone too much.",
         defaultThreadsCap = 6,
         batchSize = 256,
         ubatchSize = 128,
@@ -83,8 +83,8 @@ enum class PerformanceProfile(
         maxAutoContext = 4096,
     ),
     EFFICIENCY(
-        label = "Efficiency",
-        summary = "Lower CPU threads and compact KV cache for battery & low RAM.",
+        label = "Save battery",
+        summary = "Slower, for a phone that is low on battery or memory.",
         defaultThreadsCap = 2,
         batchSize = 128,
         ubatchSize = 64,
@@ -447,9 +447,9 @@ enum class ModelVerificationState {
 @Serializable
 enum class ModelCategory(val label: String) {
     EVERYDAY("Everyday"),
-    LIGHTWEIGHT("Lightweight"),
+    LIGHTWEIGHT("Small"),
     CODING("Coding"),
-    LESS_RESTRICTIVE("Less Restrictive"),
+    LESS_RESTRICTIVE("Fewer refusals"),
     REASONING("Reasoning"),
 }
 
@@ -674,10 +674,10 @@ data class SkillDetail(
 @Serializable
 enum class PersonaMood(val aiStatusLabel: String) {
     IDLE("Ready offline"),
-    CONTENT("Saved & synced locally"),
-    CURIOUS("Retrieving context"),
-    SLEEPY("Model unloaded"),
-    FOCUSED("Generating locally"),
+    CONTENT("Saved on this phone"),
+    CURIOUS("Looking things up"),
+    SLEEPY("No model loaded"),
+    FOCUSED("Writing"),
     WORRIED("Needs attention"),
 }
 
