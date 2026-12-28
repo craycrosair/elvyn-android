@@ -636,8 +636,7 @@ class SelfTestActivity : ComponentActivity() {
         }
         step("removing the picture maker keeps the pictures") {
             ui { vm.pictures.remove() }
-            await(20) { !it.makesPictures }
-            check(container.modelStorage.pictureFiles.sizeBytes == 0L)
+            await(20) { !it.makesPictures && container.modelStorage.pictureFiles.sizeBytes == 0L } // the first is already so between the two files
             check(vm.loadPhoto(lastReply().photoIds.single()) != null)
             "ok"
         }

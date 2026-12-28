@@ -424,6 +424,7 @@
     <string name="coco_is_making_your_picture">Coco is making your picture</string>
     <string name="the_picture_was_not_finished">This picture was not finished, because the app was closed. Tap Regenerate to make it again.</string>
     <string name="here_is_your_picture">Here is your picture: %1$s</string>
+    <string name="coco_understood">Coco understood: %1$s</string>
     <string name="picture_that_coco_made">Picture that Coco made</string>
     <string name="coco_does_not_make_such_pictures">Coco does not make sexual pictures. Describe something else.</string>
     <string name="the_picture_may_show_nudity">The finished picture looked as if it shows nudity, so it was deleted. That can be a mistake. Tap Regenerate, or describe it differently.</string>

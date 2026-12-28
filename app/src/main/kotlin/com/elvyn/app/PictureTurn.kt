@@ -37,7 +37,11 @@ internal suspend fun pictureOf(
     if (PictureWish.isUnfit(words)) return MadePicture(say(R.string.coco_does_not_make_such_pictures))
     if (!onProgress(0, 0)) return stopped
     return when (val made = make(words)) {
-        is PictureResult.Done -> MadePicture(say(R.string.here_is_your_picture, wish), jpeg(made))
+        is PictureResult.Done -> MadePicture(
+            // A small chat model can get it wrong, and then the picture shows something else.
+            say(R.string.here_is_your_picture, wish) + if (words == wish) "" else "\n\n" + say(R.string.coco_understood, words),
+            jpeg(made),
+        )
         PictureResult.Stopped -> stopped
         PictureResult.TooHot -> MadePicture(say(R.string.the_phone_is_too_hot_for_a_picture))
         PictureResult.NotFitting -> MadePicture(say(R.string.the_picture_may_show_nudity))

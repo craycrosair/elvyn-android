@@ -423,6 +423,7 @@
     <string name="coco_is_making_your_picture">Coco आपकी तस्वीर बना रहा है</string>
     <string name="the_picture_was_not_finished">यह तस्वीर पूरी नहीं हुई, क्योंकि ऐप बंद हो गया। फिर से बनाने के लिए दोबारा लिखवाएँ दबाएँ।</string>
     <string name="here_is_your_picture">यह रही आपकी तस्वीर: %1$s</string>
+    <string name="coco_understood">Coco ने यह समझा: %1$s</string>
     <string name="picture_that_coco_made">Coco की बनाई तस्वीर</string>
     <string name="coco_does_not_make_such_pictures">Coco यौन तस्वीरें नहीं बनाता। कुछ और बताएँ।</string>
     <string name="the_picture_may_show_nudity">तैयार तस्वीर में नग्नता जैसी लगी, इसलिए उसे हटा दिया गया। यह ग़लती भी हो सकती है। दोबारा लिखवाएँ दबाएँ या अलग तरह से बताएँ।</string>

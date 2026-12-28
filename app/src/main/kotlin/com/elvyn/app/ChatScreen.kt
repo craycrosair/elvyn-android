@@ -222,7 +222,7 @@ fun ChatScreen(
     }
     val followsReply by rememberFollowsReply(listState)
     var wasStreamingHere by remember { mutableStateOf(false) }
-    LaunchedEffect(liveStreamingAnswer, liveStreamingThinking) {
+    LaunchedEffect(liveStreamingAnswer, liveStreamingThinking, state.picture) {
         if (isStreamingHere && followsReply) listState.scrollToEnd()
     }
     LaunchedEffect(state.messages.size, isStreamingHere) {

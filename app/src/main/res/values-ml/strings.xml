@@ -423,6 +423,7 @@
     <string name="coco_is_making_your_picture">Coco നിങ്ങളുടെ ചിത്രം ഉണ്ടാക്കുന്നു</string>
     <string name="the_picture_was_not_finished">ആപ്പ് അടഞ്ഞതിനാൽ ഈ ചിത്രം പൂർത്തിയായില്ല. വീണ്ടും ഉണ്ടാക്കാൻ വീണ്ടും എഴുതിക്കുക അമർത്തുക.</string>
     <string name="here_is_your_picture">ഇതാ നിങ്ങളുടെ ചിത്രം: %1$s</string>
+    <string name="coco_understood">Coco മനസ്സിലാക്കിയത്: %1$s</string>
     <string name="picture_that_coco_made">Coco ഉണ്ടാക്കിയ ചിത്രം</string>
     <string name="coco_does_not_make_such_pictures">Coco ലൈംഗിക ചിത്രങ്ങൾ ഉണ്ടാക്കില്ല. മറ്റെന്തെങ്കിലും പറയൂ.</string>
     <string name="the_picture_may_show_nudity">പൂർത്തിയായ ചിത്രത്തിൽ നഗ്നത ഉള്ളതായി തോന്നിയതിനാൽ അത് മായ്ച്ചു. അത് തെറ്റാകാം. വീണ്ടും എഴുതിക്കുക അമർത്തുക, അല്ലെങ്കിൽ മറ്റൊരു തരത്തിൽ വിവരിക്കുക.</string>

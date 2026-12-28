@@ -30,8 +30,8 @@ class PictureTurnTest {
     }
 
     @Test
-    fun `a wish in another script is translated, and the reply names it as it was written`() {
-        assertEquals("Here is your picture: एक लोमड़ी", turn("एक लोमड़ी", english = "a fox").text)
+    fun `a wish in another script is translated, and the reply names both`() {
+        assertEquals("Here is your picture: एक लोमड़ी\n\nCoco understood: a fox", turn("एक लोमड़ी", english = "a fox").text)
         assertEquals(listOf("a fox"), asked)
         assertTrue(turn("एक लोमड़ी", english = null).text.contains("only English"))
         assertEquals("Without a translation nothing is made", 1, asked.size)
