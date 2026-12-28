@@ -333,3 +333,22 @@
 
   So a bigger room does not slow down the first answer. Only what is written into it does.
 - **Rejected:** Leaving the limits and only explaining them; searching a pasted text like a document (it answers questions about one place, and "sum this up" needs all of it); moving the chat's memory along inside the engine (Qwen3.5 cannot do that).
+
+### ADR-051 — Coco Makes Pictures
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Can it generates images and generate voice and things like that", then "Build both"; host-tested; real model on an ARM server and on an emulator in CI; phone pending).
+- **Model:** MiniT2I B/16 mean flow, compact version. Four models made the same 12 pictures in PyTorch on a 4-core ARM server:
+
+  | Model | One picture | Memory | What came out |
+  |---|---:|---:|---|
+  | MiniT2I B/16 compact | 9.9 s | 2.7 GB | follows the request best, clean shapes |
+  | LCM Dreamshaper v7 | 20.6 s | 5.2 GB | good pictures, follows less closely |
+  | SDXS-512 | 3.0 s | not noted | broken shapes |
+  | AMD Nitro-1-SD | 5.9 s | 7.9 GB | weak |
+
+  Our own engine needs 6.0 to 6.1 s on that server for the same 12 pictures and at most 550 MB, which is the one-time preparation. For the Nothing Phone (2a) Plus that means roughly 10 to 20 s, **by calculation and not measured**.
+- **Engine:** Two files of our own on the ggml and llama.cpp that are in the app already. stable-diffusion.cpp would bring a second copy of ggml and many models that nobody needs.
+- **Files:** The makers publish no file that our engine reads, and the app may not host weights. So the phone downloads the original files, checks their digests and makes its own from them, half as large.
+- **Every picture is checked** by Marqo/nsfw-image-detection-384 before it is shown, and there is no setting to turn that off. The app can be used by anyone, also by children, and the image model has no limits of its own. Clearly sexual requests are refused before that.
+- **Marked as AI:** A shared or saved copy says inside that it was made with AI. It does not hold the request.
+- **Licences:** MiniT2I is MIT by its page and its code, T5 and the checker are Apache-2.0. **Open:** the makers' upload of the few-step weights in another format (JAX) is tagged "other" without a text. Ask them before a public release.
+- **Rejected:** DreamLite (not for commercial use), SD-Turbo (Stability's licence has limits), SANA-Sprint (needs a text model of 2 billion parameters), JuZhou (weights not published); keeping both models in memory all the time; sending requests to a server.

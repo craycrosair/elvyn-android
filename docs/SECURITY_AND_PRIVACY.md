@@ -8,6 +8,7 @@ Only model downloads that the user starts. There is no analytics, telemetry, clo
 
 - `OfflineNetworkGate` is the only class that opens a connection. Only `ModelStorageManager` receives it.
 - Strict Offline Mode is on by default. A download needs a short-lived consent token bound to one host. HTTPS only, and redirects are limited to an allowlist.
+- Pictures that Coco makes are kept in the encrypted database. They leave it only by Share or Save. A shared copy lies unencrypted in the cache of the app until the next start; a saved one is among the photos of the phone, where other apps can see it.
 - A download goes on in the background until it is finished or cancelled. Every new connection for it gets a pass of its own for the host the user agreed to, which ends with the attempt. The request, with its full address, is kept in the encrypted database until then.
 - The job and the service that keep a transfer going do not open connections. Nothing else runs in them.
 - The notification shows the name of the model, and only a general text on a locked screen.

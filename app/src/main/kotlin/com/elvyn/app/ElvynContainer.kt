@@ -310,6 +310,7 @@ class ElvynContainer(
             recordAudit("STORAGE", "MIGRATE_LAYOUT", "INFO", "Migrated ${movedPaths.size} model file(s) into elvyn/models/installed.")
         }
 
+        Pictures.deleteCopies(appContext)
         val leftovers = modelStorage.removeLeftovers()
         if (leftovers > 0) recordAudit("STORAGE", "REMOVE_LEFTOVERS", "INFO", "Deleted $leftovers unfinished transfer file(s) that nothing could use.")
         // Links saved before AUD-023 was fixed may still carry an access token.

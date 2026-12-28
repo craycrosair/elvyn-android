@@ -71,8 +71,15 @@ object Pictures {
             .apply { clipData = ClipData.newRawUri(null, uri) }
     }
 
+    /** Copies for other apps are not encrypted as the chats are, so they do not stay. Called at every start and before a new one. */
+    fun deleteCopies(context: Context, olderThanMs: Long = 0L) {
+        val before = System.currentTimeMillis() - olderThanMs
+        File(context.cacheDir, "share").listFiles { file -> file.name.startsWith("coco-") && file.lastModified() <= before }?.forEach { it.delete() }
+    }
+
     /** A copy that says inside that a machine made it, so that nobody takes it for a photo. The request is not in it. */
     private fun write(context: Context, id: String, jpeg: ByteArray): File {
+        deleteCopies(context, olderThanMs = 60 * 60 * 1000L)
         val file = File(File(context.cacheDir, "share").apply { mkdirs() }, "coco-${id.takeLast(8)}.jpg")
         file.writeBytes(jpeg)
         ExifInterface(file.path).apply {
