@@ -50,6 +50,9 @@ object GgufMetadataParser {
 
     /** What the model for search by meaning calls itself. */
     const val MEANING = "bert"
+
+    /** What Coco's own voice calls itself. */
+    const val VOICE = "supertonic-tts"
     private const val ARCHITECTURE = "general.architecture"
 
     private val FILE_TYPE_LABELS = mapOf(

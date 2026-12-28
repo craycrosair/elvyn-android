@@ -31,6 +31,7 @@
 #include "elvyn_prompt_cache.h"
 #include "elvyn_reply.h"
 #include "elvyn_sampler.h"
+#include "elvyn_voice.h"
 #include "gguf.h"
 #include "llama.h"
 
@@ -1032,6 +1033,83 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMakePicture(
     } catch (const std::exception &e) {
         return failed(e.what());
     }
+}
+
+// Coco's own voice. It has its own lock and thread too, so it reads while the next words are written.
+namespace {
+std::mutex voice_mutex;
+std::mutex voice_pointer_mutex; // held only for a moment, so a Stop need not wait for the sentence
+std::shared_ptr<elvyn::VoiceModel> voice_model;
+
+std::shared_ptr<elvyn::VoiceModel> current_voice() {
+    std::lock_guard<std::mutex> lock(voice_pointer_mutex);
+    return voice_model;
+}
+
+void set_voice(std::shared_ptr<elvyn::VoiceModel> voice) {
+    std::lock_guard<std::mutex> lock(voice_pointer_mutex);
+    voice_model.swap(voice);
+}
+} // namespace
+
+// Samples per second, or 0 when it does not load.
+JNIEXPORT jint JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeVoiceLoad(JNIEnv *env, jobject, jstring jpath) {
+    if (!jpath) return 0;
+    if (auto &s = state(); !s.backend_initialized.load()) { // a running reply holds that lock
+        std::lock_guard<std::mutex> lock(s.mutex);
+        init_backend_locked(s);
+    }
+    std::lock_guard<std::mutex> lock(voice_mutex);
+    try {
+        // Slow cores would only hold up the fast ones, which wait for them at every step.
+        const auto fast = static_cast<int32_t>(detect_cpu_topology().perf_core_numbers.size());
+        auto model = std::make_shared<elvyn::VoiceModel>();
+        if (!model->load(jstring_to_utf8_safe(env, jpath), fast > 0 ? std::clamp(fast, 2, 4) : 4)) return 0;
+        const jint rate = model->sample_rate();
+        set_voice(std::move(model));
+        return rate;
+    } catch (const std::exception &e) {
+        LOGE("The voice does not load: %s", e.what());
+        return 0;
+    }
+}
+
+// Null after a Stop, or when the text cannot be said.
+JNIEXPORT jfloatArray JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeVoiceSay(JNIEnv *env, jobject, jstring jtext, jstring jlanguage, jstring jvoice,
+                                                               jfloat speed, jint steps) {
+    if (!jtext || !jlanguage || !jvoice) return nullptr;
+    elvyn::VoiceModel::How how;
+    const std::string text = jstring_to_utf8_safe(env, jtext);
+    how.language = jstring_to_utf8_safe(env, jlanguage);
+    how.voice = jstring_to_utf8_safe(env, jvoice);
+    how.speed = speed;
+    how.steps = std::clamp<jint>(steps, 1, 16);
+    std::lock_guard<std::mutex> lock(voice_mutex);
+    const auto model = current_voice();
+    if (!model) return nullptr;
+    try {
+        model->resume();
+        const std::vector<float> sound = model->say(text, how);
+        if (sound.empty()) return nullptr;
+        jfloatArray out = env->NewFloatArray(static_cast<jsize>(sound.size()));
+        if (out != nullptr) env->SetFloatArrayRegion(out, 0, static_cast<jsize>(sound.size()), sound.data());
+        return out;
+    } catch (const std::exception &) {
+        return nullptr;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeVoiceStop(JNIEnv *, jobject) {
+    if (const auto model = current_voice()) model->stop();
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeVoiceFree(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(voice_mutex);
+    set_voice(nullptr);
 }
 
 // What was read of the current chat, in memory of its own that nativeFree gives back. Java's own memory is too small for

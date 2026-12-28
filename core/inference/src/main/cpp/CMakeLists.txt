@@ -99,6 +99,7 @@ add_library(elvyn_llama SHARED
     elvyn_prompt_cache.cpp
     elvyn_sampler.cpp
     elvyn_speed_tuner.cpp
+    elvyn_voice.cpp
 )
 
 target_compile_definitions(elvyn_llama PRIVATE

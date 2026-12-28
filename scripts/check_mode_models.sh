@@ -37,6 +37,31 @@ for id in "${IDS[@]}"; do
         rm -f "$file"
         continue
     fi
+    if [[ "$id" == voice-* ]]; then
+        entry="$(sed -n "/id = \"$id\"/,/^    )/p" "$MODELS/ModelCatalog.kt")"
+        field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
+        file="$BUILD/$id.gguf"
+        echo "== $id"
+        cmake --build "$BUILD" --target elvyn_voice_check --parallel "$(nproc)" | tail -n 1
+        curl -fsSL --retry 3 -o "$file" "$(field downloadUrl)"
+        echo "$(stat -c %s "$file") bytes"
+        [[ "$(stat -c %s "$file")" == "$(field expectedSizeBytes | tr -d '_L')" ]] || { echo "FAIL: the voice has another size" >&2; exit 1; }
+        sha256sum -c - <<< "$(field expectedSha256)  $file"
+        # Someone else changed the makers' files into this format, so compare the weights with what the makers published.
+        made="$BUILD/voice-original"
+        mkdir -p "$made"
+        from="https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323"
+        for part in onnx/{duration_predictor,text_encoder,vector_estimator,vocoder}.onnx onnx/unicode_indexer.json voice_styles/{F,M}{1,2,3,4,5}.json; do
+            curl -fsSL --retry 3 -o "$made/${part##*/}" "$from/$part"
+        done
+        python3 -m venv "$BUILD/venv"
+        "$BUILD/venv/bin/pip" -q install numpy==2.4.6 onnx==1.22.0 pyyaml tqdm requests
+        PYTHONPATH=third_party/llama.cpp/gguf-py "$BUILD/venv/bin/python" scripts/compare_voice_file.py "$file" "$made"
+        rm -rf "$made"
+        "$BUILD/elvyn_voice_check" "$file" 2> "$BUILD/$id.log" || { tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+        rm -f "$file"
+        continue
+    fi
     entry="$(sed -n "/id = \"$id\"/,/^        ),/p" "$MODELS/ModelCatalog.kt")"
     field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
     url="$(field downloadUrl)"

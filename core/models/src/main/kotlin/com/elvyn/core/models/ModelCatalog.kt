@@ -65,6 +65,18 @@ object ModelCatalog {
         ),
     )
 
+    /**
+     * Coco's own voice: Supertonic 3 by Supertone, in the form that ggml reads (ADR-050). OpenRAIL-M, which has rules on
+     * what it may be used for. The dialog before the download says so.
+     */
+    val VOICE = ExtraFile(
+        id = "voice-supertonic-3",
+        sourceRepo = "cstr/supertonic-3-GGUF",
+        downloadUrl = "https://huggingface.co/cstr/supertonic-3-GGUF/resolve/92ba3cfe986ba01665ec998421a2de754ff8feec/supertonic3-f16.gguf",
+        expectedSizeBytes = 200_332_512L,
+        expectedSha256 = "46d3fed1cfd60bd631cdd9f618426c5c072f92b8fed3b0c3fdedf6e43869ceff",
+    )
+
     /** Also fits the uncensored version, which has the same parts for seeing. */
     private val QWEN35_4B_EYES = ExtraFile(
         id = "qwen35-4b",

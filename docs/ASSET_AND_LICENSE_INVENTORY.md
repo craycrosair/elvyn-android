@@ -25,6 +25,7 @@ No fonts, audio, photographs or third-party icon sets are included. The app uses
 |---|---|
 | llama.cpp checkout | MIT, fetched by script |
 | Model weights | Per model: Apache-2.0, MIT, Llama 3.2 Community Licence, or Gemma Terms. The user downloads them; the app shows a licence note |
+| Coco's own voice (Supertonic 3) | BigScience OpenRAIL-M, with rules on use that go with every copy. Downloaded by the user, who sees the rules first; full text in the app under Licences (ADR-050) |
 | Picture maker | MiniT2I: MIT by its page and code. T5 encoder and Marqo checker: Apache-2.0. The user downloads them. The JAX upload of the few-step weights is tagged "other" without a text: ask the makers before a public release (ADR-051) |
 | Two owner PDFs and `AGY_START_HERE.md` | Mentioned in older instructions, never present in this workspace |
 
