@@ -58,7 +58,8 @@ data class ModelTransfer(
         }
 }
 
-data class TransferOutcome(val message: String, val isError: Boolean)
+/** [arrived] is true when the file is here. A cancelled transfer is no error, but nothing came of it. */
+data class TransferOutcome(val message: String, val isError: Boolean, val arrived: Boolean = false)
 
 /** Tells Android that a transfer runs, so the app is neither frozen nor cut off from the network in the background. */
 interface TransferKeeper {
@@ -239,7 +240,7 @@ class ModelTransfers(
             clear()
             tell(
                 when (saved) {
-                    is ElvynResult.Ok -> TransferOutcome(say(success, (result as ElvynResult.Ok).value.displayName), isError = false)
+                    is ElvynResult.Ok -> TransferOutcome(say(success, (result as ElvynResult.Ok).value.displayName), isError = false, arrived = true)
                     is ElvynResult.Err -> TransferOutcome(saved.error.message, isError = true)
                 },
             )

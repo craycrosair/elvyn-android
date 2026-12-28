@@ -10,11 +10,13 @@
 | `design-reference/…/screenshots/` | 12 PNG renders plus index | Compose Desktop harness | Same. All images were viewed: they show made-up demo data, no personal content | Yes | None |
 | `design-reference/…/source-reference/` | Kotlin, XML, ADR | Same | Same | Yes | None |
 | `design-reference/…/tokens/`, `guide/`, `tools/` | JSON, CSS, Markdown, Python | Same | Same | Yes | None |
-| `app/src/main/res/drawable`, `mipmap-anydpi` | Launcher vectors | Ported from the pack; monochrome layer derived from the mascot path | Same | Yes | None |
-| `core/designsystem/` mascot, halftone, glyphs | Kotlin drawing code | Ported from the pack; 10 AI glyphs added in the same style | Same | Yes | None |
+| `core/designsystem/src/main/res/drawable-nodpi/coco_*.webp` | 16 pictures of Coco: head, faces, poses | Made by the owner with Gemini, 2026-12-28; cut out, scaled and, on two poses, a pale line on a shoe painted over. No metadata. The originals are not in this repository | Provided by the owner for this app and its public repository; no licence chosen | Yes | None known |
+| `app/src/main/res/drawable-nodpi/ic_launcher_*.webp`, `drawable/ic_coco_status.xml` | Launcher icon and status bar icon | Made from the same pictures | Same | Yes | None known |
+| `app/src/main/res/drawable/ic_launcher_background.xml`, `mipmap-anydpi` | Launcher vectors | Written for this app, in the blue of the pack | Same as the pack | Yes | None |
+| `core/designsystem/` halftone, glyphs | Kotlin drawing code | Ported from the pack; 10 AI glyphs added in the same style | Same as the pack | Yes | None |
 | `gradle/wrapper/gradle-wrapper.jar`, `gradlew*` | Build tool | Gradle 9.5.0, checksum verified | Apache-2.0 | Yes | Keep headers |
 
-No fonts, audio, photos or third-party icon sets are included. The app uses system fonts.
+No fonts, audio, photographs or third-party icon sets are included. The app uses system fonts.
 
 ## Referenced, not stored
 
@@ -31,5 +33,5 @@ Library licences: [DEPENDENCY_INVENTORY](DEPENDENCY_INVENTORY.md).
 The source became public on 2026-12-27 at the owner's request, with items 1 and 2 still open.
 
 1. Owner chooses a project licence.
-2. Owner confirms ownership of the mascot and brand assets.
+2. Owner confirms the rights to the brand assets and to Coco. Coco was made with an AI picture tool: check its terms, and whether such pictures can be protected where the app is sold.
 3. Done: Settings > Open-source licences shows the notices in `app/src/main/assets/licenses.txt` (AUD-019). Update that file when a dependency is added or removed.

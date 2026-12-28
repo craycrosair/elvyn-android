@@ -5,6 +5,7 @@
 - **Verdict:** ready for testing on the phone, not release-ready. A first test version (`5a06c36`) runs on the target phone; the checks in [NEXT_WORK](NEXT_WORK.md) are open.
 - **Audit:** 36 findings. All high and medium ones are fixed with tests.
 - **Photos:** Everyday, Pentest and Qwen3.5 4B can answer about photos after one more download (ADR-035). Not run on a phone.
+- **Coco:** the mascot and the app icon are made of the owner's own pictures, with a face for each thing the app does (ADR-047). Not seen on a phone.
 - **Voice:** speak a message and hear replies, with the offline parts of Android only (ADR-036). Not run on a phone.
 - **Use:** 48 dp targets, screen reader support, Share and Ask Coco from other apps, and an app lock (ADR-037). Not run on a phone.
 - **Old chats:** go on without being read again, also after a restart (ADR-038). Not run on a phone.

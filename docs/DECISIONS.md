@@ -189,6 +189,15 @@
 - **Kept:** Labels that go to a model or into the database are as before, so prompts, saved chats and backups do not change.
 - **Check:** `scripts/plain_words.py` fails when a technical word comes back on a screen.
 
+### ADR-047 — Coco Is Made Of The Owner's Pictures
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Use my picture" and "Put Coco in the app"; host-tested; emulator in CI; phone pending). Replaces the drawn mascot and the launcher icon of ADR-008 and of the design pack.
+- **Decision:** Coco is cut out of pictures that the owner made. One picture holds the head. Each of ten moods is a smaller picture of the part of the face that changes, laid over it, so the hair never flickers and a mood costs about 9 KB. An eleventh one with closed eyes makes the blink. Four more show Coco from head to toe: waving on the first screen, asleep in a chat without a model, with a book at the documents, and with a thumb up when a download has arrived.
+- **Moods:** `cocoMood` turns the state of the app into a face. Listening and speaking come first, then what the model does, then a problem. New faces: thinking (until the first words are there), speaking (while a reply is read out), listening (microphone on), happy, and sorry (the model stopped).
+- **Movement:** Breathing, blinking, a mouth that moves while a voice reads, and a lean with a ring while listening. All of it is drawn by code and nothing moves when animations are off in Android. The mouth does not follow the sound.
+- **Accessibility:** A screen reader hears the mood in the language of the app. Before, it was English only.
+- **Why not real 3D:** A 3D model was built and shown, and the owner wanted the exact picture instead. So Coco cannot turn around. A 3D engine would also have added more than 4 MB.
+- **Consequences:** About 340 KB of pictures. The names in the code (`ElvynMascot`, `ElvynHero`) stay, as in ADR-040. The drawn mascot is still in `design-reference/`.
+
 ### ADR-046 — Gemma 4 E2B For Everyday
 - **Date:** 2026-12-28 | **Status:** Accepted (the owner chose it; checked on an ARM server and in tests; phone pending). Changes the Everyday model of ADR-019 and answers the open question of ADR-034.
 - **Decision:** Everyday uses Gemma 4 E2B on every phone that loads it, which is about 4 GB and up. Smaller phones get Qwen3.5 2B, Ternary Bonsai 2 2B or Qwen3 0.6B as before. Qwen3.5 4B stays in the Library, and whoever prefers it can choose it for the mode.

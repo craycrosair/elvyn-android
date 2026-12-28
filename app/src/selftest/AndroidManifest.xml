@@ -5,6 +5,9 @@
         <activity
             android:name=".selftest.SelfTestActivity"
             android:exported="true" />
+        <activity
+            android:name=".selftest.CocoActivity"
+            android:exported="true" />
         <provider
             android:name=".selftest.SelfTestFiles"
             android:authorities="${applicationId}.selftest"

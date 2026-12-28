@@ -381,3 +381,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | Everyday's default model is Gemma 4 E2B; thinking of Qwen3.5 and Gemma 4 told apart from the answer | - | ADR-046, BUG-061. |
 | Tests | Unit tests outside the Android build; `elvyn_prompt_test`; the whole app compiled against Compose outside Android; static checks | 0 | All pass, 4 of them new. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Coco From The Owner's Pictures
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | Mascot, launcher icon and status bar icon replaced by Coco; faces for thinking, speaking, listening, happy and sorry; four poses | - | ADR-047. |
+| Tests | `CocoPicturesTest` and the drawing code outside the Android build; static checks | 0 | 7 of 7 pass. The code was drawn off screen in every mood, on dark and light, and looked at. |
+| Device | `adb` not available | - | No phone run. The self-test in CI takes pictures of each new screen. |

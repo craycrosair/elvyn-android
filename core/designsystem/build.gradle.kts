@@ -29,5 +29,6 @@ dependencies {
     api(libs.androidx.compose.foundation)
     api(libs.androidx.compose.runtime)
     api(libs.androidx.compose.material3)
+    testImplementation(libs.junit)
     // material-icons-extended intentionally removed: ELVYN uses drawn stroke glyphs (Glyph.kt)
 }

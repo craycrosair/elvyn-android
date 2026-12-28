@@ -381,6 +381,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     ElvynRoute.LIBRARY -> LibraryScreen(
                                         state = state,
+                                        animateMascot = !reducedMotion,
                                         onImportGguf = viewModel::importGgufFromUri,
                                         onDownloadCatalog = viewModel::downloadCatalogModel,
                                         onDownloadCustomUrl = viewModel::downloadCustomModelUrl,

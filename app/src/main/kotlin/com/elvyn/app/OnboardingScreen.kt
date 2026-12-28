@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelFit
-import com.elvyn.core.common.PersonaMood
 import com.elvyn.core.common.WorkMode
 import com.elvyn.core.common.sizeText
 import com.elvyn.core.designsystem.Elvyn
@@ -38,7 +37,8 @@ import com.elvyn.core.designsystem.Panel
 import com.elvyn.core.designsystem.Pill
 import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
-import com.elvyn.core.designsystem.mascot.ElvynMascot
+import com.elvyn.core.designsystem.mascot.CocoFigure
+import com.elvyn.core.designsystem.mascot.CocoPose
 import com.elvyn.core.models.WorkModes
 
 @Composable
@@ -78,11 +78,7 @@ fun OnboardingScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                ElvynMascot(
-                    mood = PersonaMood.CURIOUS,
-                    size = 76.dp,
-                    animate = animateMascot,
-                )
+                CocoFigure(CocoPose.WAVING, 236.dp, animate = animateMascot, description = say(R.string.coco_waves_hello))
                 Text(say(R.string.meet_coco), style = MaterialTheme.typography.displaySmall, color = Elvyn.Text)
                 Text(
                     say(R.string.your_own_ai_assistant_it_lives_on),

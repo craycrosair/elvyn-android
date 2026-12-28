@@ -182,9 +182,63 @@ leaves_while_replying() {
     return $failed
 }
 
+raw() { adb exec-out screencap > "$OUT/$1.raw"; } # pixels without packing, to compare
+same_pixels() { # two raw pictures: is the middle of the screen the same? The top holds the clock, the bottom a cursor.
+    python3 - "$OUT/$1.raw" "$OUT/$2.raw" <<'PY'
+import struct, sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:])
+width, height = struct.unpack("<II", a[:8])
+start = len(a) - width * height * 4
+part = slice(start + width * 4 * (height * 6 // 100), start + width * 4 * (height * 70 // 100))
+sys.exit(0 if len(a) == len(b) and a[part] == b[part] else 1)
+PY
+}
+
+# The welcome, an empty chat without a model and the documents, before anything is in the app. Then all faces and poses.
+coco() {
+    local failed=0 try
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 8
+    screen coco-welcome
+    expect "Coco waves on the first screen" coco-welcome "Coco waves hello" || failed=1
+    raw one; sleep 1; raw two
+    if same_pixels one two; then echo "FAIL Coco moves"; failed=1; else echo "PASS Coco moves"; fi
+
+    adb shell settings put global animator_duration_scale 0
+    adb shell am force-stop "$PKG"; adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 6
+    raw one; sleep 3; raw two; sleep 4; raw three
+    if same_pixels one two && same_pixels one three; then echo "PASS Coco stands still when animations are off in Android"
+    else echo "FAIL Coco stands still when animations are off in Android"; failed=1; fi
+    adb shell settings put global animator_duration_scale 1
+
+    for try in 1 2 3 4 5 6; do
+        screen coco-scrolled
+        if grep -qF "Look around first" "$OUT/coco-scrolled.xml"; then break; fi
+        adb shell input swipe 540 1700 540 700 300; sleep 1
+    done
+    tap coco-scrolled "Look around first" || return 1
+    sleep 2; screen coco-asleep
+    expect "Coco sleeps in a chat without a model" coco-asleep "Coco is asleep" || failed=1
+    tap coco-asleep "Library" && screen coco-library && tap coco-library "Documents (0)" && screen coco-documents || return 1
+    expect "Coco sits with a book at the documents" coco-documents "Coco with an open book" || failed=1
+
+    adb shell am start -W -n "$PKG/com.elvyn.app.selftest.CocoActivity" > /dev/null; sleep 3
+    adb exec-out screencap -p > "$OUT/coco-all.png"
+    adb shell am start -W --activity-clear-task -n "$PKG/com.elvyn.app.selftest.CocoActivity" --ez light true > /dev/null; sleep 3
+    adb exec-out screencap -p > "$OUT/coco-all-light.png"
+    if adb shell pidof "$PKG" > /dev/null; then echo "PASS all faces and poses are drawn"; else echo "FAIL all faces and poses are drawn"; failed=1; fi
+    adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell input swipe 540 1900 540 500 300; sleep 3
+    adb exec-out screencap -p > "$OUT/coco-icon.png"
+    rm -f "$OUT"/*.raw
+    return $failed
+}
+
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
+echo "== Coco"
+coco || result=1
+adb shell pm clear "$PKG" > /dev/null # the test starts like a new app
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 run_phase first 2400 || result=1
 
