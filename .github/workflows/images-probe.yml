@@ -20,4 +20,4 @@ jobs:
           curl -sL https://huggingface.co/Marqo/nsfw-image-detection-384/resolve/main/config.json
           ./scripts/check_picture_model.sh probe/prompts.txt /tmp/out
       - if: always()
-        run: python3 probe/sheet.py engine /tmp/out
+        run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow && /tmp/v/bin/python probe/sheet.py engine /tmp/out

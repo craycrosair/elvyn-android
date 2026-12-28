@@ -44,7 +44,7 @@ object ModelCatalog {
             sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
             downloadUrl = "$PAINTER_AT/tokenizer/tokenizer.json",
             expectedSizeBytes = 2_424_069L,
-            expectedSha256 = "TOKENIZER_SHA",
+            expectedSha256 = "2432e8aa83414a69884a5cbd54a68f528c042d1f30780affbefcbb85091f022e",
         ),
         painter = ExtraFile(
             id = "pictures-painter",
