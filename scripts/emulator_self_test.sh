@@ -184,9 +184,173 @@ leaves_while_replying() {
     return $failed
 }
 
+raw() { adb exec-out screencap > "$OUT/$1.raw"; } # pixels without packing, to compare
+same_pixels() { # two raw pictures: is the middle of the screen the same? The top holds the clock, the bottom a cursor.
+    python3 - "$OUT/$1.raw" "$OUT/$2.raw" <<'PY'
+import struct, sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:])
+width, height = struct.unpack("<II", a[:8])
+start = len(a) - width * height * 4
+part = slice(start + width * 4 * (height * 6 // 100), start + width * 4 * (height * 70 // 100))
+sys.exit(0 if len(a) == len(b) and a[part] == b[part] else 1)
+PY
+}
+
+hold() { adb emu sensor set acceleration "$1" > /dev/null; } # x:y:z of the pull of the earth, as if a hand turned the phone
+
+hair_at() { # a raw picture, the screen it was taken of, what Coco is called there: how far right the white hair is, in pixels
+    python3 - "$OUT/$1.raw" "$OUT/$2.xml" "$3" <<'PY'
+import re, struct, sys, xml.etree.ElementTree as ET
+data = open(sys.argv[1], "rb").read()
+width, height = struct.unpack("<II", data[:8])
+start = len(data) - width * height * 4
+node = next(n for n in ET.parse(sys.argv[2]).iter("node") if n.get("content-desc") == sys.argv[3])
+x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+total = count = 0
+for y in range(y1, y1 + (y2 - y1) * 22 // 100):
+    for x in range(x1, x2):
+        at = start + 4 * (y * width + x)
+        r, g, b = data[at:at + 3]
+        if min(r, g, b) > 170:
+            total += x; count += 1
+print(round(total / count, 2) if count > 500 else "none")
+PY
+}
+
+reads_motion() { # Android lists who listens by the name of a class, which R8 shortens, and by the number of the app
+    local app
+    app=$(adb shell pm list packages -U "$PKG" | tr -d '\r' | sed -n "s/^package:$PKG uid:\([0-9]*\).*/\1/p")
+    adb shell dumpsys sensorservice | tr -d '\r' | sed '/Previous Registrations/,$d' > "$OUT/sensors.txt"
+    if [ -z "$app" ] || ! grep -q "active connections" "$OUT/sensors.txt"; then echo "FAIL the list of who reads the sensors can be read"; tail -5 "$OUT/sensors.txt"; return 2; fi
+    grep -E "uid $app( |$)" "$OUT/sensors.txt" > /dev/null
+}
+
+left_alone() { # when. Not being able to tell is a failure too.
+    local answer=0
+    reads_motion || answer=$?
+    if [ "$answer" = 1 ]; then echo "PASS the motion sensor is left alone $1"; else echo "FAIL the motion sensor is left alone $1"; return 1; fi
+}
+
+frames() { # what was drawn since the last call. The emulator draws without a graphics chip, so a phone is much faster.
+    adb shell dumpsys gfxinfo "$PKG" | grep -E "Total frames|Janky frames:|50th percentile|90th percentile|99th percentile" | head -5 | tr -s ' \r\n' ' '
+    echo
+    adb shell dumpsys gfxinfo "$PKG" reset > /dev/null
+}
+
+rock() { # seconds: turns the phone from side to side, then nods it
+    python3 - "$1" <<'PY'
+import math, subprocess, sys, time
+start = time.time(); length = float(sys.argv[1])
+while (t := (time.time() - start) / length) < 1:
+    side, nod = (math.sin(t * 4 * math.pi), 0) if t < 0.6 else (0, math.sin((t - 0.6) * 5 * math.pi))
+    a, b = 0.36 * side, math.radians(45) + 0.32 * nod
+    pull = 9.81 * math.sin(a), 9.81 * math.cos(a) * math.sin(b), 9.81 * math.cos(a) * math.cos(b)
+    subprocess.run(["adb", "emu", "sensor", "set", "acceleration", ":".join(f"{v:.3f}" for v in pull)], stdout=subprocess.DEVNULL)
+    time.sleep(0.03)
+PY
+    hold 0:6.94:6.94
+}
+
+# Coco turns with the phone and with a finger, and reads the motion sensor only while the app is in front (T-074).
+tilt() {
+    local failed=0 left right middle x1 y1 x2 y2
+    hold 0:6.94:6.94; sleep 12 # the middle settles
+    screen coco-tilt
+    if reads_motion; then echo "PASS Coco reads the motion sensor while the app is in front"; else echo "FAIL Coco reads the motion sensor while the app is in front"; grep -A30 "active connections" "$OUT/sensors.txt" | head -40; failed=1; fi
+    raw middle; hold 3.4:6.5:6.5; sleep 1; raw left; hold -3.4:6.5:6.5; sleep 1; raw right; hold 0:6.94:6.94
+    left=$(hair_at left coco-tilt "Coco waves hello"); middle=$(hair_at middle coco-tilt "Coco waves hello"); right=$(hair_at right coco-tilt "Coco waves hello")
+    if python3 -c "import sys; l, m, r = map(float, sys.argv[1:]); sys.exit(not (l < m - 1 and r > m + 1))" "$left" "$middle" "$right"; then
+        echo "PASS the hair follows the tilt (left $left, middle $middle, right $right)"
+    else echo "FAIL the hair follows the tilt (left $left, middle $middle, right $right)"; failed=1; fi
+
+    read -r x1 y1 x2 y2 < <(python3 - "$OUT/coco-tilt.xml" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+node = next(n for n in ET.parse(sys.argv[1]).iter("node") if n.get("content-desc") == "Coco waves hello")
+print(*re.findall(r"-?\d+", node.get("bounds")))
+PY
+    )
+    sleep 12
+    adb shell input motionevent DOWN $((x1 + 12)) $(((y1 + y2) / 2)); sleep 1; raw left
+    adb shell input motionevent MOVE $((x2 - 12)) $(((y1 + y2) / 2)); sleep 1; raw right
+    adb shell input motionevent UP $((x2 - 12)) $(((y1 + y2) / 2))
+    left=$(hair_at left coco-tilt "Coco waves hello"); right=$(hair_at right coco-tilt "Coco waves hello")
+    if python3 -c "import sys; l, r = map(float, sys.argv[1:]); sys.exit(not l < r - 2)" "$left" "$right"; then echo "PASS the hair follows a finger (left $left, right $right)"
+    else echo "FAIL the hair follows a finger (left $left, right $right)"; failed=1; fi
+
+    frames > /dev/null; sleep 6; echo "-- frames at rest: $(frames)" | tee "$OUT/coco-frames.txt"
+    adb shell screenrecord --time-limit 14 --bit-rate 16000000 /sdcard/coco-welcome.mp4 & sleep 1; rock 11; wait $! || true
+    adb pull /sdcard/coco-welcome.mp4 "$OUT/coco-welcome.mp4" > /dev/null || true
+    frames > /dev/null; rock 6; echo "-- frames while the phone turns: $(frames)" | tee -a "$OUT/coco-frames.txt"
+
+    adb shell input keyevent KEYCODE_HOME; sleep 3
+    left_alone "when the app is not in front" || failed=1
+    return $failed
+}
+
+# Every pose and a few faces, large, at both ends of the tilt.
+tilt_pictures() {
+    adb shell am start -W --activity-clear-task -n "$PKG/com.elvyn.app.selftest.CocoActivity" --ez large true > /dev/null; sleep 12
+    adb exec-out screencap -p > "$OUT/coco-tilt-middle.png"
+    hold 3.4:6.5:6.5; sleep 1; adb exec-out screencap -p > "$OUT/coco-tilt-left.png"
+    hold 0:6.94:6.94; sleep 12
+    hold -3.4:6.5:6.5; sleep 1; adb exec-out screencap -p > "$OUT/coco-tilt-right.png"
+    hold 0:6.94:6.94; sleep 12
+    hold 0:3.8:9.0; sleep 1; adb exec-out screencap -p > "$OUT/coco-tilt-up.png"
+    hold 0:6.94:6.94; sleep 12
+    hold 0:9.0:3.8; sleep 1; adb exec-out screencap -p > "$OUT/coco-tilt-down.png"
+    hold 0:6.94:6.94; sleep 8
+    adb shell screenrecord --time-limit 14 --bit-rate 20000000 /sdcard/coco-large.mp4 & sleep 1; rock 11; wait $! || true
+    adb pull /sdcard/coco-large.mp4 "$OUT/coco-large.mp4" > /dev/null || true
+}
+
+# The welcome, an empty chat without a model and the documents, before anything is in the app. Then all faces and poses.
+coco() {
+    local failed=0 try
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 8
+    screen coco-welcome
+    expect "Coco waves on the first screen" coco-welcome "Coco waves hello" || failed=1
+    raw one; sleep 1; raw two
+    if same_pixels one two; then echo "FAIL Coco moves"; failed=1; else echo "PASS Coco moves"; fi
+    tilt || failed=1
+
+    adb shell settings put global animator_duration_scale 0
+    adb shell am force-stop "$PKG"; adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 6
+    raw one; sleep 3; raw two; sleep 4; raw three
+    if same_pixels one two && same_pixels one three; then echo "PASS Coco stands still when animations are off in Android"
+    else echo "FAIL Coco stands still when animations are off in Android"; failed=1; fi
+    left_alone "when animations are off" || failed=1
+    adb shell settings put global animator_duration_scale 1
+
+    for try in 1 2 3 4 5 6; do
+        screen coco-scrolled
+        if grep -qF "Look around first" "$OUT/coco-scrolled.xml"; then break; fi
+        adb shell input swipe 540 1700 540 700 300; sleep 1
+    done
+    tap coco-scrolled "Look around first" || return 1
+    sleep 2; screen coco-asleep
+    expect "Coco sleeps in a chat without a model" coco-asleep "Coco is asleep" || failed=1
+    tap coco-asleep "Library" && screen coco-library && tap coco-library "Documents (0)" && screen coco-documents || return 1
+    expect "Coco sits with a book at the documents" coco-documents "Coco with an open book" || failed=1
+
+    adb shell am start -W -n "$PKG/com.elvyn.app.selftest.CocoActivity" > /dev/null; sleep 3
+    adb exec-out screencap -p > "$OUT/coco-all.png"
+    adb shell am start -W --activity-clear-task -n "$PKG/com.elvyn.app.selftest.CocoActivity" --ez light true > /dev/null; sleep 3
+    adb exec-out screencap -p > "$OUT/coco-all-light.png"
+    tilt_pictures
+    if adb shell pidof "$PKG" > /dev/null; then echo "PASS all faces and poses are drawn"; else echo "FAIL all faces and poses are drawn"; failed=1; fi
+    adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell input swipe 540 1900 540 500 300; sleep 3
+    adb exec-out screencap -p > "$OUT/coco-icon.png"
+    rm -f "$OUT"/*.raw
+    return $failed
+}
+
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
+echo "== Coco"
+coco || result=1
+adb shell pm clear "$PKG" > /dev/null # the test starts like a new app
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 run_phase first 2400 || result=1
 

@@ -172,7 +172,10 @@ data class ElvynUiState(
     val dbIntegrity: String = "pending",
     val lastResetReport: FactoryResetReport? = null,
     val isResetting: Boolean = false,
-    val mood: PersonaMood = PersonaMood.SLEEPY,
+    /** What just happened to Coco, such as a saved memory. IDLE when nothing did. [cocoMood] says what is shown. */
+    val mood: PersonaMood = PersonaMood.IDLE,
+    /** The file that is being read into the documents, or null. */
+    val readingDocument: String? = null,
     val statusBanner: String? = null,
     val errorBanner: String? = null,
     /** Mode of the open chat, or null for a chat that uses whichever model is loaded. */
@@ -277,17 +280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         containerObserverJobs += viewModelScope.launch {
             c.inferenceCoordinator.state.collect { infState ->
-                _state.update { s ->
-                    val mood = when (infState) {
-                        InferenceState.UNLOADED, InferenceState.EVICTED_BY_SYSTEM -> PersonaMood.SLEEPY
-                        InferenceState.LOADING, InferenceState.RESTORING, InferenceState.PREFILLING -> PersonaMood.CURIOUS
-                        InferenceState.GENERATING -> PersonaMood.FOCUSED
-                        InferenceState.ERROR -> PersonaMood.WORRIED
-                        InferenceState.READY_RESIDENT, InferenceState.BACKGROUND_RESIDENT, InferenceState.UNLOADING ->
-                            if (s.errorBanner != null) PersonaMood.WORRIED else PersonaMood.IDLE
-                    }
-                    s.copy(inferenceState = infState, mood = mood)
-                }
+                _state.update { it.copy(inferenceState = infState, mood = PersonaMood.IDLE) }
             }
         }
         containerObserverJobs += viewModelScope.launch {
@@ -305,7 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         containerObserverJobs += viewModelScope.launch {
             c.transfers.outcome.filterNotNull().collect { result ->
-                _state.update { if (result.isError) it.copy(errorBanner = result.message) else it.copy(statusBanner = result.message) }
+                _state.update { if (result.isError) it.copy(errorBanner = result.message) else it.copy(statusBanner = result.message, mood = if (result.arrived) PersonaMood.HAPPY else PersonaMood.IDLE) }
                 c.transfers.outcomeShown(result)
                 refreshAll()
             }
@@ -570,7 +563,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearBanners() {
-        _state.update { it.copy(statusBanner = null, errorBanner = null) }
+        _state.update { it.copy(statusBanner = null, errorBanner = null, mood = PersonaMood.IDLE) }
     }
 
     fun dismissEvictionNotice() {
@@ -1609,6 +1602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val name = queryDisplayName(uri) ?: "document.txt"
             val mime = cr.getType(uri) ?: "application/octet-stream"
             val projectId = _state.value.activeProjectId
+            _state.update { it.copy(readingDocument = name) }
             val parsed = try {
                 val input = cr.openInputStream(uri) ?: throw IOException(say(R.string.the_app_that_holds_it_did_not))
                 when (val bytes = input.use { SafeFiles.readAtMost(it, LocalDocumentParser.MAX_FILE_BYTES) }) {
@@ -1618,6 +1612,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _state.update { it.copy(errorBanner = say(R.string.the_file_could_not_be_read, e.message.orEmpty())) }
                 return@launchIo
+            } finally {
+                _state.update { it.copy(readingDocument = null) }
             }
             if (!done(c.repository.insertDocumentWithChunks(parsed.record, parsed.chunks))) return@launchIo
             c.meanings.catchUp()

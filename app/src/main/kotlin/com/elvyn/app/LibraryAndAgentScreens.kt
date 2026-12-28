@@ -33,6 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.AgentTaskState
 import com.elvyn.core.common.ApprovalRequest
@@ -55,6 +58,8 @@ import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.ScreenTitle
 import com.elvyn.core.designsystem.SectionLabel
+import com.elvyn.core.designsystem.mascot.CocoFigure
+import com.elvyn.core.designsystem.mascot.CocoPose
 import com.elvyn.core.inference.InferenceState
 import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.WorkModes
@@ -63,6 +68,7 @@ import com.elvyn.core.models.WorkModes
 @Composable
 fun LibraryScreen(
     state: ElvynUiState,
+    animateMascot: Boolean,
     onImportGguf: (Uri) -> Unit,
     onDownloadCatalog: (ModelCatalogEntry) -> Unit,
     onDownloadCustomUrl: (String, String, String) -> Unit,
@@ -274,6 +280,31 @@ fun LibraryScreen(
                 Panel {
                     Fact(say(R.string.goes_into), if (state.activeProjectId != null) say(R.string.the_open_project) else say(R.string.no_project))
                     PrimaryAction(say(R.string.add_a_document), onClick = { docPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            if (state.readingDocument != null || state.documents.isEmpty()) {
+                item(key = "coco_reads") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CocoFigure(
+                            CocoPose.READING,
+                            196.dp,
+                            animate = animateMascot,
+                            tilt = animateMascot && !state.isGenerating && state.readingDocument == null,
+                            description = say(R.string.coco_with_an_open_book),
+                        )
+                        state.readingDocument?.let { name ->
+                            Text(
+                                say(R.string.coco_is_reading_file, name),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Elvyn.Text,
+                            )
+                        }
+                    }
                 }
             }
             item(key = "sec_docs") { SectionLabel(say(R.string.documents_coco_can_read, state.documents.size)) }

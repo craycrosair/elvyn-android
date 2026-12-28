@@ -77,7 +77,9 @@ class ModelTransfersTest {
         assertNull(transfers.outcome.value)
 
         back.complete(Unit)
-        assertFalse(transfers.awaitOutcome().isError)
+        val outcome = transfers.awaitOutcome()
+        assertFalse(outcome.isError)
+        assertTrue("Coco is glad about it", outcome.arrived)
         assertEquals(listOf("Small model"), installed)
         assertNull(transfers.state.value)
         eventually { stored.get() == null }
@@ -132,6 +134,7 @@ class ModelTransfersTest {
         eventually { transfers.state.value?.progress != null && stored.get() != null }
         transfers.cancel()
         assertNull(transfers.state.value)
+        assertFalse("No error, but nothing arrived either", transfers.outcome.value!!.let { it.isError || it.arrived })
         assertEquals(1, released.get())
         eventually { stored.get() == null }
         transfers.resume()
