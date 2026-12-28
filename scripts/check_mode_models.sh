@@ -50,7 +50,7 @@ for id in "${IDS[@]}"; do
         # Someone else changed the makers' files into this format, so compare the weights with what the makers published.
         made="$BUILD/voice-original"
         mkdir -p "$made"
-        from="https://huggingface.co/supertone-oss-archive/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323"
+        from="https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323"
         for part in onnx/{duration_predictor,text_encoder,vector_estimator,vocoder}.onnx onnx/unicode_indexer.json voice_styles/{F,M}{1,2,3,4,5}.json; do
             curl -fsSL --retry 3 -o "$made/${part##*/}" "$from/$part"
         done
