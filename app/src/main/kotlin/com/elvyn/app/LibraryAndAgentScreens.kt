@@ -66,6 +66,7 @@ fun LibraryScreen(
     onDownloadCatalog: (ModelCatalogEntry) -> Unit,
     onDownloadCustomUrl: (String, String, String) -> Unit,
     onCancelTransfer: () -> Unit,
+    onResumeTransfer: () -> Unit,
     onLoadModel: (InstalledModel, GenerationSettings?) -> Unit,
     onUnloadModel: () -> Unit,
     onRemoveModel: (InstalledModel) -> Unit,
@@ -120,15 +121,16 @@ fun LibraryScreen(
             }
         }
 
-        if (state.transferProgress != null) {
+        if (state.transfer != null) {
             item(key = "transfer") {
-                val p = state.transferProgress
-                val frac = if (p.totalBytes > 0) (p.bytesTransferred.toFloat() / p.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                val transfer = state.transfer
+                val p = transfer.progress
+                val frac = if (p != null && p.totalBytes > 0) (p.bytesTransferred.toFloat() / p.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
                 val pct = (frac * 100f).toInt()
                 Panel(fill = Elvyn.SurfaceHigh) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(state.transferLabel.orEmpty(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Pill("${p.phase} • $pct%", color = Elvyn.Accent)
+                        Text(transfer.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (p != null) Pill(if (transfer.phase == ModelTransfer.Phase.RUNNING) "${p.phase} • $pct%" else "$pct%", color = Elvyn.Accent)
                     }
                     LinearProgressIndicator(
                         progress = { frac },
@@ -136,7 +138,13 @@ fun LibraryScreen(
                         color = Elvyn.Accent,
                         trackColor = Elvyn.Line,
                     )
-                    Fact("Transferred", "${p.bytesTransferred / (1024 * 1024)} / ${p.totalBytes / (1024 * 1024)} MiB", mono = true)
+                    if (p != null) Fact("Transferred", "${p.bytesTransferred / (1024 * 1024)} / ${p.totalBytes / (1024 * 1024)} MiB", mono = true)
+                    if (transfer.isDownload) {
+                        Text("You can leave the app. The download goes on.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                    }
+                    if (transfer.phase == ModelTransfer.Phase.PAUSED) {
+                        PrimaryAction("Continue", onClick = onResumeTransfer, modifier = Modifier.fillMaxWidth())
+                    }
                     QuietAction("Cancel transfer", onClick = onCancelTransfer, modifier = Modifier.fillMaxWidth())
                 }
             }

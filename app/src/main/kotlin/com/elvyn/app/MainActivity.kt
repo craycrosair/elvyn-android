@@ -1,10 +1,15 @@
 package com.elvyn.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,6 +89,15 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = state.onboardingIsReplay, onBack = viewModel::completeOnboarding)
                 BackHandler(enabled = state.onboardingCompleted == true && route.back != null) { route.back?.let { route = it } }
                 val isPrimaryRoute = route in listOf(ElvynRoute.CHAT, ElvynRoute.PROJECTS, ElvynRoute.MEMORY, ElvynRoute.LIBRARY)
+
+                // Without it a download still goes on, but shows neither progress nor Cancel outside the app.
+                val askForNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                val downloading = state.transfer?.isDownload == true
+                LaunchedEffect(downloading) {
+                    if (downloading && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
 
                 LaunchedEffect(route) {
                     if (route == ElvynRoute.SETTINGS) {
@@ -258,6 +272,7 @@ class MainActivity : ComponentActivity() {
                                         onDownloadCatalog = viewModel::downloadCatalogModel,
                                         onDownloadCustomUrl = viewModel::downloadCustomModelUrl,
                                         onCancelTransfer = viewModel::cancelTransfer,
+                                        onResumeTransfer = viewModel::resumeTransfer,
                                         onLoadModel = { mdl, cfg -> viewModel.loadModel(mdl, cfg) },
                                         onUnloadModel = viewModel::unloadModel,
                                         onRemoveModel = viewModel::removeModel,

@@ -27,7 +27,12 @@ class SelfTestFiles : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 
     companion object {
-        fun file(context: Context, name: String) = File(context.getExternalFilesDir(null), name)
+        /** Served under [LARGE], so that no second copy of a model is needed. */
+        @Volatile
+        var large: File? = null
+        const val LARGE = "large.gguf"
+
+        fun file(context: Context, name: String) = large?.takeIf { name == LARGE } ?: File(context.getExternalFilesDir(null), name)
 
         fun uri(context: Context, name: String): Uri = Uri.parse("content://${context.packageName}.selftest/$name")
 

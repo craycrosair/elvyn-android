@@ -12,13 +12,13 @@ Last updated 2026-12-27, when the repository was created. For the commit, use `g
 
 **4. State.** Chat, models, projects, memory, documents, tools, settings, onboarding and factory reset are implemented. Verdict: ready for device testing, not release-ready.
 
-**5. Build and test results (2026-12-27).** 138 unit tests and 4 native tests pass. The default build makes one APK for phones and one for emulators. Sizes and hashes are in [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
+**5. Build and test results (2026-12-27).** 149 unit tests and 4 native tests pass. The default build makes one APK for phones and one for emulators. Sizes and hashes are in [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 
 **6. Defects.** 36 findings. All high and medium ones are fixed. None of the fixes has run on the phone.
 
 **7. Blocked tests.** Everything that needs the phone: see NEXT_WORK section 1. Packet capture and benchmarks too.
 
-**8. Device status.** No phone was attached. The emulator workflow runs the SQLCipher tests and the optimised app from first start to factory reset (`scripts/emulator_self_test.sh`).
+**8. Device status.** No phone was attached. The emulator workflow runs the SQLCipher tests and the optimised app from first start to factory reset (`scripts/emulator_self_test.sh`), and leaves, closes and kills the app during a download (`scripts/emulator_download_test.sh`).
 
 **9. Native limits.** CPU only, one model and one reply at a time, one blocking native thread. See [NATIVE_INFERENCE](NATIVE_INFERENCE.md).
 
@@ -51,4 +51,4 @@ export JAVA_HOME=/path/to/jdk-21 ANDROID_HOME=/path/to/Android/Sdk
 
 ## Opening task for the next session
 
-> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 138 tests pass. If the phone is attached, do NEXT_WORK section 1. Work on a branch and report what you verified and what you did not.
+> Read `AGENTS.md`, `CLAUDE.md`, `docs/CLAUDE_HANDOFF.md` and `docs/NEXT_WORK.md`. Run `./scripts/bootstrap_native.sh` and `./gradlew test` and confirm 149 tests pass. If the phone is attached, do NEXT_WORK section 1. Work on a branch and report what you verified and what you did not.

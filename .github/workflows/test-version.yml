@@ -14,8 +14,6 @@ jobs:
   phone:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,8 +29,7 @@ jobs:
         run: |
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK" --licenses > /dev/null || true
-          "$SDK" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.31.6" \
-            "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > /dev/null
+          "$SDK" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
 
       - name: Fetch pinned llama.cpp
         run: ./scripts/bootstrap_native.sh
@@ -49,23 +46,7 @@ jobs:
         run: ./scripts/check_test_version.sh "$APK" "${GITHUB_SHA:0:7}"
 
       - name: Start the emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name test \
-            --package "system-images;android-34;google_apis;x86_64" --device pixel_7 > /dev/null
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -cores 4 -memory 6144 -partition-size 8192 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          emulator=$!
-          for _ in $(seq 140); do
-            [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && booted=1 && break
-            kill -0 "$emulator" 2>/dev/null || break
-            sleep 3
-          done
-          [ -n "${booted:-}" ] || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          adb shell settings put global window_animation_scale 0
+        run: ./scripts/start_ci_emulator.sh "system-images;android-34;google_apis;x86_64"
 
       - name: Install and start this APK
         run: |
