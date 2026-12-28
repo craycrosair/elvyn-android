@@ -174,6 +174,14 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-035 — Photos
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; models in CI on ARM; phone pending).
+- **Decision:** Up to four photos go with a message, picked with Android's photo picker or taken with the camera app. A model sees them through a second file, its photo reader ("mmproj"), which is downloaded on request the first time someone wants to add a photo. The reader is loaded for one photo and freed again; what it made of the photo stays while the model is loaded. Qwen3.5 4B (Everyday), its uncensored version (Pentest) and Gemma 4 E2B can see. Granite 4.1 (Coding) and the smallest models cannot, and the app says so.
+- **Privacy:** ELVYN has no camera or gallery permission. Only a copy of at most 1,280 pixels is kept. It is drawn anew, so it holds no place, time or camera name. It is stored in the encrypted database (schema version 4, table `message_photos`) and goes when its message or chat is deleted. The camera's picture lies in the app's cache until the copy exists.
+- **Safety:** A photo reaches the prompt only through a random mark that is new for every prompt, so no text can bring one. What is written on a photo is seen by the model like any text of the user.
+- **Consequences:** Reading one photo takes seconds and cannot be stopped in between; Stop works before and after it. Before it, the app checks that the reader fits into free memory. Only the four newest photos of a chat are shown to the model, and each counts as 300 tokens of the context. Photos that were picked but not sent are lost when Android closes the app. Deleting the last model that uses a reader deletes the reader.
+- **Rejected:** The larger F16 readers (twice the download and memory), keeping the reader loaded (about 0.4 to 0.6 GB), and text recognition without a model (another library, and it reads text only).
+
 ### ADR-034 — Models For Phones With Little Memory
 - **Date:** 2026-12-28 | **Status:** Accepted for the catalog and as stand-ins (ADR-032). Using one of them on a phone that can load today's mode model is the owner's choice and still open.
 - **Decision:** Add Gemma 4 E2B and Ternary Bonsai 2 2B. Where Qwen3.5 4B does not load, Everyday uses Gemma 4 E2B, then Qwen3.5 2B, then Ternary Bonsai 2 2B, then Qwen3 0.6B, whichever is the first that fits. llama.cpp reads Gemma's per-word table from storage as it goes (`LLAMA_LAZY_MODE_ON`), and `ModelFit` counts only the rest of the file (`fromStorageBytes`).

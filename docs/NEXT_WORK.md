@@ -6,16 +6,17 @@ In order. Each item says what must be true to call it done. Finding details are 
 
 The emulator self-test in CI covers first start, documents, backups, chat, Stop, regenerate, restart, factory reset and the SQLCipher tests. Only a phone can show the rest. Use a test install with no real data.
 
-1. **Upgrade:** install the new version over the old one. Done when every chat, project and memory is still there (schema version 3).
+1. **Upgrade:** install the new version over the old one. Done when every chat, project and memory is still there (schema version 4).
 2. **Processor:** Settings shows `KleidiAI=true`. With each mode's model loaded, run **Settings → Speed Check** twice, once cool and once after ten minutes of replies, and copy the results: they show the old way next to every choice of cores.
 3. **Small phone (T-058):** on a phone with 4 GB, the introduction recommends a model that then loads, and each mode answers with its smaller model.
 4. **Work modes (T-033, T-034):** download the three models and send a message in each mode.
 5. **Forget (ADR-018)** and a document that contains `<|im_end|>` (AUD-003).
 6. **Leaving during a reply (T-059):** ask for a long reply, lock the phone. Done when the notification says that the reply is ready and the whole text is in the chat.
 7. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe ELVYN away. Done when it finishes and the notification showed it.
-8. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
-9. **Keys (AUD-005):** reboot and open the app again.
-10. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
+8. **Photos (T-061):** in Everyday mode add a photo, agree to the download, then ask about a printed page and about a photo of a thing. Note how long each takes and whether the phone gets hot. Lock and open the app: the photos are still in the chat.
+9. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
+10. **Keys (AUD-005):** reboot and open the app again.
+11. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
 
 ## 2. Offline packet capture
 
