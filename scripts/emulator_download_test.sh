@@ -41,6 +41,9 @@ kill_app() { # pidof and kill in one step, because the pid can change
     sleep 1
 }
 
+part_size() { adb shell "find /data/data/$PKG/files -name '*.part' -exec stat -c %s {} +" | tr -d '\r' | paste -sd+ - || true; }
+has_job() { adb shell dumpsys jobscheduler "$PKG" | grep -E "JOB #[^ ]+/[12]: .*$PKG" > /dev/null; }
+
 moves() { # what happened, seconds, least MiB that must be there already
     local start="" now="" least="${3:-0}" from=$SECONDS
     for _ in $(seq "$2"); do
@@ -179,10 +182,17 @@ adb shell dumpsys jobscheduler "$PKG" 2>/dev/null | grep -E "(START|STOP).*$PKG"
 if [ "$sdk" -ge 34 ]; then
     echo "== Killed, and Android forgot the download"
     before=$(seen)
+    # First the jobs: Android can start a killed app again within milliseconds, and would then run what is cancelled later.
+    adb shell cmd jobscheduler cancel "$PKG" 1 || true; adb shell cmd jobscheduler cancel "$PKG" 2 || true
     kill_app
-    adb shell cmd jobscheduler cancel "$PKG" 1; adb shell cmd jobscheduler cancel "$PKG" 2 || true
-    sleep 75
-    if [ -z "$(adb shell pidof "$PKG")" ] && [ -z "$(seen)" ]; then pass "nothing runs"; else fail "this is not the case to test"; fi
+    # The last alarm comes within 105 seconds. It may start a process, but no job, and it is not set again.
+    sleep 110
+    size=$(part_size); sleep 10
+    if [ "$(part_size)" = "$size" ] && [ -n "$size" ] && [ -z "$(seen)" ] && ! has_job; then pass "nothing continues it ($size bytes)"
+    else fail "something still continues it ($size, then $(part_size) bytes)"; explain; fi
+    adb shell 'kill -9 $(pidof '"$PKG"')' 2> /dev/null || true
+    sleep 5
+    if [ -z "$(adb shell pidof "$PKG")" ]; then pass "nothing runs"; else fail "the app started again by itself"; explain; fi
     adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null
     moves "after opening the app" 60 "${before:-1}"
     adb shell input keyevent KEYCODE_HOME; sleep 15
