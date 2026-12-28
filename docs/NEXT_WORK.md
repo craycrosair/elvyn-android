@@ -21,6 +21,7 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 13. **Keys (AUD-005):** reboot and open the app again.
 14. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
 15. **Words and languages (T-070, T-071):** look through every screen for a text that is cut off. Choose Malayalam, then Hindi, for this app in Android's settings, and let somebody who grew up with each language read them.
+16. **Long replies and questions (T-075):** ask for a story of 3,000 words in Everyday and let it finish. Paste a text of many pages with a question about its middle. Go on with one chat for thirty messages, then ask about its beginning. Note the time, the heat and whether Android closes the app. Settings shows both limits empty.
 
 ## 2. Offline packet capture
 

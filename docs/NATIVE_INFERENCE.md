@@ -49,7 +49,9 @@ Prompts use the model's own chat template through Jinja, then llama.cpp's built-
 
 **Only new text is read.** `PromptCache` keeps the longest beginning the new prompt shares with the last one. Most models can drop the rest. Models with recurrent layers (Qwen3.5) cannot, so two snapshots of their recurrent state are taken while a prompt is read: where the newest message starts, and just before the reply. The newest one inside the shared beginning is put back. If that fails, the whole prompt is read, as before (BUG-042).
 
-This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `HistoryWindow` moves the start of the history four messages at a time. Do not put anything that changes per message into the system prompt.
+This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `ChatWindow` cuts a chat rarely, by its older half (ADR-049). Do not put anything that changes per message into the system prompt.
+
+**A reply can go on.** When the last message of a prompt is the assistant's own, its text stands behind the opening of the reply and the model writes on from there (`take_begun_reply`). The controller uses this when a reply fills the context, and for the Continue button.
 
 **The next message gets a head start.** A finished reply still has to be read in the form the template gives it in a history, and after a long reply that was most of the wait before the next answer. `InferenceCoordinator.readAhead` now does it right after the reply, up to where the next message will begin (ADR-025). It is a `nativeGenerateMessages` call without a callback: no answer, no events, no change to the metrics of the last reply. It holds the same mutex as a reply, and everything that stops a reply stops it.
 

@@ -34,6 +34,7 @@ class CocoTest {
     fun `Coco thinks until the first words are there, and then writes`() {
         assertEquals(PersonaMood.THINKING, mood(during(InferenceState.GENERATING), answerStarted = false))
         assertEquals(PersonaMood.FOCUSED, mood(during(InferenceState.GENERATING), answerStarted = true))
+        assertEquals("while a long message is read in parts", PersonaMood.THINKING, mood(ready.copy(reading = ReadingProgress("c", 1, 3))))
     }
 
     @Test
