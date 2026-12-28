@@ -4,7 +4,7 @@ Specification: [MEMORY_SPEC](MEMORY_SPEC.md). Background notes: [DATABASE_NOTES]
 
 ## Database
 
-- `elvyn_encrypted.db`, schema version 3 (ADR-022), SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
+- `elvyn_encrypted.db`, schema version 7 (ADR-022; version 4 adds `message_photos`, ADR-035; version 5 fills the search tables again, BUG-058; version 6 adds `meanings`, ADR-039; version 7 adds `night_questions`, ADR-042), SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
 - `ElvynSchema.kt` holds the DDL, `ElvynDatabaseHelper.kt` opens and migrates, and `ElvynDatabaseRepository.kt` is the only query layer.
 - Groups of tables: settings; projects and instructions; conversations and messages; memories with sources, revisions, relations and extraction queue; decisions; documents and chunks; skills; agent tasks, steps, receipts, approvals and tool calls; model registry and installations; audit events.
 - FTS5 tables index messages, memories and document chunks with the `porter unicode61` tokenizer, kept in sync by triggers.
@@ -48,4 +48,8 @@ Memories reach the prompt in two places, the pinned block and the newest message
 
 **What still holds the text:** chats, agent receipts, and exported backups. In the same chat the model can still read it. Importing an older backup restores the memory. The revision history of a memory that was edited to say something else is not searched.
 
-Other open issues: AUD-014, AUD-018, AUD-022, AUD-024.
+## Projects and chats
+
+A chat belongs to one project or to none (Global). Search inside a project finds only its chats. Search outside a project covers every chat and names the project of each result; the `search_conversations` tool follows the same rule. The project of the chat counts, not the one stored with a message.
+
+Removing a project deletes its memories, decisions and documents. If it has chats, archived ones included, the app asks each time whether to delete them too or to move them to Global (ADR-026).

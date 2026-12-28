@@ -18,7 +18,8 @@ class PromptCache {
 public:
     // Brings the context back to the longest usable beginning of `prompt` and returns its length, which is always
     // smaller than the prompt because the last token has to be read again to get an answer.
-    size_t reuse(llama_context *ctx, const std::vector<llama_token> &prompt);
+    // `pos` holds the position of each token of the prompt; empty means that they are simply counted.
+    size_t reuse(llama_context *ctx, const std::vector<llama_token> &prompt, const std::vector<llama_pos> &pos = {});
 
     // Positions at which the caller must stop reading `prompt` and call save(). Empty when the model needs none.
     // `question_start` is where the newest message begins: the next prompt can differ from there on. When the prompt
@@ -34,16 +35,30 @@ public:
         interrupted_ = false;
     }
 
-    // Call when the context was stopped while reading. `tokens` is what it had read completely before that.
-    void set_interrupted(std::vector<llama_token> tokens) {
+    // Call when the context was stopped while reading. `tokens` is what it had read completely before that, and `end`
+    // the position of what comes next.
+    void set_interrupted(std::vector<llama_token> tokens, llama_pos end) {
         tokens_ = std::move(tokens);
         interrupted_ = true;
+        interrupted_at_ = end;
     }
+
+    // After an interruption: takes back what may be half read, so that the rest can be packed.
+    void settle(llama_context *ctx);
 
     // Forgets everything, in the context too when one is given.
     void clear(llama_context *ctx);
 
     size_t snapshot_bytes() const;
+
+    // Everything that was read of a chat as bytes, so that it can be stored and put back into a context of the same
+    // model later, even after other chats or a restart. The bytes hold the chat's text as tokens: encrypt them.
+    // 0 when there is nothing whole to keep, or fewer than `least` tokens, which are quicker to read again.
+    size_t packed_size(llama_context *ctx, size_t least) const;
+    bool pack(llama_context *ctx, uint8_t *out, size_t size) const;
+
+    // Replaces what the context holds. False, with an empty context, when the bytes do not fit it.
+    bool unpack(llama_context *ctx, const uint8_t *data, size_t size);
 
 private:
     struct Snapshot {
@@ -52,6 +67,7 @@ private:
     };
     std::vector<llama_token> tokens_;
     bool interrupted_ = false; // the newest part of the context may be half written
+    llama_pos interrupted_at_ = 0;
     std::vector<Snapshot> snapshots_; // oldest first, never more than kMaxSnapshots
 };
 

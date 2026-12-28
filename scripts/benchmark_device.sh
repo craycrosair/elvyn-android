@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible ELVYN Android device benchmark & verification harness.
+# Reproducible Coco Pocket AI Android device benchmark & verification harness.
 # Measures real cold startup, meminfo (PSS/RSS/Native/Java heap), thermal status, and gfxinfo.
 # Never fabricates results; writes raw stdout to a timestamped log directory.
 set -euo pipefail
@@ -52,7 +52,7 @@ adb shell dumpsys gfxinfo "$PKG" reset > /dev/null
 echo "Capture done. Next manual steps for model/inference benchmarks:"
 echo "  1. Load Qwen3.5-2B Q4_K_M & Qwen3-1.7B Q4_K_M across PERFORMANCE / BALANCED / EFFICIENCY."
 echo "  2. Run 3 identical multi-turn prompts and record footer metrics (loadMs, TTFT, prefill, reused, decode tok/s, peak RSS)."
-echo "  3. Background ELVYN for 2 minutes, return, confirm READY_RESIDENT without reload."
+echo "  3. Background Coco Pocket AI for 2 minutes, return, confirm READY_RESIDENT without reload."
 echo "  4. Run 'adb shell dumpsys meminfo $PKG > $OUT_DIR/meminfo_loaded.txt'."
 echo "  5. Test 'Unload Model' and 'Unload & Exit' and confirm VmRSS drop."
 echo "  6. Test Factory Reset on a disposable profile and record FactoryResetReport."

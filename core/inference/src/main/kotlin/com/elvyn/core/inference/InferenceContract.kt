@@ -38,6 +38,12 @@ data class EngineLoadConfig(
     val flashAttentionMode: Int = -1, // -1 AUTO, 0 DISABLED, 1 ENABLED
     val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
     val enablePrefixCache: Boolean = true,
+    /** Copies the weights into a faster layout. The copy cannot leave memory again; see `ModelFit`. */
+    val copyWeights: Boolean = true,
+    /** The part of the file that is read from storage word by word; see `GgufMetadata.fromStorageBytes`. */
+    val fromStorageBytes: Long = 0L,
+    /** When there is no memory for [contextLength], the engine tries half of it, and again, but not less than this. */
+    val leastContextLength: Int = contextLength,
 ) {
     companion object {
         fun fromSettings(settings: GenerationSettings): EngineLoadConfig {
@@ -73,6 +79,9 @@ data class LoadedModelRuntimeInfo(
     val useMmap: Boolean = true,
     val prefixCacheEnabled: Boolean = true,
     val nativeVerifiedLoaded: Boolean = false,
+    val copiedWeights: Boolean = false,
+    /** What the model's weights hold in memory. */
+    val memoryBytes: Long = 0L,
 )
 
 data class LifecycleTransitionEvent(
@@ -127,6 +136,12 @@ interface InferenceEngine {
     ): ElvynResult<LoadedModelRuntimeInfo> = loadModel(modelId, filePath, config.contextLength, config.threads)
     suspend fun unloadModel()
     fun cancelGeneration()
+
+    /** How warm the phone is, as in Android's PowerManager. A running reply slows down or ends when it gets too hot. */
+    fun setHeat(status: Int) = Unit
+
+    /** Measures the loaded model on each choice of cores. Blocks, belongs on the native thread, stopped by [cancelGeneration]. */
+    fun measureSpeed(): List<CoreSpeed> = emptyList()
     fun generate(
         systemPrompt: String,
         userPrompt: String,
@@ -137,6 +152,13 @@ interface InferenceEngine {
      * to it can start sooner. The work blocks, belongs on the native thread, and is stopped by [cancelGeneration] from now on.
      */
     fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit = {}
+
+    /** What the model has read, if it is at least [leastTokens] long and fits into [mostBytes]. It holds the chat's text. */
+    fun packChat(leastTokens: Int, mostBytes: Long): NativeBytes? = null
+    fun allocate(bytes: Long): NativeBytes? = null
+
+    /** Puts back what [packChat] gave. When it does not fit the loaded model, the model has read nothing afterwards. */
+    fun unpackChat(bytes: NativeBytes): Boolean = false
 
     fun generateMessages(
         turns: List<PromptTurn>,

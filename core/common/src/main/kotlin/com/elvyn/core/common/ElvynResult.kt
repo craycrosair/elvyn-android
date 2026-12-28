@@ -60,7 +60,7 @@ sealed class ElvynError(
         val availableBytes: Long,
     ) : ElvynError(
         "STORAGE_FULL",
-        "Insufficient storage: need ${requiredBytes / (1024 * 1024)} MiB, have ${availableBytes / (1024 * 1024)} MiB",
+        "There is not enough space on this phone: it needs ${sizeText(requiredBytes)}, and ${sizeText(availableBytes)} is free.",
     )
 
     data class CorruptModel(
@@ -70,7 +70,7 @@ sealed class ElvynError(
 
     data class UnsupportedArchitecture(
         val architecture: String,
-        override val message: String = "Model architecture '$architecture' is not supported by this runtime build",
+        override val message: String = "This kind of model ('$architecture') does not work in this version of the app.",
     ) : ElvynError("UNSUPPORTED_ARCH", message)
 
     data class OutOfMemory(
@@ -83,7 +83,7 @@ sealed class ElvynError(
     ) : ElvynError("CANCELLED", message)
 
     data class OfflineBlocked(
-        override val message: String = "Blocked by Strict Offline Mode. Enable an explicit download consent flow to proceed.",
+        override val message: String = "Blocked, because the app stays offline unless you approve a download.",
     ) : ElvynError("OFFLINE_BLOCKED", message)
 
     data class PermissionDenied(
@@ -125,7 +125,7 @@ sealed class ElvynError(
     data class ContextOverflow(
         val requiredTokens: Int,
         val maxTokens: Int,
-    ) : ElvynError("CONTEXT_OVERFLOW", "Prompt requires $requiredTokens tokens, exceeding context limit $maxTokens")
+    ) : ElvynError("CONTEXT_OVERFLOW", "This message is too long for the model: $requiredTokens tokens, and $maxTokens fit.")
 
     data class Unknown(
         override val message: String,

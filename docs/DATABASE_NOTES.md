@@ -1,4 +1,4 @@
-# ELVYN Database Design Notes
+# Coco Pocket AI Database Design Notes
 
 The 58-page blueprint calls for one encrypted local database with eight-layer model-independent memory, conversation/project/document/agent persistence, FTS5 retrieval and optional vector search. This document is a schema planning checklist, not a substitute for verified migration files.
 

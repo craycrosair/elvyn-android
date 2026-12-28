@@ -174,7 +174,7 @@ fun ElvynHero(
                             )
                         }
                     }
-                    .semantics { contentDescription = "Elvyn. Tap to cycle status notes." },
+                    .semantics { contentDescription = "Coco. Tap to cycle status notes." },
                 contentAlignment = Alignment.Center,
             ) {
                 ElvynMascot(

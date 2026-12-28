@@ -3,6 +3,7 @@ package com.elvyn.app
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
+import com.elvyn.core.common.PromptTurn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -43,7 +44,8 @@ class ChatTurnPlannerTest {
                 message("a3", MessageRole.ASSISTANT, "Native error", MessageStatus.ERROR),
                 message("a4", MessageRole.ASSISTANT, "", MessageStatus.STREAMING),
             ),
+            context = 4096,
         )
-        assertEquals(listOf("user" to "first question", "assistant" to "half an ans", "user" to "second question"), history)
+        assertEquals(listOf(PromptTurn("user", "first question"), PromptTurn("assistant", "half an ans"), PromptTurn("user", "second question")), history)
     }
 }

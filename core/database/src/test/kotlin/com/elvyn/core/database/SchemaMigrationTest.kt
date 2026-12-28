@@ -121,6 +121,56 @@ class SchemaMigrationTest {
         }
     }
 
+    private fun ask(sql: String, vararg args: Any): List<String> = db.prepareStatement(sql).use { st ->
+        args.forEachIndexed { i, arg -> st.setObject(i + 1, arg) }
+        if (!st.execute()) return emptyList()
+        st.resultSet.use { rs ->
+            buildList { while (rs.next()) add((1..rs.metaData.columnCount).filter { rs.metaData.getColumnLabel(it) in setOf("id", "project_name", "project_id", "COUNT(*)") }.joinToString("/") { "${rs.getObject(it)}" }) }
+        }
+    }
+
+    /** Two projects with one chat each, a chat of Atlas that is archived, and a chat outside any project. */
+    private fun fillProjects() {
+        createVersion2()
+        migrate()
+        fill(chats = 1, messagesEach = 1)
+        run("INSERT INTO projects(id,name,description,instructions,created_at_ms,updated_at_ms) VALUES ('p2','Beacon','','',1,1)")
+        for ((chat, project) in listOf("beacon" to "'p2'", "old" to "'p1'", "free" to "NULL")) {
+            run("INSERT INTO conversations(id,project_id,title,generation_settings_json,archived,created_at_ms,updated_at_ms) VALUES ('$chat',$project,'Chat','{}',${if (chat == "old") 1 else 0},1,1)")
+            // As an older version could store it: the message does not know the project of its chat.
+            run("INSERT INTO messages(id,conversation_id,project_id,role,content,status,created_at_ms) VALUES ('$chat','$chat',NULL,'USER','lighthouse','COMPLETE',1)")
+        }
+    }
+
+    /** AUD-014 */
+    @Test
+    fun aSearchOutsideProjectsNamesTheProjectOfEachResult() {
+        fillProjects()
+        fun find(project: String?) = ElvynQueries.found("lighthouse", "messages")!!.let { ask(it.sql + " " + ElvynQueries.searchMessages(project != null), *(it.args + listOfNotNull(project, 20)).toTypedArray()) }
+            .map { row -> row.split("/").let { it.first() to it.last() } }.toSet()
+        assertEquals(setOf("m1_1" to "Atlas", "old" to "Atlas", "beacon" to "Beacon", "free" to "null"), find(null))
+        assertEquals("A project finds only its own chats", setOf("beacon" to "Beacon"), find("p2"))
+        assertEquals(setOf("m1_1" to "Atlas", "old" to "Atlas"), find("p1"))
+    }
+
+    /** AUD-018 */
+    @Test
+    fun deletingAProjectKeepsOrDeletesItsChatsAsAsked() {
+        fillProjects()
+        assertEquals(setOf("p1/2", "p2/1"), ask(ElvynQueries.COUNT_CHATS_BY_PROJECT).toSet())
+
+        ask(ElvynQueries.DELETE_PROJECT, "p2")
+        assertEquals("Kept, and now outside any project", listOf("beacon/null", "free/null"), ask("SELECT id, project_id FROM conversations WHERE project_id IS NULL ORDER BY id"))
+
+        ask(ElvynQueries.DELETE_CHATS_OF_PROJECT, "p1")
+        ask(ElvynQueries.DELETE_PROJECT, "p1")
+        assertEquals(listOf("beacon", "free"), rows("SELECT id FROM conversations ORDER BY id"))
+        assertEquals(listOf("beacon", "free"), rows("SELECT id FROM messages ORDER BY id"))
+        assertEquals(listOf("0"), rows("SELECT COUNT(*) FROM memories"))
+        assertSearchMatchesTables()
+        assertTrue(rows("PRAGMA foreign_key_check").isEmpty())
+    }
+
     /** Vowel signs were cut out of the query, which left single letters that search ignores. */
     @Test
     fun searchFindsWordsInIndianScripts() {
@@ -135,5 +185,131 @@ class SchemaMigrationTest {
         assertEquals(listOf("ml"), find("നിറം"))
         assertEquals(listOf("hi"), find("दिल्ली"))
         assertEquals(listOf("ta"), find("காபி"))
+    }
+
+    /** Words of these scripts were stored as single letters, so words that only share those were found too. */
+    @Test
+    fun searchTellsWordsApartThatDifferInVowelSignsOnly() {
+        createVersion2()
+        fill(chats = 2)
+        migrate()
+        val texts = mapOf("day" to "दिन अच्छा था", "poor" to "दीन लोग", "rain" to "മഴ പെയ്യുന്നു, അവൻ്റെ വീട്", "zh" to "北京的天气很好", "ja" to "東京の天気はどうですか", "th" to "ราคาข้าวขึ้นทุกวัน", "en" to "Running shoes in Café Noir")
+        for ((id, text) in texts) {
+            run("INSERT INTO messages(id,conversation_id,project_id,role,content,status,created_at_ms) VALUES ('$id','c1','p1','USER','$text','COMPLETE',10)")
+        }
+        val old = rows("SELECT rowid || id || content FROM messages ORDER BY rowid")
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION).forEach(::run)
+        assertEquals("nothing that was written changes", old, rows("SELECT rowid || id || content FROM messages ORDER BY rowid"))
+        assertSearchMatchesTables()
+
+        fun find(words: String) = ElvynQueries.found(words, "messages")!!.let { f ->
+            ask(f.sql + " " + ElvynQueries.searchMessages(false), *(f.args + 20).toTypedArray()).map { it.substringBefore("/") }
+        }
+        assertEquals(listOf("day"), find("दिन"))
+        assertEquals(listOf("poor"), find("दीन"))
+        assertEquals(listOf("rain"), find("മഴ"))
+        assertEquals("the beginning of a word is enough", listOf("rain"), find("വീ"))
+        assertEquals(listOf("en"), find("run cafe"))
+        assertEquals("the best match comes first", "zh", find("北京天气").first())
+        assertEquals("ja", find("東京").single())
+        assertEquals("th", find("ข้าว").single())
+        assertTrue(ElvynQueries.found("?!", "messages") == null)
+
+        run("UPDATE messages SET content = 'रात' WHERE id = 'day'")
+        assertEquals("the triggers fill the new table", listOf("day"), find("रात"))
+        assertSearchMatchesTables()
+        run("DELETE FROM conversations WHERE id = 'c1'")
+        assertSearchMatchesTables()
+    }
+
+    @Test
+    fun photosGoWithTheirMessageAndTheUpgradeKeepsTheChats() {
+        createVersion2()
+        fill(chats = 2)
+        migrate()
+        val before = rows("SELECT rowid || id || content || attachments_json FROM messages ORDER BY rowid")
+        ElvynSchema.V3_TO_V4_MIGRATION.forEach(::run)
+        assertEquals(before, rows("SELECT rowid || id || content || attachments_json FROM messages ORDER BY rowid"))
+        assertSearchMatchesTables()
+
+        run("INSERT INTO message_photos(id,message_id,jpeg,created_at_ms) VALUES ('ph1','m1_1',x'ffd8',1),('ph2','m2_1',x'ffd8',1)")
+        run("UPDATE messages SET content = 'edited' WHERE id = 'm1_1'")
+        assertEquals("changing a message keeps its photo", listOf("ph1", "ph2"), rows("SELECT id FROM message_photos ORDER BY id"))
+        run("DELETE FROM conversations WHERE id = 'c1'")
+        assertEquals(listOf("ph2"), rows("SELECT id FROM message_photos"))
+        assertTrue(rows("PRAGMA foreign_key_check").isEmpty())
+    }
+
+    /** Version 6: search by meaning. */
+    @Test
+    fun aMeaningGoesWithItsTextAndStaysInItsProject() {
+        fillProjects()
+        val old = rows("SELECT rowid || id || content FROM messages ORDER BY rowid")
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION + ElvynSchema.V5_TO_V6_MIGRATION).forEach(::run)
+        assertEquals("nothing that was written changes", old, rows("SELECT rowid || id || content FROM messages ORDER BY rowid"))
+        run("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('live','free','ASSISTANT','still being written','STREAMING',2),('short','free','USER','yes','COMPLETE',2)")
+
+        fun unread(kind: String) = db.prepareStatement(ElvynQueries.unreadMeanings(kind)).use { st ->
+            st.setInt(1, 100)
+            st.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1) to rs.getString(2)) } }
+        }
+        fun put(kind: String, row: Long, content: String) = db.prepareStatement(ElvynQueries.putMeaning(kind)).use { st ->
+            st.setBytes(1, byteArrayOf(1)); st.setLong(2, row); st.setString(3, content); st.executeUpdate()
+        }
+        assertEquals("neither unfinished nor very short", listOf("word1 lighthouse"), unread("messages").map { it.second })
+        assertEquals(listOf("harbour fact3", "harbour fact2", "harbour fact1"), unread("memories").map { it.second })
+        for (kind in ElvynQueries.MEANING_TABLES) for ((row, content) in unread(kind)) assertEquals(1, put(kind, row, content))
+        for (kind in ElvynQueries.MEANING_TABLES) assertTrue(unread(kind).isEmpty())
+        val row = { id: String -> rows("SELECT rowid FROM messages WHERE id = '$id'").single().toLong() }
+        assertEquals(1, put("messages", row("beacon"), "lighthouse"))
+        assertEquals("a text that changed meanwhile", 0, put("messages", row("free"), "older words"))
+        assertEquals("a text that is gone", 0, put("messages", 9_999, "gone"))
+
+        val near = listOf(Near(row("beacon"), 0.7f), Near(row("old"), 0.6f), Near(row("free"), 0.65f))
+        fun find(project: String?) = ElvynQueries.found(near)!!.let { ask(it.sql + " " + ElvynQueries.searchMessages(project != null), *listOfNotNull(project, 20).toTypedArray()) }
+            .map { it.substringBefore("/") }
+        assertEquals("the closest first", listOf("beacon", "free", "old"), find(null))
+        assertEquals("the same border as the search for words", listOf("old"), find("p1"))
+        assertTrue(ElvynQueries.found(emptyList<Near>()) == null)
+
+        val read = { rows("SELECT kind || row_id FROM meanings") }
+        run("UPDATE messages SET status = 'INCOMPLETE' WHERE id = 'beacon'")
+        assertTrue("the words are the same", "messages${row("beacon")}" in read())
+        run("UPDATE messages SET content = 'other words now' WHERE id = 'beacon'")
+        run("UPDATE memories SET content = 'other' WHERE id = 'mem1'")
+        assertEquals("changed texts are read again", listOf("other words now"), unread("messages").map { it.second })
+        assertEquals(listOf("other"), unread("memories").map { it.second })
+        run("DELETE FROM documents")
+        run("DELETE FROM memories")
+        run("DELETE FROM conversations")
+        assertTrue("nothing is left of deleted texts", read().isEmpty())
+    }
+
+    /** Version 7: questions for the night. */
+    @Test
+    fun aNightQuestionGoesWithItsMessageAndForgetsDeletedDocuments() {
+        fillProjects()
+        val old = rows("SELECT rowid || id || content FROM messages ORDER BY rowid")
+        (ElvynSchema.AFTER_V2 - ElvynSchema.V2_TO_V3_MIGRATION.toSet()).forEach(::run)
+        assertEquals(old, rows("SELECT rowid || id || content FROM messages ORDER BY rowid"))
+        run("INSERT INTO night_questions(message_id,model_id,read_all,notes,chunks_read,created_at_ms) VALUES ('m1_1','x',1,'granite',2,1),('beacon','x',0,'',0,2)")
+        run("DELETE FROM documents WHERE id = 'd1'")
+        assertEquals("words of a deleted document do not stay", listOf("0"), rows("SELECT notes || chunks_read FROM night_questions WHERE message_id = 'm1_1'"))
+        run("DELETE FROM conversations WHERE id = 'beacon'")
+        assertEquals(listOf("m1_1"), rows("SELECT message_id FROM night_questions"))
+    }
+
+    @Test
+    fun aNewDatabaseAndAnUpgradedOneAreTheSame() {
+        val schema = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
+        createVersion2()
+        migrate()
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION + ElvynSchema.V5_TO_V6_MIGRATION + ElvynSchema.V6_TO_V7_MIGRATION).forEach(::run)
+        val upgraded = rows(schema)
+        DriverManager.getConnection("jdbc:sqlite::memory:").use { fresh ->
+            fresh.createStatement().use { st -> (ElvynSchema.V1_STATEMENTS + ElvynSchema.AFTER_V2).forEach(st::execute) }
+            val created = fresh.createStatement().executeQuery(schema).use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+            assertEquals(created, upgraded)
+        }
     }
 }

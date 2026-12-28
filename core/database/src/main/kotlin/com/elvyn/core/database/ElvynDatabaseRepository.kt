@@ -34,9 +34,11 @@ import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageAttachment
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.PersistenceReceipt
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.RiskTier
@@ -146,8 +148,15 @@ class ElvynDatabaseRepository(
             if (c.moveToFirst()) c.toProject() else null
         }
 
-    fun deleteProject(projectId: String): ElvynResult<Unit> = dbCall {
-        db.delete("projects", "id = ?", arrayOf(projectId))
+    fun countChatsByProject(): Map<String, Int> =
+        db.rawQuery(ElvynQueries.COUNT_CHATS_BY_PROJECT, emptyArray()).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) }
+        }
+
+    /** Chats that are not deleted stay, outside any project. There is no default, because the owner decides each time (AUD-018). */
+    fun deleteProject(projectId: String, deleteChats: Boolean): ElvynResult<Unit> = dbTx {
+        if (deleteChats) db.execSQL(ElvynQueries.DELETE_CHATS_OF_PROJECT, arrayOf(projectId))
+        db.execSQL(ElvynQueries.DELETE_PROJECT, arrayOf(projectId))
     }
 
     // --- Conversations & Messages ---
@@ -201,6 +210,12 @@ class ElvynDatabaseRepository(
         val rows = db.update("conversations", cv, "id = ?", arrayOf(conversationId))
         if (rows == 0) error("Conversation not found: $conversationId")
         PersistenceReceipt("CONVERSATION", conversationId, 1, "RENAMED", now)
+    }
+
+    /** What the model wrote about the chat for later (`ChatSummaries`). Not a change that the user made, so the chat keeps its place in the list. */
+    fun setRollingSummary(conversationId: String, summary: String): ElvynResult<Unit> = dbCall {
+        db.update("conversations", ContentValues().apply { put("rolling_summary", summary) }, "id = ?", arrayOf(conversationId))
+        Unit
     }
 
     fun setConversationArchived(conversationId: String, archived: Boolean): ElvynResult<PersistenceReceipt> = dbCall {
@@ -281,7 +296,29 @@ class ElvynDatabaseRepository(
         Unit
     }
 
-    fun insertMessage(msg: ChatMessage, updateActiveLeaf: Boolean = true): ElvynResult<PersistenceReceipt> = dbTx {
+    /** A question with its photos, each as an id of [ChatMessage.attachments] and a JPEG. All of it is stored, or nothing. */
+    fun insertQuestion(msg: ChatMessage, photos: Map<String, ByteArray>): ElvynResult<PersistenceReceipt> = dbTx {
+        val receipt = putMessage(msg, updateActiveLeaf = true)
+        for ((id, jpeg) in photos) {
+            val cv = ContentValues().apply {
+                put("id", id)
+                put("message_id", msg.id)
+                put("jpeg", jpeg)
+                put("created_at_ms", msg.createdAtMs)
+            }
+            db.insertOrThrow("message_photos", null, cv)
+        }
+        receipt
+    }
+
+    /** The JPEG of a photo, or null when its message is gone. */
+    fun getPhoto(id: String): ByteArray? =
+        db.rawQuery("SELECT jpeg FROM message_photos WHERE id = ?", arrayOf(id)).use { c -> if (c.moveToFirst()) c.getBlob(0) else null }
+
+    fun insertMessage(msg: ChatMessage, updateActiveLeaf: Boolean = true): ElvynResult<PersistenceReceipt> =
+        dbTx { putMessage(msg, updateActiveLeaf) }
+
+    private fun putMessage(msg: ChatMessage, updateActiveLeaf: Boolean): PersistenceReceipt {
         val cv = ContentValues().apply {
             put("id", msg.id)
             put("conversation_id", msg.conversationId)
@@ -307,8 +344,11 @@ class ElvynDatabaseRepository(
             }
             db.update("conversations", ucv, "id = ?", arrayOf(msg.conversationId))
         }
-        PersistenceReceipt("MESSAGE", msg.id, 1, msg.status.name, msg.createdAtMs)
+        return PersistenceReceipt("MESSAGE", msg.id, 1, msg.status.name, msg.createdAtMs)
     }
+
+    fun findMessage(id: String): ChatMessage? =
+        db.rawQuery("SELECT * FROM messages WHERE id = ?", arrayOf(id)).use { c -> if (c.moveToFirst()) c.toMessage() else null }
 
     fun listMessages(conversationId: String): List<ChatMessage> =
         db.rawQuery(
@@ -335,27 +375,19 @@ class ElvynDatabaseRepository(
         return if (chain.isEmpty()) all else chain.reversed()
     }
 
-    fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<ChatMessage> {
-        val safeFts = TextSafety.toSafeFtsQuery(query)
-        if (safeFts.isEmpty()) return emptyList()
-        val (sql, args) = if (projectId != null) {
-            """
-            SELECT m.* FROM messages_fts f
-            JOIN messages m ON m.rowid = f.rowid
-            WHERE messages_fts MATCH ? AND m.project_id = ?
-            ORDER BY bm25(messages_fts)
-            LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, projectId, limit.toString())
-        } else {
-            """
-            SELECT m.* FROM messages_fts f
-            JOIN messages m ON m.rowid = f.rowid
-            WHERE messages_fts MATCH ?
-            ORDER BY bm25(messages_fts)
-            LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, limit.toString())
+    /** Null as [projectId] searches every chat, also those of projects. */
+    fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<MessageHit> =
+        findMessages(ElvynQueries.found(query, "messages"), projectId, limit)
+
+    /** The messages among [near] that belong to the project, or to any chat without one. */
+    fun nearMessages(near: List<Near>, projectId: String?, limit: Int): List<MessageHit> = findMessages(ElvynQueries.found(near), projectId, limit)
+
+    private fun findMessages(found: ElvynQueries.Found?, projectId: String?, limit: Int): List<MessageHit> {
+        if (found == null) return emptyList()
+        val args = (found.args + listOfNotNull(projectId, limit.toString())).toTypedArray()
+        return db.rawQuery(found.sql + "\n" + ElvynQueries.searchMessages(inOneProject = projectId != null), args).use { c ->
+            buildList { while (c.moveToNext()) add(MessageHit(c.toMessage(), c.nullableString("project_name"))) }
         }
-        return db.rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(c.toMessage()) } }
     }
 
     // --- Persistent Memory (Eight Layers) ---
@@ -473,9 +505,13 @@ class ElvynDatabaseRepository(
         projectId: String?,
         includeGlobalIdentity: Boolean = true,
         limit: Int = 12,
-    ): List<MemoryRetrievalHit> {
-        val safeFts = TextSafety.toSafeFtsQuery(query)
-        if (safeFts.isEmpty()) return emptyList()
+    ): List<MemoryRetrievalHit> = findMemories(ElvynQueries.found(query, "memories"), "FTS5", projectId, includeGlobalIdentity, limit)
+
+    fun nearMemories(near: List<Near>, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit> =
+        findMemories(ElvynQueries.found(near), "MEANING", projectId, includeGlobalIdentity, limit)
+
+    private fun findMemories(found: ElvynQueries.Found?, how: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit> {
+        if (found == null) return emptyList()
 
         val (scopeClause, scopeArgs) = if (projectId != null) {
             if (includeGlobalIdentity) {
@@ -488,23 +524,23 @@ class ElvynDatabaseRepository(
         }
 
         val sql = """
-            SELECT m.*, (-bm25(memories_fts)) AS fts_score
-            FROM memories_fts f
-            JOIN memories m ON m.rowid = f.rowid
-            WHERE memories_fts MATCH ?
-              AND m.status = 'COMMITTED'
+            ${found.sql}
+            SELECT m.*, f.score AS fts_score
+            FROM found f
+            JOIN memories m ON m.rowid = f.id
+            WHERE m.status = 'COMMITTED'
               AND (m.valid_until_ms IS NULL OR m.valid_until_ms > ?)
               AND $scopeClause
-            ORDER BY (m.pinned * 5.0 + m.importance * 2.0 + (-bm25(memories_fts))) DESC
+            ORDER BY (m.pinned * 5.0 + m.importance * 2.0 + f.score) DESC
             LIMIT ?
         """.trimIndent()
 
-        val args = arrayOf(safeFts, clock.nowMs().toString()) + scopeArgs + arrayOf(limit.toString())
+        val args = found.args.toTypedArray() + arrayOf(clock.nowMs().toString()) + scopeArgs + arrayOf(limit.toString())
         val scores = mutableListOf<Double>()
         val records = db.rawQuery(sql, args).use { c ->
             c.toMemories { scores += c.getDouble(c.getColumnIndexOrThrow("fts_score")) }
         }
-        return records.mapIndexed { i, record -> MemoryRetrievalHit(record, scores[i], "FTS5") }
+        return records.mapIndexed { i, record -> MemoryRetrievalHit(record, scores[i], how) }
     }
 
     fun listPinnedIdentityMemories(): List<MemoryRecord> =
@@ -717,32 +753,25 @@ class ElvynDatabaseRepository(
         return db.rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(c.toDocument()) } }
     }
 
-    fun searchDocumentChunksScoped(query: String, projectId: String?, limit: Int = 6): List<DocumentCitation> {
-        val safeFts = TextSafety.toSafeFtsQuery(query)
-        if (safeFts.isEmpty()) return emptyList()
-        val (sql, args) = if (projectId != null) {
-            """
-            SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content,
-                   d.display_name, (-bm25(document_chunks_fts)) AS score
-            FROM document_chunks_fts f
-            JOIN document_chunks c ON c.rowid = f.rowid
+    fun searchDocumentChunksScoped(query: String, projectId: String?, limit: Int = 6): List<DocumentCitation> =
+        findDocumentChunks(ElvynQueries.found(query, "document_chunks"), projectId, limit)
+
+    fun nearDocumentChunks(near: List<Near>, projectId: String?, limit: Int): List<DocumentCitation> =
+        findDocumentChunks(ElvynQueries.found(near), projectId, limit)
+
+    private fun findDocumentChunks(found: ElvynQueries.Found?, projectId: String?, limit: Int): List<DocumentCitation> {
+        if (found == null) return emptyList()
+        val sql = """
+            ${found.sql}
+            SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content, d.display_name, f.score
+            FROM found f
+            JOIN document_chunks c ON c.rowid = f.id
             JOIN documents d ON d.id = c.document_id
-            WHERE document_chunks_fts MATCH ? AND c.project_id = ?
-            ORDER BY bm25(document_chunks_fts)
+            WHERE c.project_id ${if (projectId != null) "= ?" else "IS NULL"}
+            ORDER BY f.score DESC
             LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, projectId, limit.toString())
-        } else {
-            """
-            SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content,
-                   d.display_name, (-bm25(document_chunks_fts)) AS score
-            FROM document_chunks_fts f
-            JOIN document_chunks c ON c.rowid = f.rowid
-            JOIN documents d ON d.id = c.document_id
-            WHERE document_chunks_fts MATCH ? AND c.project_id IS NULL
-            ORDER BY bm25(document_chunks_fts)
-            LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, limit.toString())
-        }
+        """.trimIndent()
+        val args = (found.args + listOfNotNull(projectId, limit.toString())).toTypedArray()
         return db.rawQuery(sql, args).use { c ->
             buildList {
                 while (c.moveToNext()) {
@@ -765,6 +794,61 @@ class ElvynDatabaseRepository(
     fun deleteDocument(documentId: String): ElvynResult<Unit> = dbCall {
         db.delete("documents", "id = ?", arrayOf(documentId))
     }
+
+    // --- Search by meaning ---
+
+    fun unreadMeanings(limit: Int): List<MeaningText> = buildList {
+        for (kind in ElvynQueries.MEANING_TABLES) {
+            if (size >= limit) break
+            db.rawQuery(ElvynQueries.unreadMeanings(kind), arrayOf((limit - size).toString())).use { c ->
+                while (c.moveToNext()) add(MeaningText(kind, c.getLong(0), c.getString(1)))
+            }
+        }
+    }
+
+    fun putMeanings(texts: List<Pair<MeaningText, ByteArray>>): ElvynResult<Unit> = dbTx {
+        for ((text, vector) in texts) db.execSQL(ElvynQueries.putMeaning(text.kind), arrayOf<Any>(vector, text.rowId, text.content))
+    }
+
+    fun forEachMeaning(kind: String, use: (rowId: Long, vector: ByteArray) -> Unit) =
+        db.rawQuery("SELECT row_id, vector FROM meanings WHERE kind = ?", arrayOf(kind)).use { c -> while (c.moveToNext()) use(c.getLong(0), c.getBlob(1)) }
+
+    fun clearMeanings(): ElvynResult<Unit> = dbCall { db.execSQL("DELETE FROM meanings") }
+
+    // --- Questions for the night ---
+
+    fun putNightQuestion(q: NightQuestion): ElvynResult<Unit> = dbCall {
+        db.execSQL(
+            "INSERT INTO night_questions(message_id, model_id, read_all, notes, chunks_read, tries, created_at_ms) VALUES (?,?,?,?,?,?,?) " +
+                "ON CONFLICT(message_id) DO UPDATE SET model_id = excluded.model_id, read_all = excluded.read_all, notes = excluded.notes, chunks_read = excluded.chunks_read, tries = excluded.tries",
+            arrayOf<Any>(q.messageId, q.modelId, if (q.readAll) 1 else 0, q.notes, q.chunksRead, q.tries, clock.nowMs()),
+        )
+    }
+
+    /** Oldest first. */
+    fun listNightQuestions(): List<NightQuestion> = db.rawQuery("SELECT * FROM night_questions ORDER BY created_at_ms, message_id", emptyArray()).use { c ->
+        buildList {
+            while (c.moveToNext()) add(
+                NightQuestion(
+                    messageId = c.getString(c.getColumnIndexOrThrow("message_id")),
+                    modelId = c.getString(c.getColumnIndexOrThrow("model_id")),
+                    readAll = c.getInt(c.getColumnIndexOrThrow("read_all")) == 1,
+                    notes = c.getString(c.getColumnIndexOrThrow("notes")),
+                    chunksRead = c.getInt(c.getColumnIndexOrThrow("chunks_read")),
+                    tries = c.getInt(c.getColumnIndexOrThrow("tries")),
+                ),
+            )
+        }
+    }
+
+    fun deleteNightQuestion(messageId: String): ElvynResult<Unit> = dbCall { db.delete("night_questions", "message_id = ?", arrayOf(messageId)) }
+
+    /** Every part of every document of the project, or of those without one, in reading order. */
+    fun documentParts(projectId: String?, skip: Int, limit: Int): List<Pair<String, String>> = db.rawQuery(
+        "SELECT d.display_name, c.content FROM document_chunks c JOIN documents d ON d.id = c.document_id " +
+            "WHERE c.project_id ${if (projectId != null) "= ?" else "IS NULL"} ORDER BY d.imported_at_ms, d.id, c.chunk_index LIMIT ? OFFSET ?",
+        listOfNotNull(projectId, limit.toString(), skip.toString()).toTypedArray(),
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
 
     // --- Models ---
 

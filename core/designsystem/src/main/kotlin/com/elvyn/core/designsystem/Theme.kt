@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -141,8 +143,9 @@ fun ScreenTitle(
             Text(
                 "‹  Back",
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onBack)
+                    .clickable(role = Role.Button, onClick = onBack)
                     .padding(vertical = 8.dp, horizontal = 6.dp),
                 style = MaterialTheme.typography.bodyLarge,
                 color = Elvyn.Accent,
@@ -182,8 +185,9 @@ fun SectionLabel(
             Text(
                 actionText,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onAction)
+                    .clickable(role = Role.Button, onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = Elvyn.Accent,
@@ -215,8 +219,8 @@ fun PrimaryAction(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
+            maxLines = 2, // words of other languages can be long
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -246,8 +250,8 @@ fun QuietAction(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
+            maxLines = 2, // words of other languages can be long
             overflow = TextOverflow.Ellipsis,
         )
     }

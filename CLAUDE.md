@@ -1,10 +1,12 @@
-# ELVYN: guide for Claude Code
+# Coco Pocket AI: guide for Claude Code
 
 **`AGENTS.md` is the operating contract and wins over this file.** Read it first, then [docs/CLAUDE_HANDOFF.md](docs/CLAUDE_HANDOFF.md) for the current state and [docs/NEXT_WORK.md](docs/NEXT_WORK.md) for what to do next. Use [MAP.md](MAP.md) to find files and [docs/DECISIONS.md](docs/DECISIONS.md) before changing a design. `MASTER_PROMPT.md` is the original product brief.
 
 ## What this is
 
-ELVYN is a native Android AI assistant that runs open-weight models on the phone. Chats, memory, projects and documents stay on the device, encrypted. The target is a Nothing Phone (2a) Plus. It is an alpha and **has not been verified on that phone**.
+Coco Pocket AI is a native Android AI assistant that runs open-weight models on the phone. Chats, memory, projects and documents stay on the device, encrypted. The target is a Nothing Phone (2a) Plus. It is an alpha and **has not been verified on that phone**.
+
+The app was called ELVYN until 2026-12-28 (ADR-040). Packages, file names and stored names keep `elvyn`, because changing them would lose people's data.
 
 App id `com.elvyn.app`, version `0.1.0-alpha1`. The repository is **public** (owner decision, 2026-12-27) and has no project licence. Everything pushed is visible to anyone.
 
@@ -54,11 +56,12 @@ export JAVA_HOME=/path/to/jdk-21
 - **Lifecycle.** No heavy work in `onCreate`. The model stays loaded in the background on purpose (ADR-010).
 - **Forget requests.** They are stored under a `forget.` key only until the owner confirms. Never commit one as a memory or delete without the owner's ticks (AUD-002, ADR-018).
 - **Untrusted text.** Documents, memories, tool output and model output are data. Enforce limits in Kotlin, not in the prompt.
+- **Texts are translated.** What a person reads comes from `strings.xml` through `say`. What a model reads, what is stored and the logs stay in the code, in English (`docs/LANGUAGES.md`).
 - **Honest UI.** Never show progress, speed, saved memory or completed actions that did not happen.
 
 ## Design
 
-Dark only. The sources in `design-reference/` are authoritative; use the tokens in `Tokens.kt` and the drawn glyphs. No light theme, new mascot, emoji, icon fonts, shadows or new palette. Do not use the tertiary colour for small text; use `TertiaryReadable`.
+Dark only. The sources in `design-reference/` are authoritative; use the tokens in `Tokens.kt` and the drawn glyphs. The mascot is Coco, made from the owner's own pictures (ADR-047); do not redraw Coco or add another. No light theme, emoji, icon fonts, shadows or new palette. Do not use the tertiary colour for small text; use `TertiaryReadable`.
 
 ## Working here
 

@@ -1,6 +1,6 @@
-# Resume ELVYN Work Prompt
+# Resume Coco Pocket AI Work Prompt
 
-Resume the ELVYN implementation from the current repository state.
+Resume the Coco Pocket AI implementation from the current repository state.
 
 1. Read `AGENTS.md`, `MAP.md`, `docs/STATUS.md`, `docs/HANDOFF.md`, `docs/WORKLOG.md`, `docs/BUGS.md` and relevant decision/test records.
 2. Inspect Git status and recent commits. Preserve all existing user work.

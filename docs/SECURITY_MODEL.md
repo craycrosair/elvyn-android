@@ -1,4 +1,4 @@
-# ELVYN Security and Privacy Model
+# Coco Pocket AI Security and Privacy Model
 
 > Overview: [SECURITY_AND_PRIVACY](SECURITY_AND_PRIVACY.md). Open security findings: AUD-012 to 018, 025 and 026 in [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). Fencing and `project_id` filtering below have known gaps (AUD-013, 014, 018).
 
@@ -14,7 +14,7 @@
 - **Secret-safe logging & binary hardening:** `SecretRedactor` strips bearer tokens, keys, and passwords; native callback omits debug prompt dumps; `org/bouncycastle/pqc/**` dead PQC lookup tables excluded from packaging; `proguard-rules.pro` preserves JNI/SQLCipher/PDFBox/`AndroidViewModel(Application)`/`kotlinx.serialization` entry points under R8 full mode.
 
 ## Security & Dependency Audit Findings (2026-12-26)
-- **PDFBox / BouncyCastle lint warning (`TrustAllX509TrustManager` x3):** `org.bouncycastle:bcpkix-jdk15to18:1.72` (transitive dependency of `pdfbox-android:2.0.27.0`) triggers 3 lint `TrustAllX509TrustManager` warnings in `:app:lintDebug` and `:app:lintRelease`. It is **never** used for TLS network transport; ELVYN uses Android platform `HttpsURLConnection` strictly inside `OfflineNetworkGate`. Unused `org/bouncycastle/pqc/**` resource tables (4.15 MB) are excluded from the APK via `app/build.gradle.kts` without impairing PDFBox text extraction (`DocumentParserTest` PASS).
+- **PDFBox / BouncyCastle lint warning (`TrustAllX509TrustManager` x3):** `org.bouncycastle:bcpkix-jdk15to18:1.72` (transitive dependency of `pdfbox-android:2.0.27.0`) triggers 3 lint `TrustAllX509TrustManager` warnings in `:app:lintDebug` and `:app:lintRelease`. It is **never** used for TLS network transport; Coco Pocket AI uses Android platform `HttpsURLConnection` strictly inside `OfflineNetworkGate`. Unused `org/bouncycastle/pqc/**` resource tables (4.15 MB) are excluded from the APK via `app/build.gradle.kts` without impairing PDFBox text extraction (`DocumentParserTest` PASS).
 - **R8 & ProGuard verification:** Confirmed `ElvynApplication`, `MainActivity`, `MainViewModel(Application)`, `LlamaNativeBridge`, `NativeTokenCallback`, `SQLiteDatabase`, and `PDDocument` preserved in `app/build/outputs/mapping/release/seeds.txt` & `mapping.txt`.
 - **Release signing:** `app-arm64-v8a-release-unsigned.apk` is intentionally unsigned pending explicit owner approval (`AGENTS.md`).
 

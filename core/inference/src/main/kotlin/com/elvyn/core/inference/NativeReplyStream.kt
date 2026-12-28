@@ -60,6 +60,8 @@ internal object NativeStatus {
     const val MAX_TOKENS = 8
     const val CONTEXT_LIMIT = 9
     const val TIMEOUT = 11
+    const val TOO_HOT = 12
+    const val PHOTO_MISSING = 13
 }
 
 internal fun nativeReplyStream(
@@ -85,6 +87,7 @@ internal fun nativeReplyStream(
     val rawBuffer = StringBuilder()
     val splitter = ThinkingStreamSplitter()
     val stopFilter = StopSequenceFilter(settings.stopSequences)
+    val repeats = RepeatGuard()
     fun emitText(text: String) {
         rawBuffer.append(text)
         for (chunk in splitter.push(text)) {
@@ -99,7 +102,7 @@ internal fun nativeReplyStream(
         native.generate(number) { piece ->
             val filtered = stopFilter.push(piece)
             emitText(filtered.text)
-            !numbers.isStopped(number) && !filtered.stopped
+            !numbers.isStopped(number) && !filtered.stopped && !repeats.push(filtered.text)
         }
     }
 
@@ -122,12 +125,20 @@ internal fun nativeReplyStream(
     )
     val finished = when (rc) {
         NativeStatus.OK -> GenerationFinishReason.MODEL_END_TOKEN
-        NativeStatus.CANCELLED -> if (stopFilter.stopped) GenerationFinishReason.STOP_SEQUENCE else GenerationFinishReason.CANCELLED
+        NativeStatus.CANCELLED -> when {
+            numbers.isStopped(number) -> GenerationFinishReason.CANCELLED
+            stopFilter.stopped -> GenerationFinishReason.STOP_SEQUENCE
+            repeats.keep != null -> GenerationFinishReason.REPEATING
+            else -> GenerationFinishReason.CANCELLED
+        }
         NativeStatus.MAX_TOKENS -> GenerationFinishReason.MAX_OUTPUT_TOKENS
         NativeStatus.CONTEXT_LIMIT -> GenerationFinishReason.CONTEXT_LIMIT
         NativeStatus.TIMEOUT -> GenerationFinishReason.TIMEOUT
+        NativeStatus.TOO_HOT -> GenerationFinishReason.TOO_HOT
         else -> GenerationFinishReason.NATIVE_ERROR
     }
+    // Later messages would see the copies and go on with them.
+    if (finished == GenerationFinishReason.REPEATING) repeats.keep?.let(rawBuffer::setLength)
     val (answer, thinking) = ThinkingTagParser.split(rawBuffer.toString())
     trySendBlocking(
         when (finished) {

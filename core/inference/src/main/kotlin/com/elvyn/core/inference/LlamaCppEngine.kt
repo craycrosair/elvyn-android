@@ -6,7 +6,9 @@ import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.HardwareTopologySnapshot
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.ModelResidencyRecord
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.SystemClock
 import com.elvyn.core.common.TokenStats
@@ -22,7 +24,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.Executors
 
 internal interface NativeTokenCallback {
@@ -56,12 +60,24 @@ internal object LlamaNativeBridge {
         ubatchSize: Int,
         quantizeKvCache: Boolean,
         flashAttnMode: Int,
+        copyWeights: Boolean,
     ): Int
     external fun nativeStopThrough(replyNumber: Long)
+    external fun nativeMeaningLoad(path: String, threads: Int): Boolean
+    external fun nativeMeaningOf(text: String): ByteArray?
+    external fun nativeMeaningFree()
+    external fun nativePackChat(leastTokens: Int, mostBytes: Long): java.nio.ByteBuffer?
+    external fun nativeUnpackChat(bytes: java.nio.ByteBuffer): Boolean
+    external fun nativeAllocate(bytes: Long): java.nio.ByteBuffer?
+    external fun nativeFree(bytes: java.nio.ByteBuffer)
+    external fun nativeKnowsPhoto(id: String): Boolean
+    external fun nativeReadPhoto(id: String, reader: String, rgb: ByteArray, width: Int, height: Int): Int
     external fun nativeGenerateMessages(
         replyNumber: Long,
         roles: Array<String>,
         contents: Array<String>,
+        /** The photo ids of each message, one per line. Null when the prompt has no photo. */
+        photos: Array<String?>?,
         maxNewTokens: Int,
         timeoutMillis: Long,
         temperature: Float,
@@ -74,6 +90,8 @@ internal object LlamaNativeBridge {
         /** Null only reads what comes before the newest message. */
         callback: NativeTokenCallback?,
     ): Int
+    external fun nativeSetHeat(heat: Int)
+    external fun nativeMeasureSpeedJson(replyNumber: Long, readTokens: Int, writeTokens: Int): String
     external fun nativeGetLastMetricsJson(): String
     external fun nativeUnload()
     external fun nativeShutdown()
@@ -84,9 +102,13 @@ internal object LlamaNativeBridge {
  * Native library loading is deferred via lazy initialization so cold startup never stalls the first UI frame.
  * Native pointers never leave C++.
  */
-class LlamaCppEngine : InferenceEngine {
+class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine {
+    @Volatile
+    private var loadedModelId = ""
+
     @Volatile
     private var backendInited = false
+    private var heat = 0 // guarded by this
     private val replyNumbers = ReplyNumbers()
 
     private fun ensureNativeInit(): Boolean {
@@ -95,6 +117,7 @@ class LlamaCppEngine : InferenceEngine {
             synchronized(this) {
                 if (!backendInited) {
                     LlamaNativeBridge.nativeInit()
+                    LlamaNativeBridge.nativeSetHeat(heat)
                     backendInited = true
                 }
             }
@@ -185,10 +208,12 @@ class LlamaCppEngine : InferenceEngine {
             ubatchSize = config.ubatchSize,
             quantizeKvCache = config.quantizeKvCache,
             flashAttnMode = config.flashAttentionMode,
+            copyWeights = config.copyWeights,
         )
         if (rc != 0) {
             return ElvynResult.Err(mapNativeError(rc))
         }
+        loadedModelId = modelId
         val nativeConfirmed = LlamaNativeBridge.nativeIsModelLoaded()
         if (!nativeConfirmed) {
             return ElvynResult.Err(ElvynError.NativeError(-3, "Native load returned OK, but native runtime reports no active model."))
@@ -201,7 +226,7 @@ class LlamaCppEngine : InferenceEngine {
                 "llama.cpp ($abi / CPU + KleidiAI)"
             abi == "x86_64" -> "llama.cpp (x86_64 CPU SSE4.2)"
             else -> "llama.cpp ($abi CPU)"
-        }
+        } + if (config.copyWeights) "" else ", without the fast copy because memory is short"
         return ElvynResult.Ok(
             LoadedModelRuntimeInfo(
                 modelId = modelId,
@@ -219,6 +244,8 @@ class LlamaCppEngine : InferenceEngine {
                 useMmap = metrics.useMmap,
                 prefixCacheEnabled = config.enablePrefixCache,
                 nativeVerifiedLoaded = nativeConfirmed,
+                copiedWeights = config.copyWeights,
+                memoryBytes = File(filePath).length() - config.fromStorageBytes,
             ),
         )
     }
@@ -233,6 +260,20 @@ class LlamaCppEngine : InferenceEngine {
     override fun cancelGeneration() {
         val newest = replyNumbers.stopAll()
         if (backendInited && LlamaNativeBridge.loaded) LlamaNativeBridge.nativeStopThrough(newest)
+    }
+
+    /** Does not load the native library for this: it learns the heat when it starts. */
+    override fun setHeat(status: Int) = synchronized(this) {
+        heat = status
+        if (backendInited) LlamaNativeBridge.nativeSetHeat(status)
+    }
+
+    override fun measureSpeed(): List<CoreSpeed> {
+        if (!isModelLoaded()) return emptyList()
+        val rows = JSONArray(LlamaNativeBridge.nativeMeasureSpeedJson(replyNumbers.next(), SPEED_CHECK_READ, SPEED_CHECK_WRITE))
+        return List(rows.length()) { i ->
+            rows.getJSONObject(i).let { CoreSpeed(it.getString("name"), it.getDouble("read"), it.getDouble("write")) }
+        }
     }
 
     override fun generate(
@@ -257,6 +298,14 @@ class LlamaCppEngine : InferenceEngine {
     internal fun replyStream(settings: GenerationSettings, native: NativeReply): Flow<GenerationEvent> =
         nativeReplyStream(replyNumbers.next(), replyNumbers, settings, native)
 
+    override fun packChat(leastTokens: Int, mostBytes: Long): NativeBytes? =
+        if (!ensureNativeInit()) null else LlamaNativeBridge.nativePackChat(leastTokens, mostBytes)?.let { NativeBytes(it, LlamaNativeBridge::nativeFree) }
+
+    override fun allocate(bytes: Long): NativeBytes? =
+        if (!ensureNativeInit()) null else LlamaNativeBridge.nativeAllocate(bytes)?.let { NativeBytes(it, LlamaNativeBridge::nativeFree) }
+
+    override fun unpackChat(bytes: NativeBytes): Boolean = LlamaNativeBridge.nativeUnpackChat(bytes.buffer)
+
     override fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit {
         val number = replyNumbers.next()
         return {
@@ -269,19 +318,27 @@ class LlamaCppEngine : InferenceEngine {
         private val turns: List<PromptTurn>,
         private val settings: GenerationSettings,
     ) : NativeReply {
+        /** Why the photos of this prompt could not be read. The native side does not know it. */
+        private var photoError: ElvynError? = null
+
         override fun isAvailable(): Boolean = ensureNativeInit()
 
-        override fun generate(number: Long, handler: (String) -> Boolean): Int = callNative(
-            number,
-            object : NativeTokenCallback {
-                override fun onToken(piece: String): Boolean = handler(piece)
-            },
-        )
+        override fun generate(number: Long, handler: (String) -> Boolean): Int {
+            photoError = readPhotos(turns.flatMap { it.photos }, loadedModelId, photos, LlamaPhotos) { replyNumbers.isStopped(number) }
+            photoError?.let { return if (it is ElvynError.Cancelled) NativeStatus.CANCELLED else NativeStatus.PHOTO_MISSING }
+            return callNative(
+                number,
+                object : NativeTokenCallback {
+                    override fun onToken(piece: String): Boolean = handler(piece)
+                },
+            )
+        }
 
         fun callNative(number: Long, callback: NativeTokenCallback?): Int = LlamaNativeBridge.nativeGenerateMessages(
             replyNumber = number,
             roles = Array(turns.size) { turns[it].role },
             contents = Array(turns.size) { turns[it].content },
+            photos = if (turns.all { it.photos.isEmpty() }) null else Array(turns.size) { i -> turns[i].photos.takeIf { it.isNotEmpty() }?.joinToString("\n") },
             maxNewTokens = settings.maxNewTokens,
             timeoutMillis = settings.timeoutMillis,
             temperature = settings.temperature,
@@ -302,7 +359,14 @@ class LlamaCppEngine : InferenceEngine {
         }
 
         override fun error(code: Int, metrics: NativeReplyMetrics): ElvynError =
-            mapNativeError(code, metrics.stats.promptTokens, metrics.contextLength)
+            photoError ?: mapNativeError(code, metrics.stats.promptTokens, metrics.contextLength)
+    }
+
+    private object LlamaPhotos : NativePhotos {
+        override fun knows(photoId: String) = LlamaNativeBridge.nativeKnowsPhoto(photoId)
+        override fun read(photoId: String, reader: File, pixels: PhotoPixels) =
+            LlamaNativeBridge.nativeReadPhoto(photoId, reader.path, pixels.rgb, pixels.width, pixels.height)
+        override fun lastError() = LlamaNativeBridge.nativeGetLastErrorMessage()
     }
 
     private data class ParsedMetrics(
@@ -351,14 +415,20 @@ class LlamaCppEngine : InferenceEngine {
         val detail = LlamaNativeBridge.nativeGetLastErrorMessage().takeIf { it.isNotBlank() }
         val suffix = if (detail != null) " ($detail)" else ""
         return when (rc) {
-            1 -> ElvynError.Validation("No model is currently loaded.$suffix")
-            2 -> ElvynError.CorruptModel("llama.cpp failed to load the GGUF model file.$suffix")
-            3 -> ElvynError.OutOfMemory("Failed to allocate llama.cpp inference context. Try a smaller context length or Efficiency profile.$suffix")
+            1 -> ElvynError.Validation("No model is loaded.$suffix")
+            2 -> ElvynError.CorruptModel("The model file could not be opened.$suffix")
+            3 -> ElvynError.OutOfMemory("There is not enough memory for this chat. Choose Save battery in Settings, or a smaller model.$suffix")
             4 -> ElvynError.ContextOverflow(promptTokens, contextLength)
             5 -> ElvynError.Cancelled()
-            6 -> ElvynError.NativeError(rc, "Native token decode failed.$suffix")
-            else -> ElvynError.NativeError(rc, "Native runtime error code $rc.$suffix")
+            6 -> ElvynError.NativeError(rc, "The model stopped while writing.$suffix")
+            else -> ElvynError.NativeError(rc, "The model stopped with error $rc.$suffix")
         }
+    }
+
+    private companion object {
+        /** Enough for a steady number, and about a minute for a 4B model on a phone. */
+        const val SPEED_CHECK_READ = 128
+        const val SPEED_CHECK_WRITE = 16
     }
 }
 
@@ -377,12 +447,18 @@ class InferenceCoordinator(
     private val engine: InferenceEngine,
     private val clock: Clock = SystemClock,
     private val processInstanceId: String = java.util.UUID.randomUUID().toString(),
+    private val phoneMemory: () -> PhoneMemory? = { null },
     private val onResidencyChanged: ((ModelResidencyRecord) -> Unit)? = null,
+    /** Null keeps a chat's place in memory only, until another chat is answered. */
+    chatStorage: ChatStorage? = null,
+    /** Changes whenever this version of the app could store a chat differently from another. */
+    private val chatStampPrefix: String = "",
 ) {
     private val nativeExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "elvyn-native-inference").apply { isDaemon = true }
     }
     private val dispatcher = nativeExecutor.asCoroutineDispatcher()
+    private val chats = chatStorage?.let { ChatKeeper(engine, it) { phoneMemory()?.available } }
     private val mutex = Mutex()
 
     private val _state = MutableStateFlow(InferenceState.UNLOADED)
@@ -493,12 +569,35 @@ class InferenceCoordinator(
                 _lastError.value = null
                 _evictedRecord.value = null
 
+                // Before the current model has to go, so a model that is too big changes nothing.
+                val fit = phoneMemory()?.let {
+                    ModelFit.check(File(filePath).length() - cfg.fromStorageBytes, cfg.contextLength, it, freed = _loadedModel.value?.memoryBytes ?: 0L)
+                } ?: ModelFit.Copy
+                if (fit is ModelFit.TooBig) {
+                    val err = ElvynError.OutOfMemory(fit.reason)
+                    _lastError.value = err
+                    if (_loadedModel.value != null) {
+                        transitionTo(settledResidentState(), _loadedModel.value?.modelId, "The other model is too big for the free memory; kept this one.")
+                    } else {
+                        transitionTo(InferenceState.ERROR, modelId, "Not loaded: ${err.message}")
+                        recordNothingResident("Too big for the free memory.")
+                    }
+                    return@withContext ElvynResult.Err(err)
+                }
+
                 // Unload existing model strictly BEFORE loading next model to avoid double-peak RAM.
                 if (_loadedModel.value != null) {
+                    putChatAway()
                     engine.unloadModel()
                     _loadedModel.value = null
                 }
-                val result = engine.loadModelConfigured(modelId, filePath, cfg)
+                val wanted = cfg.copy(copyWeights = cfg.copyWeights && fit is ModelFit.Copy)
+                var result = engine.loadModelConfigured(modelId, filePath, wanted)
+                var room = wanted.contextLength / 2
+                while (result is ElvynResult.Err && result.error is ElvynError.OutOfMemory && room >= wanted.leastContextLength) {
+                    result = engine.loadModelConfigured(modelId, filePath, wanted.copy(contextLength = room))
+                    room /= 2
+                }
                 if (result is ElvynResult.Ok) {
                     if (runSmokeTest) {
                         var gotAnyEvent = false
@@ -543,6 +642,7 @@ class InferenceCoordinator(
                             threads = result.value.threads,
                             performanceProfile = result.value.performanceProfile,
                             cleanUnload = false,
+                            copiedWeights = result.value.copiedWeights,
                             lastTransitionMs = clock.nowMs(),
                             lastReason = "Loaded resident in process memory.",
                         ),
@@ -569,6 +669,7 @@ class InferenceCoordinator(
                 if (_loadedModel.value != null || _state.value != InferenceState.UNLOADED) {
                     transitionTo(InferenceState.UNLOADING, currentId, reason)
                 }
+                putChatAway()
                 engine.unloadModel()
                 val stillLoaded = engine.isModelLoaded()
                 if (stillLoaded) {
@@ -586,6 +687,24 @@ class InferenceCoordinator(
             }
         }
     }
+
+    /** Says whether something that was put away still fits. Everything that changes the shape of the model's memory is in it. */
+    private fun stamp(model: LoadedModelRuntimeInfo): String =
+        listOf(chatStampPrefix, model.modelId, File(model.modelPath).length(), model.kvCacheType, model.flashAttentionEnabled).joinToString("|")
+
+    private fun putChatAway() {
+        _loadedModel.value?.let { chats?.putAway(stamp(it)) }
+        chats?.forget()
+    }
+
+    /** While nobody waits, because Android may close the app: keeps the current chat's place. Waits for a running reply. */
+    suspend fun keepChat() = mutex.withLock {
+        val model = _loadedModel.value ?: return@withLock
+        withContext(dispatcher) { chats?.putAway(stamp(model)) }
+    }
+
+    /** After a chat or a memory was deleted: what the model has read of it is not put away any more. */
+    suspend fun forgetChat() = mutex.withLock { chats?.forget() }
 
     /** Without this record the next start would say that Android had reclaimed a model that was never left loaded. */
     private fun recordNothingResident(reason: String) {
@@ -626,6 +745,13 @@ class InferenceCoordinator(
         }
     }
 
+    fun setHeat(status: Int) = engine.setHeat(status)
+
+    /** Measures the loaded model. Replies wait until it is done; [cancelGeneration] ends it early. */
+    suspend fun measureSpeed(): List<CoreSpeed> = mutex.withLock {
+        if (_loadedModel.value == null) emptyList() else withContext(dispatcher) { engine.measureSpeed() }
+    }
+
     fun generateStream(
         systemPrompt: String,
         userPrompt: String,
@@ -635,7 +761,9 @@ class InferenceCoordinator(
     fun generateStreamMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings))
+        chat: String? = null,
+        quiet: Boolean = false, // for the app's own use, so the screen does not say that a reply is written
+    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings), chat, quiet)
 
     /**
      * Reads the chat up to the next message while nobody waits, so the reply to that message starts sooner. Nothing is
@@ -647,16 +775,22 @@ class InferenceCoordinator(
         val work = engine.readAhead(turns, settings)
         return {
             mutex.withLock {
-                if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) { work() }
+                val activeModel = _loadedModel.value?.takeIf { it.modelId == activeId } ?: return@withLock
+                withContext(dispatcher) {
+                    work()
+                    chats?.worked()
+                    // Android may close the app at any time now, and only after this work does the chat begin as its next prompt will.
+                    if (!appInForeground) chats?.putAway(stamp(activeModel))
+                }
             }
         }
     }
 
     /** [source] is made by the caller, not here, because a reply can be stopped from the moment its stream exists. */
-    private fun runSerializedStream(source: Flow<GenerationEvent>): Flow<GenerationEvent> = flow {
+    private fun runSerializedStream(source: Flow<GenerationEvent>, chat: String? = null, quiet: Boolean = false): Flow<GenerationEvent> = flow {
         val activeId = _loadedModel.value?.modelId
         if (activeId == null) {
-            emit(GenerationEvent.Failed(ElvynError.Validation("No model loaded. Import or select a GGUF model in Library.")))
+            emit(GenerationEvent.Failed(ElvynError.Validation("No model is loaded. Choose one in Library.")))
             return@flow
         }
         mutex.withLock {
@@ -664,11 +798,12 @@ class InferenceCoordinator(
                 emit(GenerationEvent.Failed(ElvynError.Validation("The model was switched before this reply could start. Send the message again.")))
                 return@withLock
             }
+            _loadedModel.value?.let { model -> if (chats != null) withContext(dispatcher) { chats.switchTo(chat, stamp(model)) } }
             try {
                 // Only the producer runs on the native thread. It blocks inside JNI for the whole reply, so
                 // collecting on the same single thread would deadlock once the channel buffer fills (AUD-001).
                 source.flowOn(dispatcher).collect { event ->
-                    when (event) {
+                    if (!quiet) when (event) {
                         GenerationEvent.PrefillStarted ->
                             transitionTo(InferenceState.PREFILLING, activeId, "Prefilling prompt.")
                         is GenerationEvent.Token ->
@@ -689,6 +824,8 @@ class InferenceCoordinator(
                     transitionTo(settledResidentState(), activeId, "Generation cancelled; model remains resident.")
                 }
                 throw ce
+            } finally {
+                chats?.worked()
             }
         }
     }

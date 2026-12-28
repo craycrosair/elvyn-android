@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -20,13 +21,16 @@
 
 #include "chat.h"
 #include "common.h"
+#include "elvyn_cores.h"
 #include "elvyn_cpu.h"
+#include "elvyn_meaning.h"
+#include "elvyn_photos.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "elvyn_reply.h"
+#include "elvyn_sampler.h"
 #include "gguf.h"
 #include "llama.h"
-#include "sampling.h"
 
 #define LOG_TAG "ElvynLlama"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -48,6 +52,8 @@ constexpr jint STATUS_MAX_TOKENS       = 8;
 constexpr jint STATUS_CONTEXT_LIMIT    = 9;
 // 10 was used for malformed output, which no longer fails a reply.
 constexpr jint STATUS_TIMEOUT          = 11;
+constexpr jint STATUS_TOO_HOT          = 12;
+constexpr jint STATUS_PHOTO_MISSING    = 13;
 
 constexpr int kOverflowHeadroom = 8;
 constexpr int32_t kDecodeAborted = 2; // llama_process: the abort callback stopped it
@@ -56,6 +62,7 @@ struct CpuTopology {
     int32_t total_cores = 1;
     int32_t perf_cores = 0;
     int32_t eff_cores = 0;
+    std::vector<int32_t> perf_core_numbers;
     int64_t max_freq_khz = 0;
     int64_t min_freq_khz = 0;
     int32_t recommended_threads = 2;
@@ -67,6 +74,7 @@ CpuTopology detect_cpu_topology() {
     topo.total_cores = (online > 0) ? static_cast<int32_t>(online) : 1;
 
     std::vector<int64_t> max_freqs;
+    std::vector<int32_t> cores; // whose frequency is max_freqs[i]
     for (int cpu = 0; cpu < std::min(topo.total_cores, 32); ++cpu) {
         char path[128];
         std::snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cpu);
@@ -75,6 +83,7 @@ CpuTopology detect_cpu_topology() {
         long long freq = 0;
         if (std::fscanf(fp, "%lld", &freq) == 1 && freq > 0) {
             max_freqs.push_back(static_cast<int64_t>(freq));
+            cores.push_back(cpu);
         }
         std::fclose(fp);
     }
@@ -85,10 +94,11 @@ CpuTopology detect_cpu_topology() {
         topo.max_freq_khz = *mx;
         if (*mx > *mn) {
             const int64_t threshold = (*mx * 85) / 100;
-            for (int64_t f : max_freqs) {
-                if (f >= threshold) topo.perf_cores++;
+            for (size_t i = 0; i < max_freqs.size(); ++i) {
+                if (max_freqs[i] >= threshold) topo.perf_core_numbers.push_back(cores[i]);
                 else topo.eff_cores++;
             }
+            topo.perf_cores = static_cast<int32_t>(topo.perf_core_numbers.size());
         }
     }
 
@@ -111,6 +121,7 @@ struct ElvynNativeState {
     llama_model * model = nullptr;
     llama_context * ctx = nullptr;
     common_chat_templates_ptr chat_templates;
+    elvyn::CoreRunner cores;
     int32_t n_ctx = 0;
     int32_t n_threads = 4;
     int32_t active_batch = 256;
@@ -122,6 +133,9 @@ struct ElvynNativeState {
 
     // What llama_memory sequence 0 has read. Cleared on model unload, decode error, cancel or failed reuse.
     elvyn::PromptCache prompt_cache;
+
+    // The photos of the chat as the loaded model reads them. They mean nothing to another model.
+    elvyn::PhotoShelf photos;
 
     // Reusable UTF-16 conversion scratch buffer (protected by mutex) to avoid per-token alloc churn.
     std::vector<jchar> utf16_scratch;
@@ -162,6 +176,7 @@ struct ElvynNativeState {
 
     void release_context_locked() {
         prompt_cache.clear(nullptr);
+        cores.detach();
         if (ctx != nullptr) {
             llama_free(ctx);
             ctx = nullptr;
@@ -174,6 +189,7 @@ struct ElvynNativeState {
     void release_model_locked() {
         model_loaded.store(false);
         release_context_locked();
+        photos.clear();
         chat_templates.reset();
         if (model != nullptr) {
             llama_model_free(model);
@@ -353,15 +369,6 @@ struct GgufContextGuard {
     }
 };
 
-struct SamplerGuard {
-    common_sampler *ptr = nullptr;
-    ~SamplerGuard() {
-        if (ptr != nullptr) {
-            common_sampler_free(ptr);
-        }
-    }
-};
-
 struct JniLocalRefGuard {
     JNIEnv *env = nullptr;
     jobject ref = nullptr;
@@ -413,7 +420,8 @@ bool emit_text(JNIEnv *env, jobject callback, jmethodID on_token, const std::str
 jint generate_internal(
         JNIEnv *env,
         jlong reply_number,
-        const std::vector<common_chat_msg> &messages,
+        std::vector<common_chat_msg> &messages,                 // an assistant's message at the end is a reply to go on with
+        const std::vector<std::vector<std::string>> &photo_ids, // of each message, or empty
         jint max_new_tokens,
         jlong timeout_millis,
         jfloat temperature,
@@ -449,6 +457,9 @@ jint generate_internal(
         return STATUS_NOT_LOADED;
     }
     s.stop_signal.begin(reply_number);
+    const elvyn::CoreRunner::Session cores_session(s.cores);
+    // Reading ahead is a favour, so it is the first thing to go when the phone gets warm.
+    const auto too_hot = [&] { return s.cores.heat() >= (read_ahead ? elvyn::kHeatModerate : elvyn::kHeatCritical); };
 
     JniLocalRefGuard cb_cls_guard;
     jmethodID on_token = nullptr;
@@ -464,20 +475,41 @@ jint generate_internal(
     }
 
     try {
+        const std::string begun = read_ahead ? std::string() : elvyn::take_begun_reply(messages);
+        std::vector<elvyn::PhotoMark> marks;
+        std::vector<common_chat_msg> with_marks;
+        if (!photo_ids.empty()) {
+            with_marks = messages;
+            for (size_t m = 0; m < std::min(photo_ids.size(), messages.size()); ++m) {
+                std::string before_text;
+                for (const auto &id : photo_ids[m]) {
+                    auto photo = s.photos.find(id);
+                    if (photo == nullptr || marks.size() == elvyn::PhotoShelf::kMost) {
+                        if (!read_ahead) s.set_last_error("A photo of this chat has not been read");
+                        return STATUS_PHOTO_MISSING;
+                    }
+                    marks.push_back({elvyn::new_photo_mark(), std::move(photo)});
+                    before_text += marks.back().mark;
+                }
+                with_marks[m].content = before_text + with_marks[m].content;
+            }
+        }
         std::vector<std::string> template_warnings;
-        const common_chat_prompt prompt = elvyn::render_prompt(
-                s.chat_templates.get(), messages, enable_thinking == JNI_TRUE, &template_warnings);
+        const common_chat_prompt rendered = elvyn::render_prompt(
+                s.chat_templates.get(), marks.empty() ? messages : with_marks, enable_thinking == JNI_TRUE, &template_warnings);
         for (const auto &w : template_warnings) {
             LOGW("%s", w.c_str());
         }
 
         const llama_vocab *vocab = llama_model_get_vocab(s.model);
-        size_t question_start = 0;
-        std::vector<llama_token> prompt_tokens = elvyn::tokenize_prompt(vocab, prompt, &question_start);
+        elvyn::Prompt prompt = elvyn::tokenize_prompt(vocab, rendered, marks);
+        const bool opened = elvyn::opens_thinking(rendered);
+        if (!begun.empty()) prompt.add_text(vocab, opened ? elvyn::kCloseThinking + begun : begun);
         if (read_ahead) {
-            if (question_start == 0 || enable_prefix_cache != JNI_TRUE) return STATUS_OK;
-            prompt_tokens.resize(question_start);
+            if (prompt.question_start == 0 || enable_prefix_cache != JNI_TRUE) return STATUS_OK;
+            prompt.cut(prompt.question_start);
         }
+        const std::vector<llama_token> &prompt_tokens = prompt.tokens;
         if (prompt_tokens.empty()) {
             s.set_last_error("Tokenized prompt is empty");
             return STATUS_INVALID_ARG;
@@ -496,8 +528,11 @@ jint generate_internal(
         size_t prefill_start = 0;
         std::vector<size_t> save_points;
         if (enable_prefix_cache == JNI_TRUE) {
-            prefill_start = s.prompt_cache.reuse(s.ctx, prompt_tokens);
-            save_points = elvyn::PromptCache::save_points(s.ctx, prompt_tokens.size(), question_start);
+            prefill_start = s.prompt_cache.reuse(s.ctx, prompt_tokens, prompt.pos);
+            save_points = elvyn::PromptCache::save_points(s.ctx, prompt_tokens.size(), prompt.question_start);
+            for (size_t &point : save_points) {
+                if (const auto *photo = prompt.photo_at(point)) point = photo->begin; // nothing can start inside a photo
+            }
         } else {
             s.prompt_cache.clear(s.ctx);
         }
@@ -507,24 +542,30 @@ jint generate_internal(
         const size_t batch_step = static_cast<size_t>(std::max(64, s.active_batch));
         common_batch batch(s.ctx);
         auto next_save = save_points.begin();
+        // Keeps what was read completely. A photo that was only begun does not count.
+        const auto interrupted_at = [&](size_t i) {
+            if (const auto *photo = prompt.photo_at(i)) i = photo->begin;
+            s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)}, prompt.pos[i]);
+        };
         for (size_t i = prefill_start, chunk = 0; i < prompt_tokens.size(); i += chunk) {
             if (s.stop_signal.stopped()) {
-                s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
+                interrupted_at(i);
                 return STATUS_CANCELLED;
+            }
+            if (too_hot()) {
+                interrupted_at(i);
+                return STATUS_TOO_HOT;
             }
             batch.clear();
             while (next_save != save_points.end() && *next_save <= i) ++next_save;
             const size_t stop = next_save != save_points.end() ? *next_save : prompt_tokens.size();
-            chunk = std::min(batch_step, stop - i);
-            for (size_t j = 0; j < chunk; ++j) {
-                const bool want_logit = (i + j == prompt_tokens.size() - 1);
-                batch.add(prompt_tokens[i + j], static_cast<llama_pos>(i + j), 0, want_logit);
-            }
-            const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            chunk = std::min(batch_step, prompt.run_length(i, stop));
+            elvyn::add_to_batch(batch, prompt, i, chunk);
+            const int32_t rc = s.cores.process(batch);
             if (rc != 0) {
                 // After a Stop, the next message starts from what was read so far instead of from nothing.
                 if (rc == kDecodeAborted) {
-                    s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
+                    interrupted_at(i);
                 } else {
                     s.clear_kv_cache_locked();
                 }
@@ -539,7 +580,7 @@ jint generate_internal(
         if (read_ahead) {
             LOGI("Read ahead: %zu tokens, %zu of them known already, in %lld ms", prompt_tokens.size(), prefill_start,
                  static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(t_prefill_end - t_prefill_start).count()));
-            s.prompt_cache.set_tokens(std::move(prompt_tokens));
+            s.prompt_cache.set_tokens(std::move(prompt.tokens));
             return STATUS_OK;
         }
         s.last_prompt_tokens = static_cast<int32_t>(prompt_tokens.size());
@@ -548,25 +589,18 @@ jint generate_internal(
         std::vector<llama_token> decoded_history = prompt_tokens;
         decoded_history.reserve(prompt_tokens.size() + std::max(0, std::min<int32_t>(max_new_tokens, 512)));
 
-        common_params_sampling sparams;
-        sparams.temp = temperature;
-        sparams.top_p = top_p;
-        sparams.top_k = top_k;
-        sparams.penalty_repeat = repeat_penalty;
-        if (seed >= 0) {
-            sparams.seed = static_cast<uint32_t>(seed);
-        }
-        SamplerGuard sampler;
-        sampler.ptr = common_sampler_init(s.model, sparams);
-        if (!sampler.ptr) {
-            s.prompt_cache.set_tokens(std::move(decoded_history));
-            s.set_last_error("Failed to initialize sampler");
-            return STATUS_CONTEXT_FAILED;
-        }
+        elvyn::SamplerSettings sampling;
+        sampling.temperature = temperature;
+        sampling.top_p = top_p;
+        sampling.top_k = top_k;
+        sampling.repeat_penalty = repeat_penalty;
+        if (seed >= 0) sampling.seed = static_cast<uint32_t>(seed);
+        elvyn::Sampler sampler(vocab, sampling);
 
-        llama_pos cur_pos = static_cast<llama_pos>(prompt_tokens.size());
+        llama_pos cur_pos = prompt.pos.back();
+        auto cells = static_cast<int32_t>(prompt_tokens.size()); // a photo takes more of them than positions
         const int32_t requested_budget = std::max(1, max_new_tokens);
-        const int32_t available_budget = s.n_ctx - cur_pos - kOverflowHeadroom;
+        const int32_t available_budget = s.n_ctx - cells - kOverflowHeadroom;
         if (available_budget <= 0) {
             s.prompt_cache.set_tokens(std::move(decoded_history));
             s.set_last_error("No context remains for generation");
@@ -586,7 +620,11 @@ jint generate_internal(
         bool context_end = false;
         bool context_broken = false;
         const auto generation_start = std::chrono::steady_clock::now();
-        for (int32_t step = 0; step < budget; ++step) {
+        // Without this the thinking would be shown as the answer.
+        if (opened && begun.empty() && !emit_text(env, callback, on_token, "<think>", s.utf16_scratch)) {
+            exit_code = STATUS_CANCELLED;
+        }
+        for (int32_t step = 0; step < budget && exit_code == STATUS_OK; ++step) {
             if (timeout_millis > 0 && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_start).count() >= timeout_millis) {
                 exit_code = STATUS_TIMEOUT;
                 s.set_last_error("Generation time limit reached");
@@ -596,9 +634,12 @@ jint generate_internal(
                 exit_code = STATUS_CANCELLED;
                 break;
             }
+            if (too_hot()) {
+                exit_code = STATUS_TOO_HOT;
+                break;
+            }
 
-            const llama_token tok = common_sampler_sample(sampler.ptr, s.ctx, -1);
-            common_sampler_accept(sampler.ptr, tok, true);
+            const llama_token tok = sampler.next(s.ctx);
 
             if (llama_vocab_is_eog(vocab, tok)) {
                 model_end = true;
@@ -619,7 +660,7 @@ jint generate_internal(
             }
 
             generated++;
-            if (cur_pos + 1 >= s.n_ctx - kOverflowHeadroom) {
+            if (cells + 1 >= s.n_ctx - kOverflowHeadroom) {
                 context_end = true;
                 break;
             }
@@ -627,7 +668,8 @@ jint generate_internal(
             batch.clear();
             batch.add(tok, cur_pos, 0, true);
             cur_pos++;
-            const int32_t rc = llama_process(s.ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            cells++;
+            const int32_t rc = s.cores.process(batch);
             if (rc != 0) {
                 context_broken = rc != kDecodeAborted;
                 if (!s.stop_signal.stopped()) {
@@ -656,15 +698,16 @@ jint generate_internal(
             s.clear_kv_cache_locked();
         } else if (exit_code != STATUS_OK) {
             // Stopped or out of time. A Stop can land in the middle of a token, so its half-written part is not kept.
-            s.prompt_cache.set_interrupted(std::move(decoded_history));
+            const auto written = static_cast<llama_pos>(decoded_history.size() - prompt_tokens.size());
+            s.prompt_cache.set_interrupted(std::move(decoded_history), prompt.pos.back() + written);
         } else if (enable_prefix_cache == JNI_TRUE) {
             s.prompt_cache.set_tokens(std::move(decoded_history));
         }
 
-        LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d snapshots=%zuB prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s",
+        LOGI("Generation finished (ABI=%s): rc=%d prompt_tok=%d reused=%d snapshots=%zuB prefill_ms=%lld decode_tok=%d decode_ms=%lld kv=%s heat=%d cores=[%s]",
              ELVYN_ANDROID_ABI, exit_code, s.last_prompt_tokens, s.last_prefix_reused_tokens, s.prompt_cache.snapshot_bytes(),
              static_cast<long long>(s.last_prompt_eval_ms), s.last_decode_tokens,
-             static_cast<long long>(s.last_decode_ms), s.active_kv_type.c_str());
+             static_cast<long long>(s.last_decode_ms), s.active_kv_type.c_str(), s.cores.heat(), s.cores.describe().c_str());
         if (exit_code != STATUS_OK) return exit_code;
         if (model_end) return STATUS_OK;
         if (context_end || available_budget < requested_budget) return STATUS_CONTEXT_LIMIT;
@@ -829,6 +872,148 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeInspectGguf(JNIEnv *env, j
     }
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeKnowsPhoto(JNIEnv *env, jobject, jstring jid) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    return s.photos.find(jstring_to_utf8_safe(env, jid)) != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Reads one picture of width * height * 3 bytes with the photo reader of the loaded model and remembers the result. */
+JNIEXPORT jint JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeReadPhoto(
+        JNIEnv *env, jobject, jstring jid, jstring jreader, jbyteArray jrgb, jint width, jint height) {
+    if (!jid || !jreader || !jrgb || width <= 0 || height <= 0) return STATUS_INVALID_ARG;
+    if (static_cast<int64_t>(env->GetArrayLength(jrgb)) != static_cast<int64_t>(width) * height * 3) return STATUS_INVALID_ARG;
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.clear_last_error();
+    if (!s.model || !s.ctx) {
+        s.set_last_error("Model is not loaded");
+        return STATUS_NOT_LOADED;
+    }
+    try {
+        std::vector<uint8_t> rgb(static_cast<size_t>(env->GetArrayLength(jrgb)));
+        env->GetByteArrayRegion(jrgb, 0, static_cast<jsize>(rgb.size()), reinterpret_cast<jbyte *>(rgb.data()));
+        const auto start = std::chrono::steady_clock::now();
+        std::string why;
+        auto photo = elvyn::read_photo(s.model, jstring_to_utf8_safe(env, jreader), jstring_to_utf8_safe(env, jid),
+                                       rgb.data(), static_cast<uint32_t>(width), static_cast<uint32_t>(height), s.n_threads, &why);
+        if (photo == nullptr) {
+            s.set_last_error(why);
+            return STATUS_DECODE_FAILED;
+        }
+        LOGI("Photo read: %dx%d, %d tokens, %lld ms", width, height, photo->n_tokens,
+             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+        s.photos.put(std::move(photo));
+        return STATUS_OK;
+    } catch (const std::exception &e) {
+        s.set_last_error(std::string("The photo could not be read: ") + e.what());
+        return STATUS_DECODE_FAILED;
+    }
+}
+
+// The model for search by meaning has its own lock and thread, so a search need not wait for a reply.
+namespace {
+std::mutex meaning_mutex;
+std::unique_ptr<elvyn::MeaningModel> meaning_model;
+} // namespace
+
+JNIEXPORT jboolean JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningLoad(JNIEnv *env, jobject, jstring jpath, jint threads) {
+    if (!jpath) return JNI_FALSE;
+    if (auto &s = state(); !s.backend_initialized.load()) { // a running reply holds that lock
+        std::lock_guard<std::mutex> lock(s.mutex);
+        init_backend_locked(s);
+    }
+    std::lock_guard<std::mutex> lock(meaning_mutex);
+    try {
+        auto model = std::make_unique<elvyn::MeaningModel>();
+        if (!model->load(jstring_to_utf8_safe(env, jpath), std::clamp<jint>(threads, 1, 8))) return JNI_FALSE;
+        meaning_model = std::move(model);
+        return JNI_TRUE;
+    } catch (const std::exception &e) {
+        LOGE("The search model does not load: %s", e.what());
+        return JNI_FALSE;
+    }
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningOf(JNIEnv *env, jobject, jstring jtext) {
+    if (!jtext) return nullptr;
+    const std::string text = jstring_to_utf8_safe(env, jtext);
+    std::lock_guard<std::mutex> lock(meaning_mutex);
+    if (!meaning_model) return nullptr;
+    try {
+        const std::vector<int8_t> meaning = meaning_model->of(text);
+        if (meaning.empty()) return nullptr;
+        jbyteArray out = env->NewByteArray(static_cast<jsize>(meaning.size()));
+        if (out != nullptr) env->SetByteArrayRegion(out, 0, static_cast<jsize>(meaning.size()), meaning.data());
+        return out;
+    } catch (const std::exception &) {
+        return nullptr;
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningFree(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(meaning_mutex);
+    meaning_model.reset();
+}
+
+// What was read of the current chat, in memory of its own that nativeFree gives back. Java's own memory is too small for
+// it. Null when it is not worth keeping or larger than `most` bytes.
+JNIEXPORT jobject JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativePackChat(JNIEnv *env, jobject, jint least_tokens, jlong most) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.ctx) return nullptr;
+    s.prompt_cache.settle(s.ctx);
+    const size_t size = s.prompt_cache.packed_size(s.ctx, static_cast<size_t>(std::max(1, least_tokens)));
+    if (size == 0 || most < 0 || size > static_cast<size_t>(most)) return nullptr;
+    auto *bytes = static_cast<uint8_t *>(std::malloc(size));
+    if (bytes == nullptr) return nullptr;
+    jobject buffer = nullptr;
+    try {
+        if (s.prompt_cache.pack(s.ctx, bytes, size)) buffer = env->NewDirectByteBuffer(bytes, static_cast<jlong>(size));
+    } catch (const std::exception &) {
+        // the chat is then read again, as before
+    }
+    if (buffer == nullptr) std::free(bytes);
+    return buffer;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeAllocate(JNIEnv *env, jobject, jlong size) {
+    if (size <= 0) return nullptr;
+    void *bytes = std::malloc(static_cast<size_t>(size));
+    if (bytes == nullptr) return nullptr;
+    jobject buffer = env->NewDirectByteBuffer(bytes, size);
+    if (buffer == nullptr) std::free(bytes);
+    return buffer;
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeFree(JNIEnv *env, jobject, jobject buffer) {
+    if (buffer != nullptr) std::free(env->GetDirectBufferAddress(buffer));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeUnpackChat(JNIEnv *env, jobject, jobject buffer) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.ctx || buffer == nullptr) return JNI_FALSE;
+    const auto *bytes = static_cast<const uint8_t *>(env->GetDirectBufferAddress(buffer));
+    const jlong size = env->GetDirectBufferCapacity(buffer);
+    if (bytes == nullptr || size <= 0) return JNI_FALSE;
+    try {
+        return s.prompt_cache.unpack(s.ctx, bytes, static_cast<size_t>(size)) ? JNI_TRUE : JNI_FALSE;
+    } catch (const std::exception &) {
+        s.clear_kv_cache_locked();
+        return JNI_FALSE;
+    }
+}
+
 JNIEXPORT jint JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         JNIEnv *env,
@@ -840,7 +1025,8 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         jint batch_size,
         jint ubatch_size,
         jboolean quantize_kv_cache,
-        jint flash_attn_mode
+        jint flash_attn_mode,
+        jboolean copy_weights
 ) {
     if (!jpath) return STATUS_INVALID_ARG;
     auto &s = state();
@@ -864,6 +1050,10 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         llama_model_params mparams = llama_model_default_params();
         mparams.n_gpu_layers = 0; // CPU backend baseline; Vulkan disabled pending device benchmark.
         mparams.load_mode = (use_mmap == JNI_TRUE) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE; // Never blind mlock on mobile.
+        // The copy is in a faster layout, but it stays in memory. Without it Android may drop parts of the file and read them again.
+        // Gemma 4 keeps a table with a row per word. Only the rows of the words in the chat are read, straight from storage.
+        mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
+        mparams.use_extra_bufts = copy_weights == JNI_TRUE;
 
         llama_model *model = llama_model_load_from_file(path_str.c_str(), mparams);
         if (!model) {
@@ -924,6 +1114,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
 
         s.ctx = ctx;
         llama_set_abort_callback(ctx, abort_callback, &s.stop_signal);
+        s.cores.attach(ctx, {topo.total_cores, topo.perf_core_numbers}, threads);
         try {
             s.chat_templates = common_chat_templates_init(model, "");
         } catch (const std::exception &e) {
@@ -968,6 +1159,42 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeStopThrough(JNIEnv *, jobj
     state().stop_signal.stop_through(reply_number);
 }
 
+/** Any thread, any time: a reply that is running notices it before its next token. */
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeSetHeat(JNIEnv *, jobject, jint heat) {
+    state().cores.set_heat(heat);
+}
+
+/** Measures how fast the loaded model is on each choice of cores. The next reply reads its chat from the start. */
+JNIEXPORT jstring JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeasureSpeedJson(
+        JNIEnv *env, jobject, jlong reply_number, jint read_tokens, jint write_tokens) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.model || !s.ctx) return utf8_to_jstring_safe(env, "[]");
+    s.stop_signal.begin(reply_number);
+    std::ostringstream oss;
+    oss << "[";
+    try {
+        s.clear_kv_cache_locked();
+        const elvyn::CoreRunner::Session session(s.cores);
+        const int32_t read = std::max(64, std::min(read_tokens, std::min(s.active_batch, s.n_ctx / 2)));
+        const int32_t write = std::max(4, std::min(write_tokens, s.n_ctx / 4));
+        bool first = true;
+        for (const auto &m : s.cores.measure(read, write)) {
+            oss << (first ? "" : ",") << "{\"name\":\"" << json_escape(m.name) << "\",\"read\":" << m.read_per_second
+                << ",\"write\":" << m.write_per_second << "}";
+            first = false;
+        }
+    } catch (const std::exception &e) {
+        LOGE("nativeMeasureSpeedJson threw std::exception: %s", e.what());
+        s.set_last_error(std::string("Speed check failed: ") + e.what());
+    }
+    s.clear_kv_cache_locked();
+    oss << "]";
+    return utf8_to_jstring_safe(env, oss.str());
+}
+
 JNIEXPORT jint JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerateMessages(
         JNIEnv *env,
@@ -975,6 +1202,7 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerateMessages(
         jlong reply_number,
         jobjectArray jroles,
         jobjectArray jcontents,
+        jobjectArray jphotos, // for each message its photo ids, one per line, or null; null when there are none at all
         jint max_new_tokens,
         jlong timeout_millis,
         jfloat temperature,
@@ -995,7 +1223,19 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGenerateMessages(
         state().set_last_error("Not enough memory to read the prompt");
         return STATUS_CONTEXT_FAILED;
     }
-    return generate_internal(env, reply_number, msgs, max_new_tokens, timeout_millis, temperature, top_p, top_k, repeat_penalty, seed, enable_thinking, enable_prefix_cache, callback);
+    std::vector<std::vector<std::string>> photo_ids;
+    if (jphotos != nullptr) {
+        if (env->GetArrayLength(jphotos) != n_roles) return STATUS_INVALID_ARG;
+        photo_ids.resize(static_cast<size_t>(n_roles));
+        for (jsize i = 0; i < n_roles; ++i) {
+            auto jids = static_cast<jstring>(env->GetObjectArrayElement(jphotos, i));
+            if (jids == nullptr) continue;
+            std::istringstream lines(jstring_to_utf8_safe(env, jids));
+            for (std::string id; std::getline(lines, id);) photo_ids[static_cast<size_t>(i)].push_back(id);
+            env->DeleteLocalRef(jids);
+        }
+    }
+    return generate_internal(env, reply_number, msgs, photo_ids, max_new_tokens, timeout_millis, temperature, top_p, top_k, repeat_penalty, seed, enable_thinking, enable_prefix_cache, callback);
 }
 
 JNIEXPORT jstring JNICALL
@@ -1018,6 +1258,8 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeGetLastMetricsJson(JNIEnv 
         << "\"currentRssMb\":" << read_rss_mb_from_proc("VmRSS:") << ","
         << "\"contextLength\":" << s.n_ctx << ","
         << "\"threads\":" << s.n_threads << ","
+        << "\"writingCores\":\"" << json_escape(elvyn::setup_name(s.cores.writing_setup())) << "\","
+        << "\"coreSpeeds\":\"" << json_escape(s.cores.describe()) << "\","
         << "\"batchSize\":" << s.active_batch << ","
         << "\"ubatchSize\":" << s.active_ubatch << ","
         << "\"kvCacheType\":\"" << json_escape(s.active_kv_type) << "\","

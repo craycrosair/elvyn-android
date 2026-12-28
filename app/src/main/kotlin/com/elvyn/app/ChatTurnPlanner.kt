@@ -1,8 +1,10 @@
 package com.elvyn.app
 
 import com.elvyn.core.common.ChatMessage
+import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
+import com.elvyn.core.common.PromptTurn
 
 /** The question to answer again, and the chat as it was before that question. */
 data class RegeneratePlan(val question: ChatMessage, val before: List<ChatMessage>)
@@ -21,12 +23,19 @@ object ChatTurnPlanner {
         return if (at < 0) null else RegeneratePlan(branch[at], branch.subList(0, at).toList())
     }
 
-    /** What the model is shown of the chat so far. A stopped reply counts as far as it got, so "go on" can work. */
-    fun history(branch: List<ChatMessage>): List<Pair<String, String>> = branch.filter {
-        it.content.isNotBlank() && when (it.status) {
+    /** What the model is shown of the chat so far, for a model that holds [context] tokens. */
+    fun history(branch: List<ChatMessage>, context: Int): List<PromptTurn> = shown(branch).map { PromptTurn(it.role.name.lowercase(), LongText.forPrompt(it, context), it.photoIds) }
+
+    /** A stopped reply counts as far as it got, so "go on" can work. */
+    fun shown(branch: List<ChatMessage>): List<ChatMessage> = branch.filter {
+        (it.content.isNotBlank() || it.photoIds.isNotEmpty()) && when (it.status) {
             MessageStatus.COMPLETE, MessageStatus.INCOMPLETE -> true
             MessageStatus.CANCELLED -> it.content != CANCELLED_BEFORE_OUTPUT
             MessageStatus.STREAMING, MessageStatus.ERROR -> false
         }
-    }.map { it.role.name.lowercase() to it.content }
+    }
+
+    /** Whether the Continue button makes sense: the reply ended early and has a text to go on from. */
+    fun canGoOn(reply: ChatMessage): Boolean = reply.role == MessageRole.ASSISTANT && shown(listOf(reply)).isNotEmpty() &&
+        reply.status != MessageStatus.COMPLETE && reply.generationDiagnostics?.finishReason != GenerationFinishReason.REPEATING
 }

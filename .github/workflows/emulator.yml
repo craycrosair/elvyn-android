@@ -1,6 +1,6 @@
 name: Emulator
 
-# Runs the database tests and the optimised app on an x86_64 emulator. It shows that things work, not how fast a phone is.
+# Runs the database tests and the optimised app on x86_64 emulators. It shows that things work, not how fast a phone is.
 on:
   pull_request:
     paths:
@@ -9,7 +9,7 @@ on:
       - gradle/**
       - '*.gradle.kts'
       - gradle.properties
-      - scripts/emulator_self_test.sh
+      - scripts/*emulator*.sh
       - third_party/llama.cpp.pin
       - .github/workflows/emulator.yml
   workflow_dispatch:
@@ -22,12 +22,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  self-test:
+  test-app:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    env:
-      # The two tools look in different places unless they are told.
-      ANDROID_AVD_HOME: /home/runner/.android/avd
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,8 +40,7 @@ jobs:
         run: |
           SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDK" --licenses > /dev/null || true
-          "$SDK" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.31.6" \
-            "platform-tools" "emulator" "system-images;android-34;default;x86_64" > /dev/null
+          "$SDK" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
 
       - name: Fetch pinned llama.cpp
         run: ./scripts/bootstrap_native.sh
@@ -54,24 +50,35 @@ jobs:
           ./gradlew :app:assembleRelease :core:database:assembleDebugAndroidTest
           -Pelvyn.abis=x86_64 -Pelvyn.selfTest=true --console=plain
 
+      - name: Keep both for the jobs below
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: self-test-app
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk
+
+  self-test:
+    needs: test-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the app
+        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n self-test-app -D .
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Start the emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name test \
-            --package "system-images;android-34;default;x86_64" --device pixel_7 > /dev/null
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -cores 4 -memory 6144 -partition-size 8192 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          emulator=$!
-          for _ in $(seq 140); do
-            [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && booted=1 && break
-            kill -0 "$emulator" 2>/dev/null || break
-            sleep 3
-          done
-          [ -n "${booted:-}" ] || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          adb shell settings put global window_animation_scale 0
+        run: ./scripts/start_ci_emulator.sh "system-images;android-34;default;x86_64"
 
       - name: Database tests and app self-test
         run: |
@@ -86,3 +93,96 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           path: build/emulator-self-test/
+
+  # The app of the base branch is filled with chats, a memory, documents and a model. Then this version goes over it.
+  upgrade:
+    needs: test-app
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get both apps
+        id: apps
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n self-test-app -D new
+          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/emulator.yml/runs?branch=$BASE&per_page=10" --jq '.workflow_runs[].id'); do
+              if gh run download "$run" -R "$GITHUB_REPOSITORY" -n self-test-app -D old; then break; fi
+              rm -rf old
+          done
+          if [ -d old ]; then echo "found=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No app of $BASE is stored any more (they are kept for a day), so the upgrade was not tested."; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.base_ref }}
+
+      - name: Start the emulator
+        if: steps.apps.outputs.found == 'true'
+        run: ./scripts/start_ci_emulator.sh "system-images;android-34;default;x86_64"
+
+      - name: Install this version over the other and look for what was there
+        if: steps.apps.outputs.found == 'true'
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          ./scripts/emulator_upgrade_test.sh old/app/build/outputs/apk/release/app-release.apk new/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-upgrade
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            build/emulator-upgrade-test/*.txt
+            build/emulator-upgrade-test/*.png
+
+  # Android's rules for work in the background differ most between these versions (ADR-031).
+  downloads:
+    needs: test-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 9, image: "system-images;android-28;default;x86_64" }
+          - { android: 13, image: "system-images;android-33;default;x86_64" }
+          - { android: 14, image: "system-images;android-34;default;x86_64" }
+          - { android: 16, image: "system-images;android-36;google_apis;x86_64" }
+    name: downloads (Android ${{ matrix.android }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the app
+        run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n self-test-app -D .
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Start the emulator
+        run: ./scripts/start_ci_emulator.sh "${{ matrix.image }}"
+
+      - name: Leave, close and kill the app during a download
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          ./scripts/emulator_download_test.sh
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-downloads-${{ matrix.android }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: build/emulator-download-test/

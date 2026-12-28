@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SaveMessagesTest {
+    init { TestTexts.useEnglish() }
+
     private val receipt = PersistenceReceipt("MEMORY", "m", 1, "COMMITTED", 1L)
 
     @Test
@@ -21,7 +23,7 @@ class SaveMessagesTest {
             assertTrue(message, !message.startsWith("Saved") && !message.startsWith("Stored"))
         }
         assertEquals("Saved 1 memory.", SaveMessages.manualMemory(ProcessOutcome(listOf(receipt), 0, 0, 0)))
-        assertTrue(SaveMessages.manualMemory(ProcessOutcome(listOf(receipt), 0, 1, 0)).contains("need your approval"))
+        assertTrue(SaveMessages.manualMemory(ProcessOutcome(listOf(receipt), 0, 1, 0)).contains("needs your yes"))
     }
 
     @Test

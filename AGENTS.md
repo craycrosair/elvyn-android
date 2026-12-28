@@ -1,9 +1,11 @@
-# AGENTS.md — ELVYN Repository Operating Contract
+# AGENTS.md — Coco Pocket AI Repository Operating Contract
 
 This file is the canonical cross-agent instruction set. Read it before making changes. Claude Code should also read `CLAUDE.md`; other agents should read their native repository instructions plus this file.
 
 ## Mission
-Build and maintain ELVYN as a native, local-first Android personal AI assistant combining:
+The app was called ELVYN until 2026-12-28 (ADR-040). Packages, file names and stored names keep `elvyn`, because changing them would lose people's data.
+
+Build and maintain Coco Pocket AI as a native, local-first Android personal AI assistant combining:
 - ChatGPT-style conversational UX and everyday assistance.
 - Claude-style project workspaces, long-running context and document understanding.
 - Hermes-inspired persistent memory, skills, tools and resumable agent workflows.
@@ -20,7 +22,7 @@ When sources conflict, use this order:
 6. Current official upstream documentation and verified experiments.
 7. Agent inference, clearly labelled as a proposal until validated.
 
-The original design pack is authoritative for the visual identity. It is dark-only. Do not add a light theme, new mascot, replacement logo, unrelated palette, generic robot art, emoji icons, neon cyberpunk decoration, shadows or glass effects. Use actual Kotlin/vector/source assets and token files. `Persona.kt` includes Cardputer-specific companion behavior; preserve useful mood/persona mechanics but do not copy Cardputer-specific text into the AI product unchanged.
+The original design pack is authoritative for the visual identity. It is dark-only. The mascot and the app icon are the exception: the owner replaced them with Coco, whose pictures are in `core/designsystem/src/main/res/drawable-nodpi` (ADR-047). Do not redraw Coco, and do not add a light theme, another mascot, a replacement logo, unrelated palette, generic robot art, emoji icons, neon cyberpunk decoration, shadows or glass effects. Use actual Kotlin/vector/source assets and token files. `Persona.kt` includes Cardputer-specific companion behavior; preserve useful mood/persona mechanics but do not copy Cardputer-specific text into the AI product unchanged.
 
 ## Agent responsibilities
 Use these roles whether one agent or multiple agents are available:

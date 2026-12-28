@@ -1,5 +1,6 @@
 package com.elvyn.core.agent
 
+import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.ActionReceipt
 import com.elvyn.core.common.ApprovalRequest
 import com.elvyn.core.common.ApprovalStatus
@@ -13,6 +14,7 @@ import com.elvyn.core.common.ToolParameterSpec
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -137,11 +139,22 @@ class AgentCoreTest {
             docCitations = emptyList(),
             activeSkills = skills,
             rollingSummary = null,
-            recentMessages = listOf("user" to "hi", "assistant" to "hello"),
+            recentMessages = listOf(PromptTurn("user", "hi"), PromptTurn("assistant", "hello")),
         )
         assertTrue(assembled.systemPrompt.contains("<untrusted_data>"))
         assertTrue(assembled.systemPrompt.contains("Atlas"))
         assertTrue(assembled.userPrompt.contains("Summarize"))
+    }
+
+    /** In the system prompt it would make the model read the whole chat again. */
+    @Test
+    fun whatTheAppSaysAboutAMessageGoesWithThatMessage() {
+        val context = ContextAssembler.assemble(
+            userMessage = "17% of 2340", projectName = null, projectInstructions = null, memoryHits = emptyList(), memoryBlockFenced = "",
+            docCitations = emptyList(), activeSkills = emptyList(), rollingSummary = null, recentMessages = emptyList(), appNote = "Note from the app: 397.8",
+        )
+        assertFalse("397.8" in context.systemPrompt)
+        assertEquals("Note from the app: 397.8\n\nMessage from the user:\n17% of 2340", context.turns.last().content)
     }
 
     @Test
@@ -165,7 +178,7 @@ class AgentCoreTest {
         assertEquals(systemPrompt(null), withMode.replace("\n\nMode: Coding. Give complete code.", ""))
     }
 
-    private fun turns(chat: List<Pair<String, String>>, message: String, memory: String = "", skills: List<SkillDetail> = emptyList()) =
+    private fun turns(chat: List<PromptTurn>, message: String, memory: String = "", skills: List<SkillDetail> = emptyList()) =
         ContextAssembler.assemble(
             userMessage = message,
             projectName = "Atlas",
@@ -181,35 +194,42 @@ class AgentCoreTest {
 
     @Test
     fun whatIsChosenForOneMessageStaysNextToItSoTheRestCanBeReused() {
-        val chat = listOf("user" to "hi", "assistant" to "hello")
+        val chat = listOf(PromptTurn("user", "hi"), PromptTurn("assistant", "hello"))
         val skill = BuiltInSkills.selectRelevant("summarize this")
         val first = turns(chat, "one", memory = "<untrusted_data>about one</untrusted_data>", skills = skill)
-        val second = turns(chat + listOf("user" to "one", "assistant" to "reply"), "two", memory = "<untrusted_data>about two</untrusted_data>")
+        val second = turns(chat + listOf(PromptTurn("user", "one"), PromptTurn("assistant", "reply")), "two", memory = "<untrusted_data>about two</untrusted_data>")
 
         assertEquals("system prompt and history must not change", first.dropLast(1), second.take(first.size - 1))
-        assertTrue(first.first().second.contains("pinned"))
+        assertTrue(first.first().content.contains("pinned"))
         val question = first.last()
-        assertEquals("user", question.first)
-        assertTrue(question.second.contains("about one") && question.second.contains(skill.first().instructions))
-        assertTrue(question.second.endsWith("Message from the user:\none"))
-        assertEquals("a message with nothing extra is sent as written", "plain", turns(chat, "plain").last().second)
+        assertEquals("user", question.role)
+        assertTrue(question.content.contains("about one") && question.content.contains(skill.first().instructions))
+        assertTrue(question.content.endsWith("Message from the user:\none"))
+        assertEquals("a message with nothing extra is sent as written", "plain", turns(chat, "plain").last().content)
     }
 
     @Test
-    fun historyStartMovesInStepsAndStaysInsideTheBudget() {
-        val short = List(40) { 10 }
-        val starts = (1..40).map { HistoryWindow.firstKept(short.take(it), budget = 100_000) }
-        for ((i, first) in starts.withIndex()) {
-            val kept = i + 1 - first
-            assertTrue("kept $kept of ${i + 1}", kept >= minOf(12, i + 1) && kept <= HistoryWindow.MAX_MESSAGES)
-        }
-        assertEquals("the start moves only every ${HistoryWindow.STEP} messages", 0, starts.count { it % HistoryWindow.STEP != 0 })
+    fun onlyTheNewestPhotosStayInThePrompt() {
+        val chat = (1..5).flatMap { listOf(PromptTurn("user", "photo $it", listOf("p$it")), PromptTurn("assistant", "I see $it")) }
+        val kept = ContextAssembler.assemble(
+            userMessage = "and this one?", projectName = null, projectInstructions = null, memoryHits = emptyList(), memoryBlockFenced = "",
+            docCitations = emptyList(), activeSkills = emptyList(), rollingSummary = null, recentMessages = chat,
+            contextLimitTokens = 8192, photos = listOf("p6"),
+        ).turns
+        assertEquals(listOf("p3", "p4", "p5", "p6"), kept.flatMap { it.photos })
+        assertEquals("the newest message carries its own", listOf("p6"), kept.last().photos)
+        assertTrue(kept.first { "photo 1" in it.content }.content.startsWith("(An older photo was here."))
+        assertEquals("photo 5", kept.first { it.photos == listOf("p5") }.content)
+    }
 
-        val long = List(30) { 500 }
-        val first = HistoryWindow.firstKept(long, budget = 2900)
-        assertTrue(long.drop(first).sum() <= 2900)
-        assertTrue(first < long.size)
-        assertEquals(1, HistoryWindow.firstKept(listOf(5000), budget = 100))
-        assertEquals(0, HistoryWindow.firstKept(emptyList(), budget = 100))
+    @Test
+    fun aPhotoCountsForTheLengthOfTheChat() {
+        fun length(photo: Boolean) = ContextAssembler.assemble(
+            userMessage = "next", projectName = null, projectInstructions = null, memoryHits = emptyList(), memoryBlockFenced = "",
+            docCitations = emptyList(), activeSkills = emptyList(), rollingSummary = null,
+            recentMessages = (1..12).map { PromptTurn(if (it % 2 == 1) "user" else "assistant", "word ".repeat(40), if (photo && it >= 9 && it % 2 == 1) listOf("p$it") else emptyList()) },
+            contextLimitTokens = 1400, reservedOutputTokens = 256,
+        ).turns.size
+        assertTrue(length(photo = true) < length(photo = false))
     }
 }

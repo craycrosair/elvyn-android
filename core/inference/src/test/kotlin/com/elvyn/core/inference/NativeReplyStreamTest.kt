@@ -109,11 +109,26 @@ class NativeReplyStreamTest {
     }
 
     @Test
+    fun aReplyThatEndsBecauseThePhoneIsTooHotKeepsItsText() {
+        val done = events(FakeNative(code = NativeStatus.TOO_HOT, pieces = listOf("part"))).last() as GenerationEvent.Completed
+        assertEquals("part", done.fullText)
+        assertEquals(GenerationFinishReason.TOO_HOT, done.finishReason)
+    }
+
+    @Test
     fun aFinishedReplyLeavesNothingStoppedForTheNextOne() = runBlocking {
         val numbers = ReplyNumbers()
         val first = numbers.next()
         val second = numbers.next()
         async { nativeReplyStream(first, numbers, GenerationSettings(), FakeNative(pieces = listOf("a"))).toList() }.await()
         assertFalse(numbers.isStopped(second))
+    }
+
+    @Test
+    fun aModelThatOnlyRepeatsItselfIsStopped() {
+        val native = FakeNative(pieces = listOf("Sure. ") + List(1_000) { "and so on, " })
+        val done = events(native).last() as GenerationEvent.Completed
+        assertEquals("Sure. and so on,", done.fullText)
+        assertEquals(GenerationFinishReason.REPEATING, done.finishReason)
     }
 }

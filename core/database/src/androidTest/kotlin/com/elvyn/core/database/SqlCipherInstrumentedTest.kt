@@ -12,7 +12,9 @@ import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
+import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
+import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.RiskTier
 import net.zetetic.database.sqlcipher.SQLiteDatabase
@@ -227,14 +229,14 @@ class SqlCipherInstrumentedTest {
                 createdAtMs = 104,
             )
             assertTrue("Insert after V1->V2 migration must not collide in messages_fts", repo.insertMessage(newMsg).isOk)
-            assertTrue(repo.searchMessages("gamma", "p1").any { it.id == "m4" })
-            assertTrue(repo.searchMessages("alpha", "p1").any { it.id == "m2" })
+            assertTrue(repo.searchMessages("gamma", "p1").any { it.message.id == "m4" })
+            assertTrue(repo.searchMessages("alpha", "p1").any { it.message.id == "m2" })
             assertEquals(0, migratedHelper.writableDatabase.rawQuery("PRAGMA foreign_key_check", emptyArray()).use { it.count })
 
             // A migration that fails half way: the messages table is rebuilt first, then version 3 finds its column taken.
             assertTrue(runCatching { migratedHelper.onUpgrade(migratedHelper.writableDatabase, 1, 99) }.isFailure)
             assertEquals("Nothing of the failed migration may stay", listOf("m2", "m3", "m4"), repo.listMessages("c1").map { it.id })
-            assertTrue(repo.searchMessages("alpha", "p1").any { it.id == "m2" })
+            assertTrue(repo.searchMessages("alpha", "p1").any { it.message.id == "m2" })
             assertTrue(runCatching { migratedHelper.onUpgrade(migratedHelper.writableDatabase, ElvynSchema.SCHEMA_VERSION, 99) }.isFailure)
             assertEquals(ElvynSchema.SCHEMA_VERSION, migratedHelper.writableDatabase.version)
             assertEquals("ok", repo.integrityCheck().getOrNull())
@@ -266,8 +268,8 @@ class SqlCipherInstrumentedTest {
         assertEquals(ElvynSchema.SCHEMA_VERSION, helper!!.writableDatabase.version)
         assertEquals(listOf("m1", "m2"), repo.listMessages("c1").map { it.id })
         assertTrue(repo.insertMessage(repo.listMessages("c1").first().copy(content = "harbour one"), updateActiveLeaf = false).isOk)
-        assertEquals(listOf("m2"), repo.searchMessages("lighthouse", null).map { it.id })
-        assertEquals(listOf("m1"), repo.searchMessages("harbour", null).map { it.id })
+        assertEquals(listOf("m2"), repo.searchMessages("lighthouse", null).map { it.message.id })
+        assertEquals(listOf("m1"), repo.searchMessages("harbour", null).map { it.message.id })
         assertTrue(repo.listApprovals(ApprovalStatus.PENDING).isEmpty())
 
         val request = ApprovalRequest(
@@ -279,6 +281,68 @@ class SqlCipherInstrumentedTest {
         assertTrue(repo.decideApproval("new", ApprovalStatus.APPROVED, 3))
         assertFalse("One answer only", repo.decideApproval("new", ApprovalStatus.REJECTED, 4))
         assertEquals("ok", repo.integrityCheck().getOrNull())
+    }
+
+    /** A phone on version 3 keeps its chats, and can then store photos that go with their message. */
+    @Test
+    fun migratesVersion3AndStoresPhotosWithTheirMessage() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        val key = ByteArray(32) { 29 }
+        val dbPath = ctx.getDatabasePath(testDbName).apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(dbPath, key.copyOf(), null, null, null).use { v3 ->
+            ElvynSchema.V1_STATEMENTS.forEach { v3.execSQL(it) }
+            ElvynSchema.V2_TO_V3_MIGRATION.forEach { v3.execSQL(it) }
+            v3.execSQL("INSERT INTO conversations(id,title,generation_settings_json,created_at_ms,updated_at_ms) VALUES ('c1','V3 chat','{}',1,1)")
+            v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m1','c1','USER','lighthouse one','COMPLETE',1)")
+            v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m2','c1','ASSISTANT','lighthouse two','COMPLETE',2)")
+            v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('day','c1','USER','दिन अच्छा था','COMPLETE',3),('poor','c1','USER','दीन लोग','COMPLETE',3),('zh','c1','USER','北京的天气很好','COMPLETE',3)")
+            v3.version = 3
+        }
+
+        helper = ElvynDatabaseHelper(ctx, key.copyOf(), testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        assertEquals(ElvynSchema.SCHEMA_VERSION, helper!!.writableDatabase.version)
+        assertEquals(setOf("m1", "m2", "day", "poor", "zh"), repo.listMessages("c1").map { it.id }.toSet())
+        assertEquals(setOf("m1", "m2"), repo.searchMessages("lighthouse", null).map { it.message.id }.toSet())
+        // Version 5 keeps vowel signs with their word and finds text without spaces (BUG-058).
+        assertEquals(listOf("day"), repo.searchMessages("दिन", null).map { it.message.id })
+        assertEquals(listOf("zh"), repo.searchMessages("天气", null).map { it.message.id })
+
+        // Version 6 remembers what texts mean (ADR-039).
+        val unread = repo.unreadMeanings(10)
+        assertTrue("$unread", unread.any { it.content == "lighthouse two" })
+        assertTrue(repo.putMeanings(unread.map { it to byteArrayOf(1, -2) }).isOk)
+        assertTrue(repo.unreadMeanings(10).isEmpty())
+        val seen = mutableListOf<Near>()
+        repo.forEachMeaning("messages") { row, vector -> assertTrue(vector.contentEquals(byteArrayOf(1, -2))); seen += Near(row, 0.75f) }
+        assertEquals(unread.size, seen.size)
+        assertTrue(repo.nearMessages(seen, null, limit = 10).any { it.message.id == "m2" })
+        assertTrue(repo.nearMessages(seen, "elsewhere", limit = 10).isEmpty())
+
+        // Version 7: questions for the night (ADR-042).
+        val night = NightQuestion("m1", "model", readAll = true)
+        assertTrue(repo.putNightQuestion(night).isOk)
+        assertTrue(repo.putNightQuestion(night.copy(notes = "so far", chunksRead = 5, tries = 1)).isOk)
+        assertEquals(listOf(night.copy(notes = "so far", chunksRead = 5, tries = 1)), repo.listNightQuestions())
+        assertEquals("c1", repo.findMessage("m1")?.conversationId)
+
+        val photo = ByteArray(300_000) { (it * 31).toByte() }
+        val question = ChatMessage(
+            "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 9,
+            attachments = listOf(MessageAttachment("p1", MessageAttachment.PHOTO, "Photo")),
+        )
+        assertTrue(repo.insertQuestion(question, mapOf("p1" to photo)).isOk)
+        assertEquals(listOf("p1"), repo.listMessages("c1").last().photoIds)
+        assertTrue(photo.contentEquals(repo.getPhoto("p1")))
+        assertTrue("Storing the message again must not drop its photo", repo.insertMessage(question.copy(content = "What was this?")).isOk)
+        assertTrue(photo.contentEquals(repo.getPhoto("p1")))
+        assertEquals("ok", repo.integrityCheck().getOrNull())
+
+        assertTrue(repo.deleteConversation("c1").isOk)
+        assertEquals("A deleted chat leaves no photo behind", null, repo.getPhoto("p1"))
+        assertTrue(repo.listNightQuestions().isEmpty())
+        repo.forEachMeaning("messages") { _, _ -> throw AssertionError("A deleted chat leaves its meaning behind") }
     }
 
     /** AUD-015: a late read used to create a new database with an all-zero key. */
@@ -319,5 +383,30 @@ class SqlCipherInstrumentedTest {
             mapOf("valid" to listOf("valid1", "valid2"), "expired" to listOf("expired1", "expired2")),
             repo.listMemories().associate { m -> m.id to m.sources.map { it.id } },
         )
+    }
+
+    /** AUD-014 and AUD-018, through the real repository. */
+    @Test
+    fun searchNamesTheProjectAndDeletingAProjectAsksAboutItsChats() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        helper = ElvynDatabaseHelper(ctx, ByteArray(32) { 11 }, testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        for ((project, name) in listOf("p1" to "Atlas", "p2" to "Beacon")) assertTrue(repo.createProject(Project(project, name, "", "", 1, 1)).isOk)
+        for ((chat, project) in listOf("c1" to "p1", "c2" to "p2", "c3" to null)) {
+            assertTrue(repo.upsertConversation(Conversation(chat, project, "Chat", null, createdAtMs = 1, updatedAtMs = 1)).isOk)
+            assertTrue(repo.insertMessage(ChatMessage("m$chat", chat, project, null, MessageRole.USER, "lighthouse", createdAtMs = 1)).isOk)
+        }
+        fun find(project: String?) = repo.searchMessages("lighthouse", project).associate { it.message.id to it.projectName }
+        assertEquals(mapOf("mc1" to "Atlas", "mc2" to "Beacon", "mc3" to null), find(null))
+        assertEquals(mapOf("mc1" to "Atlas"), find("p1"))
+        assertEquals(mapOf("p1" to 1, "p2" to 1), repo.countChatsByProject())
+
+        assertTrue(repo.deleteProject("p1", deleteChats = false).isOk)
+        assertTrue(repo.deleteProject("p2", deleteChats = true).isOk)
+        assertEquals(mapOf("mc1" to null, "mc3" to null), find(null))
+        assertEquals(null, repo.getConversation("c1")!!.projectId)
+        assertEquals(null, repo.getConversation("c2"))
+        assertEquals("ok", repo.integrityCheck().getOrNull())
     }
 }

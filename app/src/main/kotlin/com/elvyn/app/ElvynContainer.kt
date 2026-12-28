@@ -1,9 +1,12 @@
 package com.elvyn.app
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Build
 import android.os.Debug
+import android.os.PowerManager
 import com.elvyn.core.agent.AgentPersistence
 import com.elvyn.core.agent.AgentTaskRunner
 import com.elvyn.core.agent.AgentTaskStore
@@ -17,14 +20,30 @@ import com.elvyn.core.common.ApprovalRequest
 import com.elvyn.core.common.ApprovalStatus
 import com.elvyn.core.common.AuditEvent
 import com.elvyn.core.common.DecisionRecord
+import com.elvyn.core.common.DocumentCitation
 import com.elvyn.core.common.ElvynError
+import com.elvyn.core.common.InstalledModel
+import com.elvyn.core.common.LastExit
+import com.elvyn.core.common.NetworkPurpose
+import com.elvyn.core.models.GgufMetadataParser
+import com.elvyn.core.models.ModelCatalog
+import com.elvyn.core.models.TransferProgress
+import java.io.File
+import java.net.MalformedURLException
+import java.net.URL
+import java.security.SecureRandom
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.MemoryRecord
+import com.elvyn.core.common.MemoryRetrievalHit
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MemoryRelation
 import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.OfflinePolicy
+import com.elvyn.core.common.ChatRoom
+import com.elvyn.core.common.PhoneMemory
+import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.RiskTier
 import com.elvyn.core.common.RuntimeMemorySnapshot
 import com.elvyn.core.common.SystemClock
@@ -33,14 +52,25 @@ import com.elvyn.core.common.ToolParameterSpec
 import com.elvyn.core.common.UuidIdGenerator
 import com.elvyn.core.database.ElvynDatabaseHelper
 import com.elvyn.core.database.ElvynDatabaseRepository
+import com.elvyn.core.database.MeaningText
 import com.elvyn.core.documents.LocalDocumentParser
+import com.elvyn.core.common.GenerationSettings
+import com.elvyn.core.common.ModelVerificationState
+import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceCoordinator
 import com.elvyn.core.inference.LlamaCppEngine
+import com.elvyn.core.inference.LlamaMeaningEngine
+import com.elvyn.core.inference.LoadedModelRuntimeInfo
+import com.elvyn.core.inference.PhotoPixels
+import com.elvyn.core.inference.PhotoSource
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
 import com.elvyn.core.security.OfflineNetworkGate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -72,8 +102,97 @@ class ElvynContainer(
     )
     private val networkGate = OfflineNetworkGate(offlinePolicy)
 
+    val modelStorage = ModelStorageManager(appContext, networkGate, clock, idGenerator)
+
+    private val savedChats = SavedChats(
+        folder = modelStorage.storageLayout.savedChatsDir,
+        freeBytes = { modelStorage.storageLayout.savedChatsDir.usableSpace },
+        key = {
+            // Kept in the encrypted database, so it is as safe as the chats and goes with them.
+            val stored = repository.getSetting(KEY_SAVED_CHATS, "")
+            if (stored.length == 64) stored.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            else ByteArray(32).also { fresh ->
+                SecureRandom().nextBytes(fresh)
+                repository.setSetting(KEY_SAVED_CHATS, fresh.joinToString("") { "%02x".format(it) })
+            }
+        },
+    )
+
+    /** Search by what is meant, once the user got the file for it. */
+    val meanings = Meanings(
+        store = object : MeaningStore {
+            override fun unread(limit: Int) = repository.unreadMeanings(limit)
+            override fun put(texts: List<Pair<MeaningText, ByteArray>>) { repository.putMeanings(texts) }
+            override fun each(kind: String, use: (Long, ByteArray) -> Unit) = repository.forEachMeaning(kind, use)
+            override fun clear() { repository.clearMeanings() }
+        },
+        engine = LlamaMeaningEngine,
+        file = modelStorage.extraFile(ModelCatalog.MEANING),
+        scope = appScope,
+        mayRead = {
+            !generationController.state.value.isGenerating &&
+                ((appContext as? ElvynApplication)?.phoneHeat ?: 0) < PowerManager.THERMAL_STATUS_MODERATE &&
+                systemMemory().let { !it.lowMemory && it.availMem > MEANING_MEMORY_BYTES }
+        },
+    )
+
+    /** Messages that say something like [query] and are not in [found] already. */
+    fun similarMessages(query: String, projectId: String?, found: List<MessageHit>): List<MessageHit> {
+        val known = found.mapTo(HashSet()) { it.message.id }
+        return repository.nearMessages(meanings.near(query, "messages", Meanings.FOR_A_LIST), projectId, limit = 10).filter { it.message.id !in known }
+    }
+
+    fun findDocumentChunks(query: String, projectId: String?, limit: Int): List<DocumentCitation> = Meanings.together(
+        repository.searchDocumentChunksScoped(query, projectId, limit),
+        repository.nearDocumentChunks(meanings.near(query, "document_chunks", Meanings.FOR_A_PROMPT), projectId, Meanings.MOST_IN_A_PROMPT),
+        limit,
+    ) { it.chunkId }
+
+    fun findMemories(query: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int): List<MemoryRetrievalHit> = Meanings.together(
+        repository.searchMemoriesScoped(query, projectId, includeGlobalIdentity, limit),
+        repository.nearMemories(meanings.near(query, "memories", Meanings.FOR_A_PROMPT), projectId, includeGlobalIdentity, Meanings.MOST_IN_A_PROMPT),
+        limit,
+    ) { it.memory.id }
+
+    /**
+     * After something was deleted: what a model has read of it goes too. Without [chat] all of them go, because a memory
+     * or a document can be in any. Does not wait, because a reply may be running.
+     */
+    fun dropSavedChats(chat: String? = null) {
+        appScope.launch {
+            inferenceCoordinator.forgetChat()
+            if (chat != null) savedChats.forget(chat) else savedChats.clear()
+        }
+    }
+
+    /** A photo reader is of no use without a model that reads with it. */
+    fun deleteUnusedPhotoReaders() {
+        val used = repository.listInstalledModels().mapNotNull { it.catalogId?.let(ModelCatalog::findById)?.photoReader?.id }
+        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { it.id !in used }.forEach { modelStorage.extraFile(it).delete() }
+    }
+
+    private val photoSource = object : PhotoSource {
+        override fun pixels(photoId: String): PhotoPixels? = repository.getPhoto(photoId)?.let(Photos::pixels)
+
+        override fun readerFor(modelId: String): ElvynResult<File> {
+            val reader = repository.listInstalledModels().find { it.id == modelId }?.catalogId?.let(ModelCatalog::findById)?.photoReader
+                ?: return ElvynResult.Err(ElvynError.Validation(say(R.string.this_model_cannot_see_photos)))
+            val file = modelStorage.extraFile(reader)
+            if (!file.exists()) return ElvynResult.Err(ElvynError.Validation(say(R.string.the_file_for_seeing_photos_is_missing)))
+            // The reader is copied into memory for a moment. Without room for it Android would close the app.
+            val memory = phoneMemory()
+            if (memory.available < file.length() + PHOTO_WORK_BYTES) {
+                return ElvynResult.Err(ElvynError.OutOfMemory(say(R.string.there_is_not_enough_free_memory_to)))
+            }
+            return ElvynResult.Ok(file)
+        }
+    }
+
     val inferenceCoordinator = InferenceCoordinator(
-        engine = LlamaCppEngine(),
+        phoneMemory = ::phoneMemory,
+        engine = LlamaCppEngine(photoSource),
+        chatStorage = savedChats,
+        chatStampPrefix = "1|${BuildConfig.VERSION_CODE}|${BuildConfig.VERSION_NAME}",
         clock = clock,
         processInstanceId = processInstanceId,
         onResidencyChanged = { rec ->
@@ -93,7 +212,20 @@ class ElvynContainer(
         ids = idGenerator,
     )
 
-    val modelStorage = ModelStorageManager(appContext, networkGate, clock, idGenerator)
+    /** The only user of the network. A request is stored until its download is finished or the user cancels it. */
+    val transfers = ModelTransfers(
+        scope = appScope,
+        keeper = AndroidTransferKeeper(appContext),
+        load = {
+            repository.getSetting(KEY_DOWNLOAD, "").takeIf { it.isNotBlank() }
+                ?.let { try { json.decodeFromString<DownloadRequest>(it) } catch (_: Exception) { null } }
+        },
+        store = { repository.setSetting(KEY_DOWNLOAD, it?.let(json::encodeToString).orEmpty()) },
+        download = ::downloadModel,
+        install = ::installModel,
+        awaitConnection = { awaitConnection(appContext) },
+        announce = { (appContext as? ElvynApplication)?.announce(it) },
+    )
     val documentParser = LocalDocumentParser(appContext, clock, idGenerator)
     val factoryResetManager = ElvynFactoryResetManager(appContext)
 
@@ -111,11 +243,11 @@ class ElvynContainer(
         override fun findActiveByEntityKey(entityKey: String, scope: MemoryScope, projectId: String?) =
             repository.findActiveMemoriesByEntityKey(entityKey, scope, projectId)
         override fun searchScoped(query: String, projectId: String?, includeGlobalIdentity: Boolean, limit: Int) =
-            repository.searchMemoriesScoped(query, projectId, includeGlobalIdentity, limit)
+            findMemories(query, projectId, includeGlobalIdentity, limit)
         override fun listPinnedIdentity() = repository.listPinnedIdentityMemories()
         override fun listAll(includeDeleted: Boolean) = repository.listMemories(includeDeleted = includeDeleted)
-        override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId)
-        override fun deleteAllHard(memoryIds: List<String>) = repository.deleteMemoriesHard(memoryIds)
+        override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId).also { if (it is ElvynResult.Ok) dropSavedChats() }
+        override fun deleteAllHard(memoryIds: List<String>) = repository.deleteMemoriesHard(memoryIds).also { if (it is ElvynResult.Ok) dropSavedChats() }
         override fun listQueuedTasks(limit: Int) = repository.listQueuedExtractions(limit)
         override fun markTaskDone(taskId: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.DONE)
         override fun markTaskFailed(taskId: String, error: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.FAILED, error)
@@ -188,13 +320,18 @@ class ElvynContainer(
                 prev.processInstanceId.isBlank() || prev.processInstanceId != processInstanceId
             )
             if (prev != null && !prev.cleanUnload && !prev.modelId.isNullOrBlank() && differentProcess) {
-                inferenceCoordinator.markEvictedBySystem(prev)
+                val exit = lastExit(prev)
+                val name = prev.displayName ?: prev.modelId.orEmpty()
+                inferenceCoordinator.markEvictedBySystem(prev.copy(lastReason = LastExit.explain(exit, name, prev.copiedWeights)))
+                if (exit.blamesTheModel && prev.copiedWeights) {
+                    repository.setSetting(noCopyKey(prev.modelId.orEmpty()), clock.nowMs().toString())
+                }
                 repository.setActiveModel(null)
                 recordAudit(
                     "LIFECYCLE",
                     "EVICTED_BY_SYSTEM",
                     "WARN",
-                    "Prior process (pid=${prev.pid}, instance=${prev.processInstanceId.take(8).ifBlank { "legacy" }}) ended without explicit unload; model '${prev.modelId}' reclaimed by OS.",
+                    "Prior process (pid=${prev.pid}, instance=${prev.processInstanceId.take(8).ifBlank { "legacy" }}) ended without explicit unload; model '${prev.modelId}' reclaimed by OS ($exit).",
                 )
             }
         } else {
@@ -205,8 +342,116 @@ class ElvynContainer(
         for (skill in BuiltInSkills.all) {
             repository.upsertSkill(skill)
         }
+        if (repository.listNightQuestions().isNotEmpty()) NightJobService.schedule(appContext) // Android forgets jobs at a restart
+        // At the start and after every reply there may be something new to read.
+        appScope.launch { generationController.state.map { it.isGenerating }.distinctUntilChanged().collect { if (!it) meanings.catchUp() } }
         recordAudit("APP", "STARTUP", "INFO", "Initialized encrypted DB asynchronously; Strict Offline Mode=${offlinePolicy.strictOfflineMode}")
     }
+
+    /**
+     * One attempt. The user agreed to this file from this host, and the agreement lasts until the download is finished or
+     * cancelled. Every attempt gets a pass of its own, which ends with the attempt.
+     */
+    private suspend fun downloadModel(request: DownloadRequest, onProgress: (TransferProgress) -> Unit): ElvynResult<InstalledModel> {
+        val host = try { URL(request.url).host } catch (e: MalformedURLException) {
+            return ElvynResult.Err(ElvynError.Validation(say(R.string.this_link_does_not_work, e.message.orEmpty()), "url"))
+        }
+        val consent = offlinePolicy.issueUserDownloadConsent(host, NetworkPurpose.MODEL_DOWNLOAD_USER_INITIATED, allowDuringStrictOffline = true)
+        val token = when (consent) {
+            is ElvynResult.Err -> return consent
+            is ElvynResult.Ok -> consent.value
+        }
+        recordAudit("NETWORK", "USER_DOWNLOAD", "SECURITY", "Connecting to $host for the download of ${request.name}")
+        return try {
+            val entry = request.catalogId?.let(ModelCatalog::findById)
+            val reader = entry?.photoReader?.takeIf { it.id == request.extraFile }
+            if (request.extraFile == ModelCatalog.MEANING.id) {
+                modelStorage.downloadExtraFile(ModelCatalog.MEANING, GgufMetadataParser.MEANING, request.name, "IBM", "Apache-2.0", token, onProgress)
+            } else if (entry != null && reader != null) {
+                modelStorage.downloadExtraFile(reader, GgufMetadataParser.PHOTO_READER, entry.displayName, entry.publisher, entry.license, token, onProgress)
+            } else if (request.extraFile != null) {
+                ElvynResult.Err(ElvynError.NotFound("File", request.name))
+            } else if (entry != null) {
+                modelStorage.downloadCatalogModel(entry, token, onProgress)
+            } else {
+                modelStorage.downloadCustomUrlModel(request.url, request.name, request.sha256, token, onProgress)
+            }
+        } finally {
+            token.revoke()
+        }
+    }
+
+    /** Loads [model] and remembers that it did. Used by the screen and by the work of the night. */
+    suspend fun loadModel(model: InstalledModel, settings: GenerationSettings, runSmokeTest: Boolean, isRestore: Boolean): ElvynResult<LoadedModelRuntimeInfo> {
+        val fromStorage = model.metadata?.fromStorageBytes ?: 0L
+        val automatic = if (settings.ownContextLength != null) null else ChatRoom.automatic(
+            weights = File(model.filePath).length() - fromStorage,
+            trained = model.metadata?.contextLength,
+            profile = settings.performanceProfile,
+            memory = phoneMemory(),
+            freed = inferenceCoordinator.loadedModel.value?.memoryBytes ?: 0L,
+        )
+        val config = EngineLoadConfig.fromSettings(settings).copy(
+            contextLength = automatic ?: settings.contextLength,
+            leastContextLength = automatic?.coerceAtMost(ChatRoom.SMALLEST) ?: settings.contextLength,
+            copyWeights = mayCopyWeights(model.id),
+            fromStorageBytes = fromStorage,
+        )
+        val res = inferenceCoordinator.loadOrSwitchModel(
+            modelId = model.id,
+            filePath = model.filePath,
+            contextLength = config.contextLength,
+            threads = config.threads,
+            runSmokeTest = runSmokeTest,
+            configOverride = config,
+            displayName = model.displayName,
+            isRestore = isRestore,
+        )
+        when (res) {
+            is ElvynResult.Ok -> {
+                val hasTrustedHash = !model.sha256.isNullOrBlank() && model.sha256.equals(model.expectedSha256, ignoreCase = true)
+                val info = res.value
+                repository.upsertInstalledModel(
+                    model.copy(
+                        verificationState = if (hasTrustedHash) ModelVerificationState.VERIFIED_HASH_AND_LOAD else ModelVerificationState.VERIFIED_LOAD_ONLY,
+                        verificationNote = "Loaded via ${info.backendDescription} in ${info.loadTimeMs} ms (ctx=${info.contextLength}, kv=${info.kvCacheType}, RSS=${info.rssMbAfterLoad} MiB).",
+                        isActive = true,
+                        lastUsedAtMs = clock.nowMs(),
+                    ),
+                )
+                repository.setActiveModel(model.id)
+            }
+            // The model that was loaded before had to make room first, so none is active now.
+            is ElvynResult.Err -> if (inferenceCoordinator.loadedModel.value == null) repository.setActiveModel(null)
+        }
+        return res
+    }
+
+    private fun installModel(model: InstalledModel): ElvynResult<Unit> {
+        if (model.metadata?.architecture == GgufMetadataParser.PHOTO_READER) {
+            recordAudit("MODEL", "PHOTO_READER_ADDED", "INFO", "${model.displayName} can see photos (${model.fileSizeBytes} bytes)")
+            return ElvynResult.Ok(Unit)
+        }
+        if (model.id == ModelCatalog.MEANING.id) {
+            recordAudit("MODEL", "MEANING_ADDED", "INFO", "Search by meaning can be used (${model.fileSizeBytes} bytes)")
+            meanings.catchUp()
+            return ElvynResult.Ok(Unit)
+        }
+        val same = model.sha256?.let { sha -> repository.listInstalledModels().find { it.sha256.equals(sha, ignoreCase = true) && it.id != model.id } }
+        if (same != null && same.filePath != model.filePath && File(same.filePath).exists()) {
+            // A second copy would only take gigabytes.
+            File(model.filePath).delete()
+            return ElvynResult.Err(ElvynError.Conflict(say(R.string.is_on_this_phone_already_the_second, same.displayName)))
+        }
+        val saved = repository.upsertInstalledModel(model)
+        if (saved is ElvynResult.Err) return saved
+        recordAudit("MODEL", "ADDED", "INFO", "Added ${model.displayName} (${model.fileSizeBytes} bytes) from ${model.publisher}")
+        return ElvynResult.Ok(Unit)
+    }
+
+    /** The photo readers on this phone, by [ExtraFile.id]. */
+    fun installedPhotoReaders(): Set<String> =
+        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { modelStorage.extraFile(it).exists() }.map { it.id }.toSet()
 
     fun setStrictOfflineMode(enabled: Boolean) {
         offlinePolicy.setStrictOfflineMode(enabled)
@@ -220,10 +465,37 @@ class ElvynContainer(
         )
     }
 
+    private fun systemMemory() = ActivityManager.MemoryInfo().also {
+        (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it)
+    }
+
+    fun phoneMemory(): PhoneMemory = systemMemory().let {
+        PhoneMemory(total = it.totalMem, available = it.availMem, appLimit = PhoneMemory.appLimit(it.totalMem, Build.VERSION.SDK_INT))
+    }
+
+    /** What Android wrote down about the end of the process that had [previous] loaded. Android 11 and later keep this. */
+    private fun lastExit(previous: ModelResidencyRecord): LastExit {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || previous.pid <= 0) return LastExit.ORDINARY
+        val manager = appContext.getSystemService(ActivityManager::class.java) ?: return LastExit.ORDINARY
+        // A process id is used again later, so an exit from before the model was loaded belongs to somebody else.
+        val info: ApplicationExitInfo = manager.getHistoricalProcessExitReasons(appContext.packageName, previous.pid, 1)
+            .firstOrNull { it.timestamp >= previous.lastTransitionMs } ?: return LastExit.ORDINARY
+        return LastExit.of(info.reason, info.description, info.importance)
+    }
+
+    /**
+     * Whether [modelId] may be copied into the faster layout. After Android closed the app over such a copy it is loaded
+     * from its file alone for a week: slower, but it does not end the same way again.
+     */
+    fun mayCopyWeights(modelId: String): Boolean {
+        val closedAt = repository.getSetting(noCopyKey(modelId), "").toLongOrNull() ?: return true
+        return clock.nowMs() - closedAt !in 0..WITHOUT_COPY_MS
+    }
+
+    private fun noCopyKey(modelId: String) = "without_copy_since_$modelId"
+
     fun captureMemorySnapshot(): RuntimeMemorySnapshot {
-        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val sysInfo = ActivityManager.MemoryInfo()
-        am?.getMemoryInfo(sysInfo)
+        val sysInfo = systemMemory()
         val memInfo = Debug.MemoryInfo()
         Debug.getMemoryInfo(memInfo)
         val runtime = Runtime.getRuntime()
@@ -273,7 +545,7 @@ class ElvynContainer(
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val hits = repository.searchMemoriesScoped(q, projectId, includeGlobalIdentity = true, limit = 8)
+                val hits = findMemories(q, projectId, includeGlobalIdentity = true, limit = 8)
                 val out = hits.map { "[${it.memory.layer.label}] ${it.memory.content} (id=${it.memory.id})" }
                 return ElvynResult.Ok(json.encodeToString(out) to null)
             }
@@ -281,14 +553,19 @@ class ElvynContainer(
         "search_conversations" to object : ToolHandler {
             override val definition = ToolDefinition(
                 name = "search_conversations",
-                description = "Search saved conversation messages scoped to the active project.",
+                description = "Search saved conversation messages of the active project, or of every chat when no project is active.",
                 riskTier = RiskTier.READ_ONLY_LOCAL,
                 parameters = listOf(ToolParameterSpec("query", "string", true, "Keywords to search", maxLength = 200)),
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val hits = repository.searchMessages(q, projectId, limit = 8)
-                val out = hits.map { "${it.role.name}: ${it.content.take(200)}" }
+                val byWords = repository.searchMessages(q, projectId, limit = 8)
+                val hits = (byWords + similarMessages(q, projectId, byWords)).take(8)
+                val out = hits.map { hit ->
+                    // The same rule as the search on screen (AUD-014).
+                    val source = if (projectId == null) " (${hit.projectName?.let { "project $it" } ?: "no project"})" else ""
+                    "${hit.message.role.name}$source: ${hit.message.content.take(200)}"
+                }
                 return ElvynResult.Ok(json.encodeToString(out) to null)
             }
         },
@@ -301,7 +578,7 @@ class ElvynContainer(
             )
             override suspend fun execute(args: JsonObject, projectId: String?): ElvynResult<Pair<String, String?>> {
                 val q = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val hits = repository.searchDocumentChunksScoped(q, projectId, limit = 6)
+                val hits = findDocumentChunks(q, projectId, limit = 6)
                 return ElvynResult.Ok(json.encodeToString(hits) to null)
             }
         },
@@ -372,5 +649,11 @@ class ElvynContainer(
 
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
+        /** The search model needs far less, but nothing here may push out the user's other apps. */
+        private const val MEANING_MEMORY_BYTES = 700L * 1024 * 1024
+        private const val KEY_DOWNLOAD = "download_in_progress"
+        private const val KEY_SAVED_CHATS = "saved_chats_key"
+        private const val PHOTO_WORK_BYTES = 200L * 1024 * 1024
+        private const val WITHOUT_COPY_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

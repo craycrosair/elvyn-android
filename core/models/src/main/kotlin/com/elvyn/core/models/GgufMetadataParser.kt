@@ -3,7 +3,6 @@ package com.elvyn.core.models
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GgufMetadata
-import com.elvyn.core.common.RamFitEstimate
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
@@ -25,11 +24,33 @@ object GgufMetadataParser {
     private const val MAX_ARRAY_SKIP = 4_194_304L
     private const val MAX_ARRAY_DEPTH = 8 // hostile nesting would otherwise overflow the stack
 
+    /**
+     * What the pinned llama.cpp can write replies with. `scripts/native_host_tests.sh` compares the list with its source.
+     * Left out are models that only embed, classify, speak or draft for another model.
+     */
     val SUPPORTED_ARCHITECTURES = setOf(
-        "qwen2", "qwen2moe", "qwen3", "qwen3moe", "qwen35", "qwen35moe",
-        "llama", "gemma", "gemma2", "gemma3", "phi2", "phi3", "mistral",
-        "deepseek2", "internlm2", "smollm3", "starcoder2", "command-r", "granite",
+        "qwen", "qwen2", "qwen2moe", "qwen2vl", "qwen3", "qwen3moe", "qwen3next", "qwen3vl", "qwen3vlmoe", "qwen35", "qwen35moe",
+        "llama", "llama4", "gemma", "gemma2", "gemma3", "gemma3n", "gemma4", "phi2", "phi3", "phimoe",
+        "mistral3", "mistral4", "deepseek", "deepseek2", "deepseek32", "internlm2", "smollm3", "smallthinker",
+        "starcoder", "starcoder2", "mellum", "command-r", "cohere2", "cohere2moe",
+        "granite", "granitemoe", "granitehybrid", "granite_swa", "bailingmoe", "bailingmoe2", "bailingmoe3",
+        "lfm2", "lfm2moe", "lfm3", "falcon", "falcon-h1", "gpt-oss", "olmo", "olmo2", "olmoe", "exaone", "exaone4",
+        "ernie4_5", "ernie4_5-moe", "hunyuan-dense", "hunyuan-moe", "hunyuan_vl", "nemotron", "nemotron_h", "nemotron_h_moe",
+        "minicpm", "minicpm3", "minicpm5_moe", "glm4", "glm4moe", "chatglm", "seed_oss", "stablelm", "apertus", "arcee",
+        "bitnet", "jamba", "mamba", "mamba2",
     )
+
+    /** A table with a row for each word, which llama.cpp reads from storage as it goes (`TENSOR_READ_LAZY`). */
+    private const val ROWS_FROM_STORAGE = "per_layer_token_embd.weight"
+    private val READS_ROWS_FROM_STORAGE = setOf("gemma4")
+    private const val MAX_TENSORS = 65_536L
+
+    /** What a photo reader calls itself. */
+    const val PHOTO_READER = "clip"
+
+    /** What the model for search by meaning calls itself. */
+    const val MEANING = "bert"
+    private const val ARCHITECTURE = "general.architecture"
 
     private val FILE_TYPE_LABELS = mapOf(
         0 to "F32", 1 to "F16", 2 to "Q4_0", 3 to "Q4_1",
@@ -39,7 +60,7 @@ object GgufMetadataParser {
         20 to "IQ2_XS", 21 to "Q2_K_S", 22 to "IQ3_XS", 23 to "IQ3_XXS",
         24 to "IQ1_S", 25 to "IQ4_NL", 26 to "IQ3_S", 27 to "IQ3_M",
         28 to "IQ2_S", 29 to "IQ2_M", 30 to "IQ4_XS", 31 to "IQ1_M",
-        32 to "BF16",
+        32 to "BF16", 36 to "TQ1_0", 37 to "TQ2_0", 38 to "MXFP4", 40 to "Q1_0", 41 to "Q2_0",
     )
 
     fun parse(file: File): ElvynResult<GgufMetadata> {
@@ -102,6 +123,7 @@ object GgufMetadataParser {
                 tokenizerModel = captured["tokenizer.ggml.model"] as? String,
                 chatTemplate = captured["tokenizer.chat_template"] as? String,
                 license = captured["general.license"] as? String,
+                fromStorageBytes = if (arch in READS_ROWS_FROM_STORAGE) reader.sizeOfTensor(ROWS_FROM_STORAGE, tensorCount) else 0L,
             )
             ElvynResult.Ok(meta)
         } catch (e: EOFException) {
@@ -117,39 +139,24 @@ object GgufMetadataParser {
         arch.lowercase() in SUPPORTED_ARCHITECTURES
 
     /**
-     * Conservative memory-fit estimate for a mobile device (default 12 GB physical RAM shared with Android).
-     * Clearly labeled as an ESTIMATE — never presented as measured device RSS.
+     * Why the beginning of a file already shows that it cannot be used, or null while nothing speaks against it.
+     * A download asks after its first megabyte, so nobody waits for gigabytes that are then thrown away.
      */
-    fun estimateRamFit(
-        fileSizeBytes: Long,
-        contextLength: Int,
-        metadata: GgufMetadata?,
-        deviceTotalRamMb: Long = 12_288L,
-    ): RamFitEstimate {
-        val weightsMb = (fileSizeBytes / (1024L * 1024L)).coerceAtLeast(1L)
-        val layers = (metadata?.blockCount ?: 28).toLong()
-        val emb = (metadata?.embeddingLength ?: 2048).toLong()
-        // Conservative FP16 KV-cache upper-bound approximation: 2 (K+V) * layers * ctx * emb * 2B
-        // (GQA reduces this significantly, so this stays intentionally conservative.)
-        val kvBytes = 2L * layers * contextLength.toLong() * emb * 2L / 4L // assume typical GQA ~4x savings floor
-        val kvMb = (kvBytes / (1024L * 1024L)).coerceAtLeast(64L)
-        val runtimeOverheadMb = 550L
-        val totalMb = weightsMb + kvMb + runtimeOverheadMb
-        val usableBudgetMb = (deviceTotalRamMb * 45L) / 100L // leave headroom for Android OS + other apps
-
-        val fitLabel = when {
-            totalMb <= usableBudgetMb * 65L / 100L -> "COMFORTABLE"
-            totalMb <= usableBudgetMb -> "TIGHT"
-            else -> "HIGH_RISK"
+    fun refuse(beginning: File, accepts: (kind: String) -> Boolean = ::isArchitectureSupported): ElvynError? = try {
+        BufferedInputStream(FileInputStream(beginning), 64 * 1024).use { stream ->
+            val reader = GgufReader(DataInputStream(stream))
+            if (reader.readIntLE() != GGUF_MAGIC_LE) return ElvynError.CorruptModel("This is not a GGUF model file.")
+            reader.readIntLE() // version
+            reader.readLongLE() // tensors
+            reader.readLongLE() // keys
+            val firstKeyLength = reader.readLongLE()
+            // The standard asks for this key first. A file that has another one there is judged when it is complete.
+            if (firstKeyLength != ARCHITECTURE.length.toLong() || reader.readStringBytes(ARCHITECTURE.length) != ARCHITECTURE) return null
+            val arch = reader.readValue(reader.readIntLE(), capture = true) as? String ?: return null
+            if (accepts(arch.trim())) null else ElvynError.UnsupportedArchitecture(arch.trim().take(64))
         }
-        return RamFitEstimate(
-            estimatedWeightsMb = weightsMb,
-            estimatedKvCacheMb = kvMb,
-            estimatedRuntimeOverheadMb = runtimeOverheadMb,
-            estimatedTotalMb = totalMb,
-            fitLabel = fitLabel,
-            note = "ESTIMATE only (device RAM budget assumed ${usableBudgetMb} MiB of ${deviceTotalRamMb} MiB). Verify on target phone.",
-        )
+    } catch (_: Exception) {
+        null
     }
 
     private fun shouldCaptureKey(key: String): Boolean =
@@ -227,6 +234,24 @@ object GgufMetadataParser {
                 if (n < 0) throw EOFException("Unexpected EOF while skipping $remaining bytes")
                 remaining -= n
             }
+        }
+
+        /** Bytes of the tensor [name], or 0 when the list of tensors does not say. Tensors lie one after another. */
+        fun sizeOfTensor(name: String, count: Long): Long = try {
+            require(count in 0..MAX_TENSORS)
+            var start = -1L
+            val starts = LongArray(count.toInt()) {
+                val nameLength = readLongLE()
+                require(nameLength in 0..4096)
+                val found = readStringBytes(nameLength.toInt()) == name
+                val dimensions = readIntLE()
+                require(dimensions in 0..8)
+                skipExact(dimensions * 8L + 4) // the sizes and the type
+                readLongLE().also { if (found) start = it }
+            }
+            if (start < 0) 0L else starts.filter { it > start }.minOrNull()?.minus(start) ?: 0L
+        } catch (_: Exception) {
+            0L
         }
 
         fun readStringBytes(len: Int): String {

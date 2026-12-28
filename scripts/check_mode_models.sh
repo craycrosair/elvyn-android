@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the default model of each work mode, or only the catalog ids given, checks size and SHA-256 against
-# ModelCatalog.kt, then loads it with the pinned llama.cpp and asks it two questions.
+# ModelCatalog.kt, then loads it with the pinned llama.cpp and asks it two questions. A model that sees is also shown
+# two pictures.
 # Needs about 3 GB of free disk per model, cmake, a C++20 compiler and the checkout from scripts/bootstrap_native.sh.
 # Files go under build/, which Git ignores, and each model is removed after its check.
 set -euo pipefail
@@ -23,6 +24,19 @@ cmake -S core/inference/src/test/cpp -B "$BUILD" \
 cmake --build "$BUILD" --target elvyn_model_check elvyn_fast --parallel "$(nproc)" | tail -n 1
 
 for id in "${IDS[@]}"; do
+    if [[ "$id" == meaning-* ]]; then
+        entry="$(sed -n "/id = \"$id\"/,/^    )/p" "$MODELS/ModelCatalog.kt")"
+        field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
+        file="$BUILD/$id.gguf"
+        echo "== $id"
+        cmake --build "$BUILD" --target elvyn_meaning_check --parallel "$(nproc)" | tail -n 1
+        curl -fsSL --retry 3 -o "$file" "$(field downloadUrl)"
+        [[ "$(stat -c %s "$file")" == "$(field expectedSizeBytes | tr -d '_L')" ]] || { echo "FAIL: the search model has another size" >&2; exit 1; }
+        sha256sum -c - <<< "$(field expectedSha256)  $file"
+        "$BUILD/elvyn_meaning_check" "$file" 2> "$BUILD/$id.log" || { tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+        rm -f "$file"
+        continue
+    fi
     entry="$(sed -n "/id = \"$id\"/,/^        ),/p" "$MODELS/ModelCatalog.kt")"
     field() { sed -n "s/^ *$1 = \"\{0,1\}\([^\",]*\).*/\1/p" <<< "$entry"; }
     url="$(field downloadUrl)"
@@ -36,6 +50,22 @@ for id in "${IDS[@]}"; do
     actual="$(stat -c %s "$file")"
     [[ "$actual" == "$size" ]] || { echo "FAIL: size is $actual, catalog says $size" >&2; exit 1; }
     sha256sum -c - <<< "$sha  $file"
-    "$BUILD/elvyn_model_check" "$file" 2> "$BUILD/$id.log" || { tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
-    rm -f "$file"
+    # The file with which the model sees photos, when the catalog names one.
+    reader=()
+    eyes="$(field photoReader)"
+    if [[ -n "$eyes" ]]; then
+        entry="$(sed -n "/val $eyes = /,/^    )/p" "$MODELS/ModelCatalog.kt")"
+        reader=("$BUILD/$id-photo-reader.gguf")
+        curl -fsSL --retry 3 -o "${reader[0]}" "$(field downloadUrl)"
+        [[ "$(stat -c %s "${reader[0]}")" == "$(field expectedSizeBytes | tr -d '_L')" ]] || { echo "FAIL: the photo reader has another size" >&2; exit 1; }
+        sha256sum -c - <<< "$(field expectedSha256)  ${reader[0]}"
+        entry="$(sed -n "/id = \"$id\"/,/^        ),/p" "$MODELS/ModelCatalog.kt")"
+    fi
+    "$BUILD/elvyn_model_check" "$file" ${reader[@]+"${reader[@]}"} 2> "$BUILD/$id.log" > "$BUILD/$id.txt" || { cat "$BUILD/$id.txt"; tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+    cat "$BUILD/$id.txt"
+    storage="$(field fromStorageBytes | tr -d '_L')"
+    for fact in "architecture: $(field architecture)" "read from storage: ${storage:-0}"; do
+        grep -qxF "$fact" "$BUILD/$id.txt" || { echo "FAIL: the catalog says '$fact'" >&2; exit 1; }
+    done
+    rm -f "$file" ${reader[@]+"${reader[@]}"}
 done

@@ -5,18 +5,19 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "common.h"
+#include "elvyn_photos.h"
 #include "elvyn_prompt_cache.h"
-#include "gguf.h"
 #include "llama-cpp.h"
+#include "tiny_model.h"
 
 namespace {
 
-constexpr int kVocab = 128;
 using Tokens = std::vector<llama_token>;
 
 int failures = 0;
@@ -24,42 +25,6 @@ int failures = 0;
 void check(bool ok, const std::string &name, const std::string &detail = "") {
     std::printf("%s: %s%s%s\n", ok ? "PASS" : "FAIL", name.c_str(), detail.empty() ? "" : " | ", detail.c_str());
     if (!ok) ++failures;
-}
-
-void fill_random(ggml_tensor *tensor, void *) {
-    std::mt19937 rng(static_cast<unsigned>(std::hash<std::string>{}(tensor->name)));
-    std::normal_distribution<float> normal(0.0f, 0.1f);
-    std::vector<float> data(static_cast<size_t>(ggml_nelements(tensor)));
-    for (float &v : data) v = normal(rng);
-    ggml_backend_tensor_set(tensor, data.data(), 0, ggml_nbytes(tensor));
-}
-
-llama_model_ptr tiny_model(const std::string &arch) {
-    gguf_context *meta = gguf_init_empty();
-    const auto u32 = [&](const std::string &key, uint32_t value) { gguf_set_val_u32(meta, (arch + "." + key).c_str(), value); };
-    gguf_set_val_str(meta, "general.architecture", arch.c_str());
-    gguf_set_val_str(meta, "tokenizer.ggml.model", "no_vocab");
-    u32("vocab_size", kVocab);
-    u32("context_length", 1024);
-    u32("embedding_length", 256);
-    u32("block_count", 4);
-    u32("feed_forward_length", 384);
-    u32("attention.head_count", 2);
-    u32("attention.head_count_kv", 2);
-    gguf_set_val_f32(meta, (arch + ".attention.layer_norm_rms_epsilon").c_str(), 1e-5f);
-    if (arch == "qwen35") {
-        const uint32_t sections[4] = {32, 32, 32, 32};
-        gguf_set_arr_data(meta, "qwen35.rope.dimension_sections", GGUF_TYPE_UINT32, sections, 4);
-        u32("full_attention_interval", 2);
-        u32("ssm.conv_kernel", 4);
-        u32("ssm.inner_size", 256);
-        u32("ssm.state_size", 128);
-        u32("ssm.time_step_rank", 2);
-        u32("ssm.group_count", 2);
-    }
-    llama_model_ptr model(llama_model_init_from_user(meta, fill_random, nullptr, llama_model_default_params()));
-    gguf_free(meta);
-    return model;
 }
 
 // Lets a decode run for `work_before_stop` graph steps, then stops it the way the app's Stop button does.
@@ -216,7 +181,7 @@ void test_model(const std::string &arch, bool hybrid) {
         }
         stops += done < all.size() ? 1 : 0;
         work_before_stop = -1;
-        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)});
+        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)}, static_cast<llama_pos>(done));
         Tokens next(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done));
         append(next, random_tokens(20, 400));
         right = right && same(chat.read(next, done), fresh(next));
@@ -236,11 +201,67 @@ void test_model(const std::string &arch, bool hybrid) {
         work_before_stop = work;
         stops += decode(chat.ctx.get(), longer, from, std::min(longer.size(), from + 64)) ? 0 : 1;
         work_before_stop = -1;
-        chat.cache.set_interrupted({longer.begin(), longer.begin() + static_cast<std::ptrdiff_t>(from)});
+        chat.cache.set_interrupted({longer.begin(), longer.begin() + static_cast<std::ptrdiff_t>(from)}, static_cast<llama_pos>(from));
         right = right && same(chat.read(longer, changed.size()), fresh(longer));
         right = right && longer.size() - chat.reused <= 64 + 16;
     }
     check(right && stops >= 4, arch + ": stop while reading", std::to_string(stops) + " stops");
+
+    // The chat is put away, another one is answered, and it comes back into a new context, as after a restart.
+    chat.read(history, history.size());
+    std::vector<uint8_t> kept(chat.cache.packed_size(chat.ctx.get(), 1));
+    check(!kept.empty() && chat.cache.pack(chat.ctx.get(), kept.data(), kept.size()), arch + ": a chat can be put away", std::to_string(kept.size()) + " bytes");
+    check(chat.cache.packed_size(chat.ctx.get(), history.size() + 1) == 0, arch + ": a short chat is not worth it");
+    chat.read(random_tokens(70, 21), 40);
+    check(chat.cache.unpack(chat.ctx.get(), kept.data(), kept.size()), arch + ": and comes back");
+    right = same(chat.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - chat.reused == 26, arch + ": a chat that came back is not read again", "read " + std::to_string(followed.size() - chat.reused));
+    Chat restarted{new_context(model.get()), {}, 0};
+    check(restarted.cache.unpack(restarted.ctx.get(), kept.data(), kept.size()), arch + ": also after a restart");
+    right = same(restarted.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - restarted.reused == 26, arch + ": with the same answer");
+
+    // Another chat is opened while this one is being written or read ahead: it can still be put away.
+    right = true;
+    size_t kept_chats = 0;
+    most_read = 0;
+    for (int work : {0, 2, 7, 13, 25}) {
+        chat.read(changed, changed.size() - 20);
+        Tokens all = changed;
+        append(all, random_tokens(10, 600 + static_cast<unsigned>(work)));
+        size_t done = changed.size();
+        for (; done < all.size(); ++done) {
+            if (done == changed.size() + 5) work_before_stop = work;
+            if (!decode(chat.ctx.get(), all, done, done + 1)) break;
+        }
+        work_before_stop = -1;
+        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)}, static_cast<llama_pos>(done));
+        chat.cache.settle(chat.ctx.get());
+        std::vector<uint8_t> half(chat.cache.packed_size(chat.ctx.get(), 1));
+        kept_chats += !half.empty() && chat.cache.pack(chat.ctx.get(), half.data(), half.size()) ? 1 : 0;
+        chat.read(random_tokens(70, 22), 40);
+        right = right && chat.cache.unpack(chat.ctx.get(), half.data(), half.size());
+        Tokens next(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done));
+        append(next, random_tokens(20, 601));
+        right = right && same(chat.read(next, done), fresh(next));
+        most_read = std::max(most_read, next.size() - chat.reused);
+    }
+    check(right && kept_chats == 5 && most_read <= 10 + 20 + 16, arch + ": a chat that was stopped can be put away",
+          std::to_string(kept_chats) + " of 5, then read at most " + std::to_string(most_read) + " tokens");
+
+    // Damaged or foreign bytes must leave an empty context that still answers.
+    right = true;
+    for (const size_t cut : {size_t{0}, size_t{7}, size_t{40}, kept.size() / 2, kept.size() - 1}) {
+        right = right && !chat.cache.unpack(chat.ctx.get(), kept.data(), cut);
+        right = right && same(chat.read(changed, 50), fresh(changed)) && chat.reused == 0;
+    }
+    std::vector<uint8_t> wrong = kept;
+    wrong[4] ^= 0xff; // the number of tokens
+    right = right && !chat.cache.unpack(chat.ctx.get(), wrong.data(), wrong.size());
+    const llama_model_ptr foreign = tiny_model(hybrid ? "llama" : "qwen35");
+    Chat stranger{new_context(foreign.get()), {}, 0};
+    right = right && !stranger.cache.unpack(stranger.ctx.get(), kept.data(), kept.size());
+    check(right, arch + ": damaged or foreign bytes change nothing");
 
     // Another chat shares nothing, and nothing of the old one may leak into it.
     const Tokens other = random_tokens(90, 9);
@@ -252,6 +273,98 @@ void test_model(const std::string &arch, bool hybrid) {
     check(right && chat.reused == 0 && (chat.cache.snapshot_bytes() > 0) == hybrid, arch + ": cleared cache");
 }
 
+// A chat with a photo in its second message, read as the app does it. The photo must be read once, count its positions
+// the way the model wants, and not change the answer when it was read earlier.
+void test_photos(const std::string &arch) {
+    const llama_model_ptr model = tiny_model(arch);
+    if (!model) return check(false, arch + ": tiny model for photos");
+    const auto rope = llama_model_rope_type(model.get());
+    const bool grid = rope == LLAMA_ROPE_TYPE_MROPE || rope == LLAMA_ROPE_TYPE_IMROPE;
+    const auto photo = [&](const std::string &id, unsigned seed) {
+        auto p = std::make_shared<elvyn::Photo>();
+        p->id = id;
+        p->n_embd = llama_model_n_embd_inp(model.get());
+        p->n_tokens = 12; // four columns, three rows
+        p->n_pos = grid ? 4 : 12;
+        std::mt19937 rng(seed);
+        std::normal_distribution<float> normal(0.0f, 0.1f);
+        p->rows.resize(static_cast<size_t>(p->n_tokens) * static_cast<size_t>(p->n_embd));
+        for (float &v : p->rows) v = normal(rng);
+        for (int i = 0; grid && i < 12; ++i) p->grid.insert(p->grid.end(), {0, i / 4, i % 4, 0});
+        return std::shared_ptr<const elvyn::Photo>(p);
+    };
+    const auto text = [](elvyn::Prompt &to, const Tokens &tokens) {
+        if (to.pos.empty()) to.pos.push_back(0);
+        for (const llama_token t : tokens) {
+            to.tokens.push_back(t);
+            to.pos.push_back(to.pos.back() + 1);
+        }
+    };
+    const auto add = [&](elvyn::Prompt &to, const std::shared_ptr<const elvyn::Photo> &p) {
+        const size_t begin = to.tokens.size();
+        const llama_pos at = to.pos.back();
+        to.pos.pop_back();
+        for (int32_t i = 0; i < p->n_tokens; ++i) {
+            to.tokens.push_back(p->stand_in(i));
+            to.pos.push_back(grid ? at : at + i);
+        }
+        to.pos.push_back(at + p->n_pos);
+        to.photos.push_back({begin, to.tokens.size(), p});
+    };
+    struct Reader {
+        llama_context_ptr ctx;
+        elvyn::PromptCache cache;
+        size_t reused = 0;
+        std::vector<float> read(const elvyn::Prompt &prompt) {
+            reused = cache.reuse(ctx.get(), prompt.tokens, prompt.pos);
+            auto points = elvyn::PromptCache::save_points(ctx.get(), prompt.tokens.size(), prompt.question_start);
+            for (size_t &point : points) {
+                if (const auto *at = prompt.photo_at(point)) point = at->begin;
+            }
+            common_batch batch(ctx.get());
+            for (size_t i = reused, n = 0; i < prompt.tokens.size(); i += n) {
+                size_t stop = prompt.tokens.size();
+                for (const size_t p : points) {
+                    if (p > i) stop = std::min(stop, p);
+                }
+                n = std::min<size_t>(5, prompt.run_length(i, stop)); // so small that a photo needs several
+                batch.clear();
+                elvyn::add_to_batch(batch, prompt, i, n);
+                if (llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return {};
+                if (std::find(points.begin(), points.end(), i + n) != points.end()) cache.save(ctx.get(), i + n);
+            }
+            cache.set_tokens(prompt.tokens);
+            const float *logits = llama_get_logits_ith(ctx.get(), -1);
+            return std::vector<float>(logits, logits + kVocab);
+        }
+    };
+    const auto fresh = [&](const elvyn::Prompt &prompt) { return Reader{new_context(model.get()), {}, 0}.read(prompt); };
+
+    Reader chat{new_context(model.get()), {}, 0};
+    elvyn::Prompt first;
+    text(first, random_tokens(30, 1));
+    first.question_start = first.tokens.size();
+    add(first, photo("a", 1));
+    text(first, random_tokens(24, 2));
+    const auto answer = chat.read(first);
+    check(same(answer, fresh(first)), arch + ": answers about a photo");
+
+    elvyn::Prompt other = first;
+    other.photos[0].photo = photo("b", 2);
+    for (int32_t i = 0; i < 12; ++i) other.tokens[first.photos[0].begin + static_cast<size_t>(i)] = other.photos[0].photo->stand_in(i);
+    check(!same(fresh(other), answer), arch + ": the photo matters");
+
+    elvyn::Prompt second = first;
+    text(second, random_tokens(20, 3));
+    second.question_start = second.tokens.size();
+    text(second, random_tokens(24, 4));
+    const bool right = same(chat.read(second), fresh(second));
+    check(right && chat.reused >= first.photos[0].end, arch + ": the next message does not read the photo again",
+          "kept " + std::to_string(chat.reused) + " of " + std::to_string(second.tokens.size()));
+
+    check(same(chat.read(other), fresh(other)) && chat.reused <= first.photos[0].begin, arch + ": another photo leaves nothing of the first");
+}
+
 } // namespace
 
 int main() {
@@ -261,6 +374,8 @@ int main() {
     }, nullptr);
     test_model("llama", false);
     test_model("qwen35", true);
+    test_photos("llama");
+    test_photos("qwen35");
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

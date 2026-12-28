@@ -6,8 +6,9 @@ package com.elvyn.core.database
  * Kept pure Kotlin so schema integrity and invariants can also be unit-tested on host JVM.
  */
 object ElvynSchema {
+    /** From when the app was called ELVYN. Another name would open an empty database beside the old one. */
     const val DATABASE_NAME = "elvyn_encrypted.db"
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 7
 
     val V1_STATEMENTS: List<String> = listOf(
         // 1. App settings (Strict Offline Mode persisted default = true)
@@ -494,7 +495,7 @@ object ElvynSchema {
     )
 
     /**
-     * Runs on new installs too, right after [V1_STATEMENTS], so both ways end with the same schema.
+     * Runs on new installs too, right after [V1_STATEMENTS], so both ways end with the same schema. So does every later one.
      *
      * - Search rows are removed by rowid. Finding them by an unindexed id read the whole search table, and a reply does
      *   that every 1.5 seconds while it is written. The insert triggers have always given both rows the same rowid.
@@ -527,4 +528,59 @@ object ElvynSchema {
         "ALTER TABLE approval_requests ADD COLUMN project_id TEXT",
         "UPDATE approval_requests SET status = 'EXPIRED' WHERE status = 'PENDING'",
     )
+
+    /**
+     * Photos in chats (ADR-035). They live in the encrypted database and go with their message. A row is one JPEG of a few
+     * hundred kilobytes: Android cannot read a row of two megabytes or more.
+     */
+    val V3_TO_V4_MIGRATION: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS message_photos (id TEXT PRIMARY KEY NOT NULL, message_id TEXT NOT NULL, jpeg BLOB NOT NULL, created_at_ms INTEGER NOT NULL, FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE)",
+        "CREATE INDEX IF NOT EXISTS idx_message_photos_message ON message_photos(message_id)",
+    )
+
+    /**
+     * The search tables cut words at vowel signs, so in Hindi, Malayalam and many other scripts they stored single
+     * letters and found words that only look alike. Signs now belong to their word, as in [TextSafety.words], and so do
+     * the two invisible joiners at the end of the option. Only the search tables are filled again. What was written is
+     * not touched, and every row keeps its number.
+     */
+    val V4_TO_V5_MIGRATION: List<String> = run {
+        val words = "tokenize=\"porter unicode61 categories 'L* N* Co Mn Mc' tokenchars '\u200C\u200D'\""
+        listOf(
+            "DROP TABLE messages_fts",
+            "CREATE VIRTUAL TABLE messages_fts USING fts5(content, message_id UNINDEXED, conversation_id UNINDEXED, project_id UNINDEXED, $words)",
+            "INSERT INTO messages_fts(rowid, content, message_id, conversation_id, project_id) SELECT rowid, content, id, conversation_id, COALESCE(project_id, '') FROM messages",
+            "DROP TABLE memories_fts",
+            "CREATE VIRTUAL TABLE memories_fts USING fts5(content, entity_key, memory_id UNINDEXED, scope UNINDEXED, project_id UNINDEXED, $words)",
+            "INSERT INTO memories_fts(rowid, content, entity_key, memory_id, scope, project_id) SELECT rowid, content, entity_key, id, scope, COALESCE(project_id, '') FROM memories",
+            "DROP TABLE document_chunks_fts",
+            "CREATE VIRTUAL TABLE document_chunks_fts USING fts5(content, section_title, chunk_id UNINDEXED, document_id UNINDEXED, project_id UNINDEXED, $words)",
+            "INSERT INTO document_chunks_fts(rowid, content, section_title, chunk_id, document_id, project_id) SELECT rowid, content, COALESCE(section_title, ''), id, document_id, COALESCE(project_id, '') FROM document_chunks",
+        )
+    }
+
+    /**
+     * What texts mean, for search by meaning (ADR-039). One row for each message, memory and document part that was read,
+     * kept outside their tables because it can be made again. A changed or deleted text takes its row with it.
+     */
+    val V5_TO_V6_MIGRATION: List<String> = listOf(
+        "CREATE TABLE meanings (kind TEXT NOT NULL CHECK(kind IN ('messages','memories','document_chunks')), row_id INTEGER NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (kind, row_id)) WITHOUT ROWID",
+        "CREATE TRIGGER trg_meanings_messages_ad AFTER DELETE ON messages BEGIN DELETE FROM meanings WHERE kind = 'messages' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_messages_au AFTER UPDATE OF content ON messages WHEN old.content IS NOT new.content BEGIN DELETE FROM meanings WHERE kind = 'messages' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_memories_ad AFTER DELETE ON memories BEGIN DELETE FROM meanings WHERE kind = 'memories' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_memories_au AFTER UPDATE OF content ON memories WHEN old.content IS NOT new.content BEGIN DELETE FROM meanings WHERE kind = 'memories' AND row_id = old.rowid; END",
+        "CREATE TRIGGER trg_meanings_doc_chunks_ad AFTER DELETE ON document_chunks BEGIN DELETE FROM meanings WHERE kind = 'document_chunks' AND row_id = old.rowid; END",
+    )
+
+    /**
+     * Questions that wait for the night (ADR-042). A row goes with its question. The notes hold words of documents, so
+     * deleting any document empties them, and the documents that are left are read again.
+     */
+    val V6_TO_V7_MIGRATION: List<String> = listOf(
+        "CREATE TABLE night_questions (message_id TEXT PRIMARY KEY NOT NULL, model_id TEXT NOT NULL, read_all INTEGER NOT NULL, notes TEXT NOT NULL DEFAULT '', chunks_read INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, created_at_ms INTEGER NOT NULL, FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE)",
+        "CREATE TRIGGER trg_night_documents_ad AFTER DELETE ON documents BEGIN UPDATE night_questions SET notes = '', chunks_read = 0; END",
+    )
+
+    /** What a new database needs after [V1_STATEMENTS], which already hold version 2. */
+    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION + V4_TO_V5_MIGRATION + V5_TO_V6_MIGRATION + V6_TO_V7_MIGRATION
 }

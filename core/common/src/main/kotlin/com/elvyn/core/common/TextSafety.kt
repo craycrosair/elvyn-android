@@ -66,6 +66,26 @@ object TextSafety {
     }
 
     /**
+     * What to look for when [raw] holds writing without spaces between words, such as Chinese or Thai: pairs of
+     * neighbouring letters, because nothing here knows where a word ends, and the other words as they are. Empty for
+     * every other text, which [toSafeFtsQuery] serves better.
+     */
+    fun unspacedPieces(raw: String, maxPieces: Int = 12): List<String> {
+        val words = words(raw)
+        if (words.none { w -> w.any(::isUnspaced) }) return emptyList()
+        return words.flatMap { word ->
+            if (word.none(::isUnspaced) || word.length <= 2) listOf(word) else word.windowed(2).filterNot { it.first().isHighSurrogate() || it.last().isHighSurrogate() }
+        }.filterNot { it in COMMON_WORDS }.distinct().take(maxPieces)
+    }
+
+    private fun isUnspaced(c: Char): Boolean = when (Character.UnicodeScript.of(c.code)) {
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
+        Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR, Character.UnicodeScript.TIBETAN,
+        -> true
+        else -> false
+    }
+
+    /**
      * The words of [text] in lower case, in any script. Vowel signs and joiners belong to their word: without them
      * Malayalam or Hindi falls apart into single letters, and different words look the same.
      */
@@ -93,13 +113,52 @@ object TextSafety {
     fun estimateTokens(text: String): Int {
         if (text.isEmpty()) return 0
         var quarters = 0L
-        for (c in text) {
-            quarters += when (c) {
-                in 'a'..'z', in 'A'..'Z', ' ', '\n' -> 1
-                in '\u0900'..'\u109F', in '\u1780'..'\u17FF' -> 8
-                else -> 4
-            }
-        }
+        for (c in text) quarters += quartersOf(c)
         return ((quarters + 3) / 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
+
+    private fun quartersOf(c: Char): Int = when (c) {
+        in 'a'..'z', in 'A'..'Z', ' ', '\n' -> 1
+        in '\u0900'..'\u109F', in '\u1780'..'\u17FF' -> 8
+        else -> 4
+    }
+
+    /** The first [tokens] of [text] by [estimateTokens], cut between two words where one is near. */
+    fun firstTokens(text: String, tokens: Int): String {
+        val end = lengthOf(tokens, text.indices, text)
+        if (end == text.length) return text
+        val space = text.lastIndexOfAny(charArrayOf(' ', '\n'), end)
+        return text.substring(0, if (space > end - NEAR) space else end.minusSplitPair(text)).trimEnd()
+    }
+
+    /** The last [tokens] of [text], from the start of a line or word where one is near. */
+    fun lastTokens(text: String, tokens: Int): String {
+        val start = text.length - lengthOf(tokens, text.indices.reversed(), text)
+        if (start == 0) return text
+        val line = text.indexOf('\n', start).takeIf { it in 0 until start + NEAR }
+        val at = line ?: text.indexOf(' ', start).takeIf { it in 0 until start + NEAR } ?: start.minusSplitPair(text)
+        return text.substring(at).trimStart()
+    }
+
+    /** The beginning and the end of a text that is longer than [tokens]. */
+    fun shortened(text: String, tokens: Int): String =
+        if (estimateTokens(text) <= tokens) text
+        else firstTokens(text, tokens * 3 / 5) + "\n(The middle of this text was left out here.)\n" + lastTokens(text, tokens * 2 / 5)
+
+    private fun lengthOf(tokens: Int, order: IntProgression, text: String): Int {
+        val most = tokens.coerceAtLeast(0) * 4L
+        var quarters = 0L
+        var length = 0
+        for (i in order) {
+            quarters += quartersOf(text[i])
+            if (quarters > most) break
+            length++
+        }
+        return length
+    }
+
+    /** Never between the two halves of an emoji. */
+    private fun Int.minusSplitPair(text: String): Int = if (this in 1 until text.length && text[this].isLowSurrogate() && text[this - 1].isHighSurrogate()) this - 1 else this
+
+    private const val NEAR = 200
 }

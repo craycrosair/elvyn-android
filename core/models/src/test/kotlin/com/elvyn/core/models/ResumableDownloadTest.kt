@@ -81,7 +81,7 @@ class ResumableDownloadTest {
         )
     }
 
-    private fun fetch(size: Long = 0, digest: Boolean = false, free: Long = Long.MAX_VALUE / 2, max: Long = 1L shl 30): ElvynResult<Unit> {
+    private fun fetch(size: Long = 0, digest: Boolean = false, free: Long = Long.MAX_VALUE / 2, max: Long = 1L shl 30, refuse: (File) -> ElvynError? = { null }): ElvynResult<Unit> {
         val download = ResumableDownload(
             part = part,
             open = { url, _, from ->
@@ -95,6 +95,7 @@ class ResumableDownloadTest {
             freeBytes = { free },
             headroomBytes = 1000,
             maxBytes = max,
+            refuse = refuse,
         )
         return runBlocking {
             try {
@@ -188,5 +189,22 @@ class ResumableDownloadTest {
         assertEquals(drop.size, layout.removeUnusableTransfers())
         assertTrue((keep + model).all { it.exists() })
         assertTrue(drop.none { it.exists() })
+    }
+
+    @Test
+    fun aUselessFileIsGivenUpAfterItsBeginning() {
+        var looks = 0
+        var seen = 0L
+        val refused = fetch { looks++; seen = it.length(); ElvynError.UnsupportedArchitecture("bert") }
+        assertTrue(refused.errorOrNull() is ElvynError.UnsupportedArchitecture)
+        assertEquals(1, looks)
+        assertTrue("after $seen bytes", seen in 1_048_576L until 2_000_000L)
+        assertFalse(part.exists())
+        assertFalse(marker.exists())
+
+        looks = 0
+        assertTrue(fetch { looks++; null }.isOk)
+        assertEquals("looked once", 1, looks)
+        assertArrayEquals(content, part.readBytes())
     }
 }

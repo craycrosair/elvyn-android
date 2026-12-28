@@ -218,3 +218,186 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Size | CI build with the fast maths (ADR-024) | 0 | Phone APK 15,452,510 bytes, 53% smaller than the 32,879,998 it started from. |
 | Emulator | Android 14 self-test in CI | 0 | All passed. The second message reused 368 of 388 tokens, and its first word came after 0.9 s. Before, it reused 74 of 399. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-27 — Projects And Chats (AUD-014, AUD-018)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Decision | Owner | - | Search every project and name it; ask about the chats each time (ADR-026). |
+| Tests | Unit tests outside the Android build | 0 | 138, 0 failed (136 before). |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-27 — A Test Version For The Phone
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Decision | Owner | - | Asked for an installable test version, knowing that the repository is public and that a later one needs an uninstall. |
+| Change | `-Pelvyn.testVersion`, `test-version.yml` and two scripts | - | "ELVYN Test" (`com.elvyn.app.test`): the code of the release, signed with a key that exists for one run only. |
+| Result | `test-version.yml` on commit `5a06c36` | 0 | 15,477,106 bytes, SHA-256 `7a649cf94341ab073eb12b716f4b07fb5cbf3f717aa4b5406e329338ba8e8ab4`, arm64 only, signature v2. The same file installed and opened on an Android 14 emulator with ARM translation, and opened again after a restart. No model was loaded there. |
+| Device | `adb` not available | - | No phone run yet. |
+
+## 2026-12-27 — Faster replies: cores, heat and memory
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Limit | Data sheets and a teardown of the phone | - | LPDDR4X memory: at most about 12 tokens a second for a 2.74 GB model, whatever the software does. |
+| Trials | llama.cpp v1.2.0 with the app's maths on GitHub's ARM server | 0 | Guessing ahead in nine setups: none faster (ADR-028). |
+| Change | `elvyn_speed_tuner`, `elvyn_cores`, heat and memory limits, Speed Check | 0 | ADR-027. |
+| Host tests | `elvyn_speed_tuner_test`, `elvyn_cores_test`, `elvyn_prompt_cache_test` | 0 | All pass on x86. |
+| Models | Five models that use a part of themselves per word, same server and prompts | 0 | Ling 3.0 Tiny writes about 2.6 times as fast as the Everyday model. Added to the catalog (ADR-029). |
+
+## 2026-12-27 — Downloads In The Background (BUG-054)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Report | Owner, first run on the phone | - | A model download fails when the app is left. |
+| Tests | Unit tests outside the Android build | 0 | 149, 0 failed (138 before). |
+| Emulators | `scripts/emulator_download_test.sh` in CI | 0 | Passed on Android 9, 13, 14 and 16 with commit `a8b55d4`: the 1.9 GB file went on in every step and matched its digest. Before the second job, Android 14 did not continue after a killed process. |
+| Repeats | The same test, several times on Android 14 | 1 | `b300015` sometimes stayed stopped after a second kill. Cause in ADR-031. |
+| Comparison | Five kills with the screen off, old and new app | 0 | `b300015`: up to 225 s until it went on, and once not within 240 s. `ccff859`: 35 of 35 kills recovered in 4 to 100 s (5 runs on Android 14, 2 on Android 16), and opening the app continued the download in all 7 runs. |
+| Device | `adb` not available | - | The fix has not run on the phone. |
+
+## 2026-12-28 — A Model That Fits The Phone (BUG-055)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Decision | Owner | - | "Build everything that is good for this app", from a ranked list of improvements. |
+| Change | `ModelFit`, `LastExit`, `WorkModes.standIns`, Library, introduction and download question | - | ADR-032. |
+| Tests | Unit tests outside the Android build | 0 | All pass. A first version claimed more than the rule keeps; the test over all phone sizes caught it. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Good Models For Small Phones
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Trials | Five small models on GitHub's ARM server | 0 | Table in ADR-034. |
+| Change | Two catalog models, lazy reading, more kinds of models, early refusal | - | ADR-034, BUG-057. |
+| Tests | Unit tests outside the Android build | 0 | 152, all pass. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Replies That Finish When You Leave (BUG-056)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `ReplyService`, `GenerationSessionController`, `MainActivity`, manifest | - | ADR-033. |
+| Tests | Unit tests outside the Android build | 0 | All pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Photos
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Trial | Qwen3.5 4B with its F16 photo reader on GitHub's ARM server | 0 | Read a newspaper page correctly. |
+| Change | Engine (`elvyn_photos`, `elvyn_photo_reader`), schema version 4, reader download, chat screen | - | ADR-035. |
+| Tests | Unit tests outside the Android build, native prompt and cache tests | 0 | 169 unit tests, all pass. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Voice
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `VoiceInput`, `ReadAloud`, `SpokenText`, chat screen, settings | - | ADR-036. |
+| Tests | Unit tests outside the Android build | 0 | 174, all pass, 5 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Easier To Use, Share And Lock
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | 48 dp targets, live regions, `SharedInput`, `AppLock`, `LockScreen`, manifest | - | ADR-037. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 177, all pass, 3 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Search In Every Script, And Old Chats That Go On At Once
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Fault | Two Hindi words that differ in a vowel sign, searched in the old tables | - | Both found for either word (BUG-058). |
+| Change | Schema version 5, search without spaces, `PromptCache::pack`, `ChatKeeper`, `SavedChats`, `SealedFile` | - | ADR-038. |
+| Tests | Unit tests outside the Android build; native prompt cache tests; the whole app compiled against Compose outside Android | 0 | 189 unit tests, all pass, 12 of them new; 0 native failures. |
+| Trial | Six small models for search by meaning on GitHub's ARM server | 0 | granite-embedding-107m-multilingual (121 MB, Apache-2.0) found the right note for 8 of 8 questions in English, Hindi and Malayalam, over a mix of languages. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Search By Meaning
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `elvyn_meaning`, `MeaningEngine`, `Meanings`, schema version 6, download, search sheet, Settings | - | ADR-039. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 197, all pass, 8 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — The App Is Called Coco Pocket AI
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | Texts on every screen, notifications, prompts, scripts and live documents; new CI job `upgrade` | - | ADR-040. Records of the past keep the old name. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 200, all pass, 3 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Actions That Wait For A Tap
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `ActionFinder`, `OfferedActionCard`, a note to the model, one permission (`SET_ALARM`) | - | ADR-041. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 208, all pass, 8 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Questions For The Night
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `NightWork`, `NightJobService`, `NightDialog`, schema version 7; `TurnPrompt` and `ElvynContainer.loadModel` taken out of `MainViewModel`, so that both ways of answering share them | - | ADR-042. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 215, all pass, 7 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Passing A Model On
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `ModelSharing`, imports are recognised by their SHA-256, second copies are not kept | - | ADR-043. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 218, all pass, 3 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Plain Words
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | About 200 texts reworded, `Words`, `Details`, `sizeText`; sizes in GB and MB as in Android's settings; `scripts/plain_words.py` in the static checks | - | ADR-044. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android; static checks | 0 | 222, all pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run, and nobody has looked at the new layout yet. |
+
+## 2026-12-28 — More Languages
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | About 590 texts moved from the code to `strings.xml`; `say` and `sayMany`; Hindi and Malayalam as drafts; Android's language choice for one app | - | ADR-045. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android; static checks | 0 | All pass, 3 of them new; the texts of the tests come from the same file as those of the app. |
+| Device | `adb` not available | - | No phone run. The self-test in CI opens two screens in each language. |
+
+## 2026-12-28 — Gemma For Everyday
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | Everyday's default model is Gemma 4 E2B; thinking of Qwen3.5 and Gemma 4 told apart from the answer | - | ADR-046, BUG-061. |
+| Tests | Unit tests outside the Android build; `elvyn_prompt_test`; the whole app compiled against Compose outside Android; static checks | 0 | All pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Coco From The Owner's Pictures
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | Mascot, launcher icon and status bar icon replaced by Coco; faces for thinking, speaking, listening, happy and sorry; four poses | - | ADR-047. |
+| Tests | `CocoPicturesTest` and the drawing code outside the Android build; static checks | 0 | 7 of 7 pass. The code was drawn off screen in every mood, on dark and light, and looked at. |
+| Device | `adb` not available | - | No phone run. The self-test in CI takes pictures of each new screen. |
+| Change | Coco turns a little as the phone tilts or a finger moves | - | ADR-048. |
+| Tests | `CocoReliefTest` and `CocoPicturesTest` outside the Android build; all poses and faces drawn at five tilts and looked at | 0 | 15 of 15 pass. |
+
+## 2026-12-28 — No fixed limits for replies and questions
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Report | The owner: "Also output token will limit quickly and input too" | - | Replies ended at 1024 tokens, questions at about 4,000 (BUG-062). |
+| Change | Room by phone and model, replies that go on, long messages read in parts, summaries, Continue | - | ADR-049. |
+| Tests | Unit tests, whole app compiled and `elvyn_prompt_test` outside the Android build; static checks | 0 | 267 unit tests pass, 35 more than before. |
+| Real models | `check_mode_models.sh` now also goes on with a begun reply and measures chats of 4096, 8192 and 16384 tokens | - | Runs in CI on an ARM server. |
+| Device | `adb` not available | - | No phone run. |

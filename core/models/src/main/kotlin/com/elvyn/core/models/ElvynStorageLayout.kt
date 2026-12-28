@@ -22,6 +22,7 @@ data class StorageWipeReport(
  * ├── memory/
  * ├── documents/
  * ├── cache/
+ * ├── saved_chats/
  * ├── logs/
  * ├── temporary/
  * └── backups/
@@ -32,6 +33,7 @@ class ElvynStorageLayout(
     val appFilesRoot: File,
     val appCacheRoot: File? = null,
 ) {
+    /** From when the app was called ELVYN. Under another name it would not find its models. */
     val root: File = File(appFilesRoot, "elvyn")
     val modelsRoot: File = File(root, "models")
     val installedModelsDir: File = File(modelsRoot, "installed")
@@ -42,6 +44,9 @@ class ElvynStorageLayout(
     val memoryDir: File = File(root, "memory")
     val documentsDir: File = File(root, "documents")
     val cacheDir: File = File(root, "cache")
+
+    /** What models have read of chats, encrypted. It can be lost without harm. */
+    val savedChatsDir: File = File(root, "saved_chats")
     val logsDir: File = File(root, "logs")
     val temporaryDir: File = File(root, "temporary")
     val backupsDir: File = File(root, "backups")
@@ -60,6 +65,7 @@ class ElvynStorageLayout(
             memoryDir,
             documentsDir,
             cacheDir,
+            savedChatsDir,
             logsDir,
             temporaryDir,
             backupsDir,
@@ -133,6 +139,7 @@ class ElvynStorageLayout(
         "memory" to dirSizeBytes(memoryDir),
         "documents" to dirSizeBytes(documentsDir),
         "cache" to dirSizeBytes(cacheDir) + (appCacheRoot?.let { dirSizeBytes(it) } ?: 0L),
+        "saved_chats" to dirSizeBytes(savedChatsDir),
         "logs" to dirSizeBytes(logsDir),
         "temporary" to dirSizeBytes(temporaryDir),
         "backups" to dirSizeBytes(backupsDir),

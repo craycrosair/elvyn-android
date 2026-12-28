@@ -1,6 +1,6 @@
 # Native Inference
 
-Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
+Source: `core/inference/src/main/cpp/elvyn_llama.cpp` (JNI, loading, decoding), `elvyn_prompt.cpp` (messages to tokens, no JNI), `elvyn_prompt_cache.cpp` (what the model has already read, no JNI), `elvyn_sampler.cpp` (picks the next token, no JNI), `elvyn_cores.cpp` (runs the model on kept threads, no JNI), `elvyn_speed_tuner.cpp` (decides which cores, no llama.cpp), `elvyn_cpu.cpp` (picks the maths for the processor, no JNI), `CMakeLists.txt`, and `LlamaCppEngine.kt` (bridge, engine and `InferenceCoordinator`).
 
 ## Runtime
 
@@ -38,6 +38,7 @@ sequenceDiagram
 - There is one native thread. A coroutine `Mutex` allows one generation at a time.
 - Generation **blocks** that thread. Only the producer may run on it; the collector must run elsewhere. Putting `flowOn(dispatcher)` around the collector caused AUD-001, where long replies hung. The engine must hand out `nativeReplyStream` itself: a `flow { emitAll(…) }` around it is collected on the blocked thread too and brings the hang back. `BlockingProducerStreamTest` runs the engine's own stream, so keep its fake native part blocking.
 - Every reply gets a number when its stream is created. `cancelGeneration()` stops all numbers given out so far, so it also reaches a reply that has not started, and never a later one. The decode loop and llama.cpp's abort callback check it. It works from any thread. Cancelling the collecting coroutine stops that one reply.
+- Inside a reply that thread works together with a pool of threads from `CoreRunner`, and may be moved to the fast cores for that time. `CoreRunner::Session` puts it back and lets the pool sleep. Every `llama_process` call of the app goes through `CoreRunner::process`.
 - The load-time smoke test does collect on the native thread. It is safe only because it asks for 8 tokens, below the 64-event buffer. Do not raise that number without changing the structure.
 
 ## Generation
@@ -48,13 +49,15 @@ Prompts use the model's own chat template through Jinja, then llama.cpp's built-
 
 **Only new text is read.** `PromptCache` keeps the longest beginning the new prompt shares with the last one. Most models can drop the rest. Models with recurrent layers (Qwen3.5) cannot, so two snapshots of their recurrent state are taken while a prompt is read: where the newest message starts, and just before the reply. The newest one inside the shared beginning is put back. If that fails, the whole prompt is read, as before (BUG-042).
 
-This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `HistoryWindow` moves the start of the history four messages at a time. Do not put anything that changes per message into the system prompt.
+This only helps while the beginning stays the same. `ContextAssembler` therefore puts whatever is chosen for one message (skills, retrieved memories, document excerpts) in that message, not in the system prompt, and `ChatWindow` cuts a chat rarely, by its older half (ADR-049). Do not put anything that changes per message into the system prompt.
+
+**A reply can go on.** When the last message of a prompt is the assistant's own, its text stands behind the opening of the reply and the model writes on from there (`take_begun_reply`). The controller uses this when a reply fills the context, and for the Continue button.
 
 **The next message gets a head start.** A finished reply still has to be read in the form the template gives it in a history, and after a long reply that was most of the wait before the next answer. `InferenceCoordinator.readAhead` now does it right after the reply, up to where the next message will begin (ADR-025). It is a `nativeGenerateMessages` call without a callback: no answer, no events, no change to the metrics of the last reply. It holds the same mutex as a reply, and everything that stops a reply stops it.
 
 A Stop or a timeout keeps what was read (`set_interrupted`). The token that was being worked on may be half written, so the next prompt always drops it or goes back to a snapshot. Only an error clears everything.
 
-`PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
+`SpeedTuner` finds the fastest cores up to the profile's thread cap, and `ElvynApplication` passes on Android's thermal status (ADR-027). `PerformanceProfile` sets thread cap, batch sizes, automatic context limit and KV quantisation (Q8 with F16 fallback). `ThinkingTagParser` separates `<think>` text, and `StopSequenceFilter` handles stop strings split across tokens.
 
 ## Open issues
 

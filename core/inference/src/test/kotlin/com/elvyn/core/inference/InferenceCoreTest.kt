@@ -6,6 +6,7 @@ import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.PerformanceProfile
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.TokenStats
 import kotlinx.coroutines.flow.Flow
@@ -336,6 +337,34 @@ class InferenceCoreTest {
     }
 
     @Test
+    fun aModelThatIsTooBigIsRefusedAndTheLoadedOneStays() = runTest {
+        val small = java.io.File.createTempFile("small", ".gguf").apply { writeBytes(ByteArray(10)) }
+        val big = java.io.File.createTempFile("big", ".gguf").apply { writeBytes(ByteArray(20)) }
+        val gib = 1024L * 1024 * 1024
+        var memory = PhoneMemory(8 * gib, 6 * gib)
+        val fake = FakeEngine()
+        val coord = InferenceCoordinator(fake, phoneMemory = { memory })
+        try {
+            assertTrue(coord.loadOrSwitchModel("small", small.path, 4096, 4).isOk)
+            memory = PhoneMemory(gib, 0)
+            val refused = coord.loadOrSwitchModel("big", big.path, 32768, 4)
+            assertTrue((refused as ElvynResult.Err).error is ElvynError.OutOfMemory)
+            assertEquals("small", coord.loadedModel.value?.modelId)
+            assertEquals(InferenceState.READY_RESIDENT, coord.state.value)
+            assertFalse(fake.events.any { it.startsWith("UNLOAD") })
+
+            coord.unloadModel()
+            assertFalse(coord.loadOrSwitchModel("big", big.path, 32768, 4).isOk)
+            assertNull(coord.loadedModel.value)
+            assertEquals(InferenceState.ERROR, coord.state.value)
+        } finally {
+            coord.close()
+            small.delete()
+            big.delete()
+        }
+    }
+
+    @Test
     fun performanceProfilesConfigureDistinctEngineParamsAndMultiTurnPassedThrough() = runTest {
         val perf = EngineLoadConfig.fromSettings(GenerationSettings(performanceProfile = PerformanceProfile.PERFORMANCE))
         val bal = EngineLoadConfig.fromSettings(GenerationSettings(performanceProfile = PerformanceProfile.BALANCED))
@@ -356,6 +385,29 @@ class InferenceCoreTest {
             )
             coord.generateStreamMessages(turns, GenerationSettings()).toList()
             assertEquals(turns, fake.lastTurns)
+        } finally {
+            coord.close()
+        }
+    }
+
+    @Test
+    fun aChatThatDoesNotFitIntoMemoryIsLoadedSmallerButNotSmallerThanAllowed() = runTest {
+        val tried = mutableListOf<Int>()
+        val engine = object : InferenceEngine by FakeEngine() {
+            override suspend fun loadModelConfigured(modelId: String, filePath: String, config: EngineLoadConfig): ElvynResult<LoadedModelRuntimeInfo> {
+                tried += config.contextLength
+                return if (config.contextLength > 4096) ElvynResult.Err(ElvynError.OutOfMemory("no room"))
+                else ElvynResult.Ok(LoadedModelRuntimeInfo(modelId, filePath, config.contextLength, 4, 1L, 1L, "fake"))
+            }
+        }
+        val coord = InferenceCoordinator(engine)
+        try {
+            val automatic = coord.loadOrSwitchModel("m", "/m.gguf", 16384, 4, configOverride = EngineLoadConfig(contextLength = 16384, leastContextLength = 2048))
+            assertEquals(4096, (automatic as ElvynResult.Ok).value.contextLength)
+            assertEquals(listOf(16384, 8192, 4096), tried)
+            tried.clear()
+            assertFalse("a size that the user chose is not changed", coord.loadOrSwitchModel("m", "/m.gguf", 16384, 4).isOk)
+            assertEquals(listOf(16384), tried)
         } finally {
             coord.close()
         }

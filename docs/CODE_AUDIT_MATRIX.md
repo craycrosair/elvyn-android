@@ -33,11 +33,11 @@ Audit date: 2026-12-27. Scope: every file that is a candidate for version contro
 | AUD-011 | `sendMessage` / `startGeneration` check then act, so a fast double send can store the user message twice. | By reading | **FIXED** on host (`GenerationSessionControllerTest`): a message claims its reply before anything is stored; needs a device run |
 | AUD-012 | Document import reads the whole file before applying the 32 MiB cap, backup import has no cap, and `OutOfMemoryError` / `StackOverflowError` from PDFBox are not caught. | By reading | **FIXED** on host (`SafeFilesTest`, `DocumentParserTest`): files are read up to their limit and no further, and both errors become a message. PDF text stops at 4 million characters, with a note. |
 | AUD-013 | Approving an agent tool runs it against the project that is active now, not the project that requested it. `delete_memory` ignores project scope. | By reading | **FIXED** on host (`AgentCoreTest`, `MemorySafetyTest`): a request remembers its project and the approval covers only that step, its arguments and that project. Requests left open by an older version expire. |
-| AUD-014 | In Global scope `searchMessages(projectId = null)` applies no filter, so the UI search and the `search_conversations` tool return messages from every project. | By reading | OPEN: confirm the intended policy |
+| AUD-014 | In Global scope `searchMessages(projectId = null)` applies no filter, so the UI search and the `search_conversations` tool return messages from every project. | By reading | **FIXED** on host (`SchemaMigrationTest`), as the owner decided (ADR-026): a search outside a project covers every chat and names the project of each result, on screen and for the tool. A project finds only its own chats. |
 | AUD-015 | If factory reset is not fully clean, the app keeps a container whose database is closed. A refresh already in flight can also reopen it after the key was zeroed. | By reading | **FIXED**; the closed-database part has an instrumented test: a closed helper never opens the file again, the screen lets go of the old container before the reset, transfers are waited for, and the app starts fresh even after a reset with warnings. |
 | AUD-016 | There is no back handling and the route is not saveable, so system Back from any screen leaves the app. | By reading | **FIXED** (`NavigationTest`): Back leads to the chat, and only there out of the app. The open screen survives a rotation, and so does text typed into the project and memory forms. The emulator run presses Back. |
 | AUD-017 | Encrypted export reports success when `openOutputStream` returns null, so a user may believe a backup exists. | By reading | **FIXED** on host (`SafeFilesTest`): a backup is read back and compared before it counts as written. |
-| AUD-018 | Deleting a project sets `project_id` to null on its conversations and messages, which moves private project content into Global scope. | By reading | OPEN: confirm the intended policy |
+| AUD-018 | Deleting a project sets `project_id` to null on its conversations and messages, which moves private project content into Global scope. | By reading | **FIXED** on host (`SchemaMigrationTest`), as the owner decided (ADR-026): removing a project asks each time whether to keep or delete its chats. |
 | AUD-019 | APK packaging excludes `META-INF/LICENSE*` and `NOTICE*`, and the app has no attribution screen. | By reading | **FIXED** (`LicensesTest`): Settings lists the open-source parts with their notices, from `assets/licenses.txt`. ELVYN's own licence is still the owner's decision. |
 
 ### Low
@@ -123,6 +123,8 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `app/src/main/kotlin/com/elvyn/app/LicensesScreen.kt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests for the content |
 | `app/src/main/assets/licenses.txt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests |
 | `app/src/test/kotlin/com/elvyn/app/LicensesTest.kt` | :app | REVIEWED_NO_ISSUES | AUD-019 | Added | Host tests |
+| `app/src/main/kotlin/com/elvyn/app/ModelTransfers.kt` | :app | FIXED | BUG-054 | New: one transfer at a time, outside any screen | `ModelTransfersTest` |
+| `app/src/main/kotlin/com/elvyn/app/TransferServices.kt` | :app | FIXED | BUG-054 | New: job, service and notification | Emulator run on four Android versions |
 | `build.gradle.kts` | Build | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/build.gradle.kts` | :core:agent | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/agent/src/main/kotlin/com/elvyn/core/agent/AgentTaskRunner.kt` | :core:agent | REVIEWED_NO_ISSUES | - | None | Host tests / build |
@@ -147,6 +149,7 @@ Statuses: `REVIEWED_NO_ISSUES`, `REVIEWED_WITH_FINDINGS`, `FIXED` (at least one 
 | `core/database/src/main/kotlin/com/elvyn/core/database/ElvynSchema.kt` | :core:database | REVIEWED_WITH_FINDINGS | AUD-018, 022 | AUD-022 fixed | Host tests on SQLite |
 | `core/database/src/test/kotlin/com/elvyn/core/database/SchemaContractTest.kt` | :core:database | REVIEWED_NO_ISSUES | - | None | Host tests |
 | `core/database/src/test/kotlin/com/elvyn/core/database/SchemaMigrationTest.kt` | :core:database | REVIEWED_NO_ISSUES | AUD-022 | Added | Host tests |
+| `core/database/src/main/kotlin/com/elvyn/core/database/ElvynQueries.kt` | :core:database | REVIEWED_NO_ISSUES | AUD-014, 018 | Added | Host tests |
 | `core/designsystem/build.gradle.kts` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/designsystem/consumer-rules.pro` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Build |
 | `core/designsystem/src/main/kotlin/com/elvyn/core/designsystem/Glyph.kt` | :core:designsystem | REVIEWED_NO_ISSUES | - | None | Compiles; no UI tests exist |

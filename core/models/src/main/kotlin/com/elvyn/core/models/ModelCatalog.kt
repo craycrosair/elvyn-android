@@ -2,6 +2,7 @@ package com.elvyn.core.models
 
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelCategory
+import com.elvyn.core.common.ExtraFile
 
 /**
  * Curated candidate model catalog verified directly against Hugging Face API on 2026-12-26.
@@ -12,6 +13,72 @@ import com.elvyn.core.common.ModelCategory
  * models report as catalog SHA-256 verified until loaded and tested on this hardware.
  */
 object ModelCatalog {
+    /**
+     * Finds texts by what they mean, in 12 languages by its makers' word. It also found the right notes for Hindi and
+     * Malayalam questions, which are not among them (ADR-039). Apache-2.0.
+     */
+    val MEANING = ExtraFile(
+        id = "meaning-granite-107m",
+        sourceRepo = "bartowski/granite-embedding-107m-multilingual-GGUF",
+        downloadUrl = "https://huggingface.co/bartowski/granite-embedding-107m-multilingual-GGUF/resolve/52fed1c818636b7cb8c4e4e3ae73189efeb78081/granite-embedding-107m-multilingual-Q8_0.gguf",
+        expectedSizeBytes = 121_020_096L,
+        expectedSha256 = "15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07",
+    )
+
+    private const val PAINTER_AT = "https://huggingface.co/lox9973/MiniT2I-B-16-MF-compact/resolve/c7defbaeaace9cf68095b12a0cf046ffc16de3f7"
+
+    /**
+     * Makes pictures from words (ADR-050): MiniT2I B/16 with four steps and a small text encoder, MIT by its page, and a
+     * model that looks at every finished picture, Apache-2.0. The phone turns them into files of its own, half as large.
+     */
+    val PICTURES = PictureParts(
+        words = ExtraFile(
+            id = "pictures-words",
+            sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
+            downloadUrl = "$PAINTER_AT/text_encoder/model.safetensors",
+            expectedSizeBytes = 108_448_000L,
+            expectedSha256 = "f7d82fb15e844ddb14880fdb4bb39112cd2891003e797bdcead1faf8ca38e8d2",
+        ),
+        letters = ExtraFile(
+            id = "pictures-letters",
+            sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
+            downloadUrl = "$PAINTER_AT/tokenizer/tokenizer.json",
+            expectedSizeBytes = 2_424_069L,
+            expectedSha256 = "TOKENIZER_SHA",
+        ),
+        painter = ExtraFile(
+            id = "pictures-painter",
+            sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
+            downloadUrl = "$PAINTER_AT/transformer/diffusion_pytorch_model.safetensors",
+            expectedSizeBytes = 521_840_072L,
+            expectedSha256 = "dc04b9aeb308a05a570a90cfe627aa997b0551319846bde40239bdd319a9a4c0",
+        ),
+        checker = ExtraFile(
+            id = "pictures-checker",
+            sourceRepo = "Marqo/nsfw-image-detection-384",
+            downloadUrl = "https://huggingface.co/Marqo/nsfw-image-detection-384/resolve/0c26ec22111b83f106d72a55f611ec35962bcb65/model.safetensors",
+            expectedSizeBytes = 22_404_720L,
+            expectedSha256 = "6bf2e0f64a1d20169736c2836e3a787b12379fdc08ba87f7d94a7a3d58eeefce",
+        ),
+    )
+
+    /** Also fits the uncensored version, which has the same parts for seeing. */
+    private val QWEN35_4B_EYES = ExtraFile(
+        id = "qwen35-4b",
+        sourceRepo = "ggml-org/Qwen3.5-4B-GGUF",
+        downloadUrl = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/mmproj-Qwen3.5-4B-Q8_0.gguf",
+        expectedSizeBytes = 366_894_560L,
+        expectedSha256 = "5a5ba634d46f9888599963bfc52194eadf099e1efdbee46d71957d911cf62654",
+    )
+
+    private val GEMMA4_E2B_EYES = ExtraFile(
+        id = "gemma4-e2b",
+        sourceRepo = "ggml-org/gemma-4-E2B-it-GGUF",
+        downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/mmproj-gemma-4-E2B-it-Q8_0.gguf",
+        expectedSizeBytes = 557_368_096L,
+        expectedSha256 = "042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429",
+    )
+
     val entries: List<ModelCatalogEntry> = listOf(
         ModelCatalogEntry(
             id = "qwen3-06b-q4km",
@@ -28,7 +95,7 @@ object ModelCatalog {
             nativeContextLength = 32_768,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 open weights. Fast 378 MiB starter model for quick responses and low RAM.",
+            licenseNote = "Small and quick, for a first try or a phone with little memory. Makes more mistakes than the larger ones.",
             roleLabel = "LIGHTWEIGHT_STARTER",
             supportsThinkingTags = true,
             category = ModelCategory.LIGHTWEIGHT,
@@ -49,7 +116,7 @@ object ModelCatalog {
             nativeContextLength = 262_144,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 open weights (Qwen/Qwen3.5-2B card). Everyday primary assistant candidate.",
+            licenseNote = "For questions and writing on most phones.",
             roleLabel = "CANDIDATE_PRIMARY",
             supportsThinkingTags = true,
             category = ModelCategory.EVERYDAY,
@@ -70,7 +137,7 @@ object ModelCatalog {
             nativeContextLength = 32_768,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 open weights (Qwen/Qwen3-1.7B card). Balanced everyday candidate.",
+            licenseNote = "For questions and writing. A little smaller than the 2B.",
             roleLabel = "CANDIDATE_BASELINE",
             supportsThinkingTags = true,
             category = ModelCategory.EVERYDAY,
@@ -91,7 +158,7 @@ object ModelCatalog {
             nativeContextLength = 131_072,
             recommendedContextLength = 4096,
             license = "Llama-3.2",
-            licenseNote = "Llama 3.2 Community License. Compact fast responder for everyday mobile tasks.",
+            licenseNote = "Small and quick, for short answers. Meta's own licence applies.",
             roleLabel = "LIGHTWEIGHT_STARTER",
             supportsThinkingTags = false,
             category = ModelCategory.LIGHTWEIGHT,
@@ -112,7 +179,7 @@ object ModelCatalog {
             nativeContextLength = 32_768,
             recommendedContextLength = 4096,
             license = "Gemma",
-            licenseNote = "Gemma Terms of Use apply. Concise instruction-tuned 1B model.",
+            licenseNote = "Small, with short answers. Google's Gemma terms apply.",
             roleLabel = "LIGHTWEIGHT_STARTER",
             supportsThinkingTags = false,
             category = ModelCategory.LIGHTWEIGHT,
@@ -133,7 +200,7 @@ object ModelCatalog {
             nativeContextLength = 32_768,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 open weights tuned for offline code generation and debugging.",
+            licenseNote = "For writing and fixing code.",
             roleLabel = "CODING_SPECIALIST",
             supportsThinkingTags = false,
             category = ModelCategory.CODING,
@@ -154,7 +221,7 @@ object ModelCatalog {
             nativeContextLength = 131_072,
             recommendedContextLength = 4096,
             license = "Llama-3.2",
-            licenseNote = "Llama 3.2 Community License. Less-restrictive assistant fine-tune adhering closely to user system prompts.",
+            licenseNote = "Refuses less and keeps closely to your instructions. Meta's own licence applies.",
             roleLabel = "LESS_RESTRICTIVE",
             supportsThinkingTags = false,
             category = ModelCategory.LESS_RESTRICTIVE,
@@ -175,7 +242,7 @@ object ModelCatalog {
             nativeContextLength = 131_072,
             recommendedContextLength = 4096,
             license = "Llama-3.2",
-            licenseNote = "Llama 3.2 Community License. Capable 3B less-restrictive local assistant (higher RAM use).",
+            licenseNote = "Refuses less. Knows more than the 1B and needs more memory. Meta's own licence applies.",
             roleLabel = "LESS_RESTRICTIVE",
             supportsThinkingTags = false,
             category = ModelCategory.LESS_RESTRICTIVE,
@@ -196,7 +263,7 @@ object ModelCatalog {
             nativeContextLength = 32_768,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 weights with reduced refusal tuning (abliterated).",
+            licenseNote = "Changed by a community author so that it refuses less.",
             roleLabel = "LESS_RESTRICTIVE",
             supportsThinkingTags = true,
             category = ModelCategory.LESS_RESTRICTIVE,
@@ -217,7 +284,7 @@ object ModelCatalog {
             nativeContextLength = 65_536,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 dual-mode reasoning & long-context 3B model.",
+            licenseNote = "Can think before it answers, and reads long texts.",
             roleLabel = "REASONING_AND_CHAT",
             supportsThinkingTags = true,
             category = ModelCategory.REASONING,
@@ -238,7 +305,7 @@ object ModelCatalog {
             nativeContextLength = 262_144,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Higher-precision 8-bit variant; higher RAM & compute load than Q4_K_M.",
+            licenseNote = "The same model in finer detail: larger, slower and a little more exact.",
             roleLabel = "OPTIONAL_EXPERIMENT",
             supportsThinkingTags = true,
             category = ModelCategory.REASONING,
@@ -259,11 +326,12 @@ object ModelCatalog {
             nativeContextLength = 262_144,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 open weights. Everyday mode's model: more capable than the 2B, but slower and larger.",
-            roleLabel = "MODE_EVERYDAY",
+            licenseNote = "For questions and writing. More capable than the 2B, but slower and larger.",
+            roleLabel = "OPTIONAL_EXPERIMENT",
             supportsThinkingTags = true,
             category = ModelCategory.EVERYDAY,
             verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+            photoReader = QWEN35_4B_EYES,
         ),
         ModelCatalogEntry(
             id = "granite41-3b-q4km",
@@ -280,7 +348,7 @@ object ModelCatalog {
             nativeContextLength = 131_072,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 open weights. Coding mode's model: answers directly, without a thinking step.",
+            licenseNote = "Coding mode's model. It answers directly, without thinking first.",
             roleLabel = "MODE_CODING",
             supportsThinkingTags = false,
             category = ModelCategory.CODING,
@@ -301,13 +369,102 @@ object ModelCatalog {
             nativeContextLength = 262_144,
             recommendedContextLength = 4096,
             license = "Apache-2.0",
-            licenseNote = "Permissive Apache-2.0 weights with refusals removed by a community author. Pentest mode's model. It can still invent commands, so check them.",
+            licenseNote = "Pentest mode's model. A community author removed its refusals. It can still invent commands, so check them.",
             roleLabel = "MODE_PENTEST",
             supportsThinkingTags = true,
             category = ModelCategory.LESS_RESTRICTIVE,
             verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+            photoReader = QWEN35_4B_EYES,
+        ),
+        ModelCatalogEntry(
+            id = "ling3-tiny-q4km",
+            displayName = "Ling-3.0-tiny (Q4_K_M)",
+            publisher = "inclusionAI",
+            sourceRepo = "inclusionAI/Ling-3.0-tiny-GGUF",
+            filename = "Ling-3.0-tiny-Q4_K_M.gguf",
+            downloadUrl = "https://huggingface.co/inclusionAI/Ling-3.0-tiny-GGUF/resolve/01b850e29ed5b44e2b810160ff980a9bb353296f/Ling-3.0-tiny-Q4_K_M.gguf",
+            expectedSizeBytes = 4_823_894_944L,
+            expectedSha256 = "246d67d45f5b0c7447ca0ce0bdb8b46b8a47b593c5068635dc16422c051d7be9",
+            architecture = "bailingmoe3",
+            parameterCount = "7.9B, 1.3B per token",
+            quantization = "Q4_K_M",
+            nativeContextLength = 262_144,
+            recommendedContextLength = 4096,
+            license = "MIT",
+            licenseNote = "Uses a sixth of itself for each word, so it writes faster than a 4B model but needs about 5.5 GB of memory. For phones with 12 GB.",
+            roleLabel = "FAST_LARGE",
+            supportsThinkingTags = true,
+            category = ModelCategory.EVERYDAY,
+            verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+        ),
+        ModelCatalogEntry(
+            id = "ling3-tiny-uncensored-q4km",
+            displayName = "Ling-3.0-tiny-Uncensored (Q4_K_M)",
+            publisher = "Community (hletrd) / GGUF by mradermacher",
+            sourceRepo = "mradermacher/Ling-3.0-tiny-Uncensored-GGUF",
+            filename = "Ling-3.0-tiny-Uncensored.Q4_K_M.gguf",
+            downloadUrl = "https://huggingface.co/mradermacher/Ling-3.0-tiny-Uncensored-GGUF/resolve/e54be06b95570d72beab801f43fe7f29135fbbc2/Ling-3.0-tiny-Uncensored.Q4_K_M.gguf",
+            expectedSizeBytes = 4_824_531_744L,
+            expectedSha256 = "cafa53b3fdb5767b2504ab77776d0c8e06a7aa04fe8edddad3eb2877ff6ab8fb",
+            architecture = "bailingmoe3",
+            parameterCount = "7.9B, 1.3B per token",
+            quantization = "Q4_K_M",
+            nativeContextLength = 262_144,
+            recommendedContextLength = 4096,
+            license = "MIT",
+            licenseNote = "A community author removed its refusals. As fast and as large as Ling-3.0-tiny. It can still invent commands, so check them.",
+            roleLabel = "FAST_LARGE",
+            supportsThinkingTags = true,
+            category = ModelCategory.LESS_RESTRICTIVE,
+            verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+        ),
+        ModelCatalogEntry(
+            id = "gemma4-e2b-q4km",
+            displayName = "Gemma-4-E2B-it (Q4_K_M)",
+            publisher = "Google / GGUF by Unsloth",
+            sourceRepo = "unsloth/gemma-4-E2B-it-GGUF",
+            filename = "gemma-4-E2B-it-Q4_K_M.gguf",
+            downloadUrl = "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf",
+            expectedSizeBytes = 3_106_738_272L,
+            expectedSha256 = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
+            architecture = "gemma4",
+            parameterCount = "E2B",
+            quantization = "Q4_K_M",
+            nativeContextLength = 131_072,
+            recommendedContextLength = 4096,
+            license = "Apache-2.0",
+            licenseNote = "Everyday mode's model. Half of the file stays in storage while it runs, so it needs about as much memory as a 2B model. Writes many languages well, Hindi and Malayalam among them.",
+            roleLabel = "MODE_EVERYDAY",
+            supportsThinkingTags = true,
+            category = ModelCategory.EVERYDAY,
+            verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+            fromStorageBytes = 1_614_807_040L,
+            photoReader = GEMMA4_E2B_EYES,
+        ),
+        ModelCatalogEntry(
+            id = "bonsai2-2b-q20",
+            displayName = "Ternary-Bonsai-2-2B (Q2_0)",
+            publisher = "Prism ML",
+            sourceRepo = "prism-ml/Ternary-Bonsai-2-2B-gguf",
+            filename = "Ternary-Bonsai-2-2B-Q2_0.gguf",
+            downloadUrl = "https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf/resolve/a6032a5089ac27e96be3a80c7b42d1ad0bd89887/Ternary-Bonsai-2-2B-Q2_0.gguf",
+            expectedSizeBytes = 546_689_504L,
+            expectedSha256 = "c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650",
+            architecture = "qwen35",
+            parameterCount = "2B",
+            quantization = "Q2_0",
+            nativeContextLength = 262_144,
+            recommendedContextLength = 4096,
+            license = "Apache-2.0",
+            licenseNote = "A 2B model in the space of a 0.6B one, for phones with 2 or 3 GB. Reads long messages slowly, and is good in English only.",
+            roleLabel = "SMALL_PHONE",
+            category = ModelCategory.LIGHTWEIGHT,
+            verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
         ),
     )
+
+    /** The entry whose file has this SHA-256, or null. */
+    fun withDigest(sha256: String): ModelCatalogEntry? = entries.find { it.expectedSha256.equals(sha256, ignoreCase = true) }
 
     fun findById(id: String): ModelCatalogEntry? = entries.find { it.id == id }
 }

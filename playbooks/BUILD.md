@@ -1,4 +1,4 @@
-# ELVYN Build Playbook (Actual Verified Commands)
+# Coco Pocket AI Build Playbook (Actual Verified Commands)
 
 ## Prerequisites
 - JDK 21 (`JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`)

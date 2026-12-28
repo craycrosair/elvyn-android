@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="camera" path="camera/" />
+    <!-- Lent only after "Send to a friend", and only the one file (ADR-043). -->
+    <files-path name="models" path="elvyn/models/installed/" />
+    <cache-path name="share" path="share/" />
+</paths>
