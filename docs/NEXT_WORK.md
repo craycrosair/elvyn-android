@@ -20,6 +20,7 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 12. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
 13. **Keys (AUD-005):** reboot and open the app again.
 14. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
+15. **Words and languages (T-070, T-071):** look through every screen for a text that is cut off. Choose Malayalam, then Hindi, for this app in Android's settings, and let somebody who grew up with each language read them.
 
 ## 2. Offline packet capture
 

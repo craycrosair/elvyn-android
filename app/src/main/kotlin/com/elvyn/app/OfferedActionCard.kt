@@ -34,9 +34,9 @@ internal fun OfferedActionCard(action: PhoneAction, onOpened: () -> Unit, onNoAp
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val intent = action.intent()
             if (intent == null) {
-                QuietAction("Copy result", onClick = { copyText(context, (action as PhoneAction.Sum).result); onDismiss() }, modifier = Modifier.weight(1f))
+                QuietAction(say(R.string.copy_result), onClick = { copyText(context, (action as PhoneAction.Sum).result); onDismiss() }, modifier = Modifier.weight(1f))
             } else {
-                PrimaryAction(if (action is PhoneAction.Event) "Open in calendar" else "Open in clock", onClick = {
+                PrimaryAction(if (action is PhoneAction.Event) say(R.string.open_in_calendar) else say(R.string.open_in_clock), onClick = {
                     try {
                         context.startActivity(intent)
                         onOpened()
@@ -47,7 +47,7 @@ internal fun OfferedActionCard(action: PhoneAction, onOpened: () -> Unit, onNoAp
                     }
                 }, modifier = Modifier.weight(1f))
             }
-            QuietAction(if (intent == null) "Close" else "Not now", onClick = onDismiss, modifier = Modifier.weight(1f))
+            QuietAction(if (intent == null) say(R.string.close) else say(R.string.not_now), onClick = onDismiss, modifier = Modifier.weight(1f))
         }
     }
 }

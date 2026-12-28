@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.sizeText
-import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
@@ -54,13 +53,13 @@ internal fun DraftPhotoRow(photos: List<DraftPhoto>, onRemove: (String) -> Unit)
         photos.forEachIndexed { index, photo ->
             val picture by produceState<ImageBitmap?>(null, photo.id) { value = decode(photo.jpeg, sampleSize = 4) }
             Box {
-                PhotoFrame(picture, "Photo ${index + 1} to send", Modifier.size(72.dp), ContentScale.Crop)
+                PhotoFrame(picture, say(R.string.photo_to_send, index + 1), Modifier.size(72.dp), ContentScale.Crop)
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .size(48.dp)
                         .clickable(role = Role.Button) { onRemove(photo.id) }
-                        .semantics { contentDescription = "Remove photo ${index + 1}" }
+                        .semantics { contentDescription = say(R.string.remove_photo, index + 1) }
                         .padding(4.dp),
                     contentAlignment = Alignment.TopEnd,
                 ) {
@@ -77,7 +76,7 @@ internal fun DraftPhotoRow(photos: List<DraftPhoto>, onRemove: (String) -> Unit)
 @Composable
 internal fun MessagePhoto(id: String, number: Int, load: suspend (String) -> ByteArray?) {
     val picture by produceState<ImageBitmap?>(null, id) { value = load(id)?.let { decode(it, sampleSize = 2) } }
-    PhotoFrame(picture, "Photo $number", Modifier.heightIn(max = 220.dp), ContentScale.Fit)
+    PhotoFrame(picture, say(R.string.photo_2, number), Modifier.heightIn(max = 220.dp), ContentScale.Fit)
 }
 
 private suspend fun decode(jpeg: ByteArray, sampleSize: Int): ImageBitmap? =
@@ -95,23 +94,22 @@ private fun PhotoFrame(picture: ImageBitmap?, description: String, modifier: Mod
 
 @Composable
 internal fun PhotoReaderDialog(wanted: Sight.NeedsReader, onConfirm: () -> Unit, onDismiss: () -> Unit) = ExtraFileDialog(
-    title = "Let ${wanted.entry.displayName} see photos?",
-    why = "This model needs one more file to see photos.",
+    title = say(R.string.let_see_photos, wanted.entry.displayName),
+    why = say(R.string.this_model_needs_one_more_file_to),
     file = wanted.reader,
     license = wanted.entry.license,
-    promise = "Your photos stay on this phone.",
+    promise = say(R.string.your_photos_stay_on_this_phone),
     onConfirm = onConfirm,
     onDismiss = onDismiss,
 )
 
 @Composable
 internal fun SearchByMeaningDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = ExtraFileDialog(
-    title = "Find what you mean?",
-    why = "With one more file, search also finds messages that say the same in other words or another language, " +
-        "and replies can use more of your memories and documents. It works in the background and uses some battery until it has read your old chats.",
+    title = say(R.string.find_what_you_mean),
+    why = say(R.string.with_one_more_file_search_also_finds),
     file = ModelCatalog.MEANING,
     license = "Apache-2.0",
-    promise = "Your chats stay on this phone.",
+    promise = say(R.string.your_chats_stay_on_this_phone),
     onConfirm = onConfirm,
     onDismiss = onDismiss,
 )
@@ -125,13 +123,13 @@ private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "$why It takes ${sizeText(file.expectedSizeBytes)} and is downloaded once from huggingface.co. $promise\n\nLicence: $license",
+                    say(R.string.it_takes_and_is_downloaded_once_from, why, sizeText(file.expectedSizeBytes), promise, license),
                     color = Elvyn.Dim,
                 )
                 Details { Text("SHA-256: ${file.expectedSha256}", color = Elvyn.Dim) }
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text("Download now", color = Elvyn.Accent) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },
+        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(say(R.string.download_now), color = Elvyn.Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(say(R.string.cancel), color = Elvyn.Dim) } },
     )
 }

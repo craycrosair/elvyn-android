@@ -288,17 +288,17 @@ internal fun Context.openApp(): PendingIntent = PendingIntent.getActivity(
 
 class TransferNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java).apply {
-        createNotificationChannel(NotificationChannel(CHANNEL, "Model downloads", NotificationManager.IMPORTANCE_LOW))
+        createNotificationChannel(NotificationChannel(CHANNEL, say(R.string.model_downloads), NotificationManager.IMPORTANCE_LOW))
     }
 
     /** The name of the model stays off a locked screen. */
     fun running(transfer: ModelTransfer?): Notification {
         val progress = transfer?.progress
         val percent = progress?.takeIf { it.totalBytes > 0L }?.let { (it.bytesTransferred * 100 / it.totalBytes).toInt() }
-        val general = if (transfer?.isDownload == false) "Importing a model" else "Downloading a model"
+        val general = if (transfer?.isDownload == false) say(R.string.importing_a_model) else say(R.string.downloading_a_model)
         val text = when {
             progress == null || percent == null -> null
-            progress.phase == "VERIFYING_HASH" -> "Checking the file, $percent%"
+            progress.phase == "VERIFYING_HASH" -> say(R.string.checking_the_file, percent)
             else -> progressText(progress.bytesTransferred, progress.totalBytes)
         }
         fun base(title: String) = builder().setSmallIcon(android.R.drawable.stat_sys_download)
@@ -308,14 +308,14 @@ class TransferNotifications(private val context: Context) {
             .setContentText(text)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(base(general).build())
-            .addAction(Notification.Action.Builder(null, "Cancel", cancelIntent()).build())
+            .addAction(Notification.Action.Builder(null, say(R.string.cancel), cancelIntent()).build())
             .build()
     }
 
     /** Only for someone who is not looking at the app, where the same words are on screen. */
     fun finished(outcome: TransferOutcome) {
         if (!context.mayNotify()) return
-        val general = if (outcome.isError) "Adding a model stopped" else "A model was added"
+        val general = if (outcome.isError) say(R.string.adding_a_model_stopped) else say(R.string.a_model_was_added)
         manager.notify(
             FINISHED_ID,
             builder().setContentTitle(general).setContentText(outcome.message).setStyle(Notification.BigTextStyle().bigText(outcome.message))

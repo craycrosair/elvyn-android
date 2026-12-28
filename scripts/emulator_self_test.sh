@@ -195,6 +195,21 @@ adb exec-out screencap -p > "$OUT/chat.png"
 echo "== Screens"
 ui_checks || result=1
 
+echo "== Other languages"
+language() { # code, the message field, Library, a title in Library: all as this language writes them
+    local failed=0
+    adb shell cmd locale set-app-locales "$PKG" --locales "$1"
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 4
+    screen "chat-$1"
+    expect "the chat is written in the chosen language ($1)" "chat-$1" "$2" || failed=1
+    tap "chat-$1" "$3" && screen "library-$1" && expect "so is Library ($1)" "library-$1" "$4" || failed=1
+    adb shell input keyevent KEYCODE_BACK; sleep 1
+    return $failed
+}
+language ml "Coco-യ്ക്കുള്ള സന്ദേശം" "ലൈബ്രറി" "മോഡുകൾ" || result=1
+language hi "Coco के लिए संदेश" "लाइब्रेरी" "मोड" || result=1
+adb shell cmd locale set-app-locales "$PKG" # back to the language of the phone
+
 echo "== A question for the night"
 night() {
     local waited=0

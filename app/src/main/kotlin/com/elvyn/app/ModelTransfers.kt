@@ -1,10 +1,12 @@
 package com.elvyn.app
 
+import androidx.annotation.StringRes
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.TransferProgress
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -18,7 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
-import java.io.IOException
 
 /** A download the user started. It is stored until it is finished or cancelled, so it survives the app being closed. */
 @Serializable
@@ -50,10 +51,10 @@ data class ModelTransfer(
 
     val label: String
         get() = when {
-            !isDownload -> "Importing $name"
-            phase == Phase.WAITING -> "Waiting for a connection: $name"
-            phase == Phase.PAUSED -> "Paused: $name"
-            else -> "Downloading $name"
+            !isDownload -> say(R.string.importing, name)
+            phase == Phase.WAITING -> say(R.string.waiting_for_a_connection, name)
+            phase == Phase.PAUSED -> say(R.string.paused, name)
+            else -> say(R.string.downloading, name)
         }
 }
 
@@ -116,7 +117,7 @@ class ModelTransfers(
     fun startImport(name: String, work: suspend ((TransferProgress) -> Unit) -> ElvynResult<InstalledModel>): Boolean = synchronized(lock) {
         if (_state.value != null) return false
         begin(ModelTransfer(name, isDownload = false, ModelTransfer.Phase.RUNNING)) {
-            end(work(::show), "'%s' is on this phone now. Load it in Library to use it.")
+            end(work(::show), R.string.model_added)
         }
         true
     }
@@ -147,9 +148,9 @@ class ModelTransfers(
             val was = request
             clear()
             when {
-                was == null -> "Import cancelled. Nothing was kept."
-                was.sha256 != null -> "Download cancelled. Start it again to continue where it stopped."
-                else -> "Download cancelled. Start it again with the same link to continue where it stopped, if the site allows that."
+                was == null -> say(R.string.import_cancelled_nothing_was_kept)
+                was.sha256 != null -> say(R.string.download_cancelled_start_it_again_to_continue)
+                else -> say(R.string.download_cancelled_start_it_again_with_the)
             }
         }
         keeper.release()
@@ -197,7 +198,7 @@ class ModelTransfers(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                run.end(ElvynResult.Err(ElvynError.Unknown("The transfer failed: ${e.message}", e)), "")
+                run.end(ElvynResult.Err(ElvynError.Unknown(say(R.string.the_transfer_failed, e.message.orEmpty()), e)), R.string.model_added)
             }
         }
         runner = job
@@ -221,7 +222,7 @@ class ModelTransfers(
         private fun giveUpForNow(error: ElvynError) = ifCurrent {
             runner = null
             _state.value = _state.value?.copy(phase = ModelTransfer.Phase.PAUSED)
-            tell(TransferOutcome("The download is paused: ${error.message} Tap Continue in Library to try again.", isError = true))
+            tell(TransferOutcome(say(R.string.the_download_is_paused_tap_continue_in, error.message), isError = true))
         }
 
         private fun tell(outcome: TransferOutcome) {
@@ -230,7 +231,7 @@ class ModelTransfers(
         }
 
         /** [success] has a place for the name of the model. */
-        fun end(result: ElvynResult<InstalledModel>, success: String) = ifCurrent {
+        fun end(result: ElvynResult<InstalledModel>, @StringRes success: Int) = ifCurrent {
             val saved = when (result) {
                 is ElvynResult.Ok -> install(result.value)
                 is ElvynResult.Err -> result
@@ -238,7 +239,7 @@ class ModelTransfers(
             clear()
             tell(
                 when (saved) {
-                    is ElvynResult.Ok -> TransferOutcome(success.format((result as ElvynResult.Ok).value.displayName), isError = false)
+                    is ElvynResult.Ok -> TransferOutcome(say(success, (result as ElvynResult.Ok).value.displayName), isError = false)
                     is ElvynResult.Err -> TransferOutcome(saved.error.message, isError = true)
                 },
             )
@@ -260,10 +261,10 @@ class ModelTransfers(
                     return end(
                         result,
                         when {
-                            wanted.extraFile == ModelCatalog.MEANING.id -> "Search now also finds what you mean. It reads your old chats while the phone is idle."
-                            wanted.extraFile != null -> "'%s' can see photos now."
-                            wanted.sha256 != null -> "'%s' is on this phone now, and the file is the original. Load it in Library to use it."
-                            else -> "'%s' is on this phone now. Load it in Library to use it."
+                            wanted.extraFile == ModelCatalog.MEANING.id -> R.string.search_by_meaning_added
+                            wanted.extraFile != null -> R.string.model_sees_photos_now
+                            wanted.sha256 != null -> R.string.original_model_added
+                            else -> R.string.model_added
                         },
                     )
                 }

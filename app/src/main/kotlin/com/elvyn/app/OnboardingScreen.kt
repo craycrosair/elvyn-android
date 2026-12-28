@@ -83,9 +83,9 @@ fun OnboardingScreen(
                     size = 76.dp,
                     animate = animateMascot,
                 )
-                Text("Meet Coco", style = MaterialTheme.typography.displaySmall, color = Elvyn.Text)
+                Text(say(R.string.meet_coco), style = MaterialTheme.typography.displaySmall, color = Elvyn.Text)
                 Text(
-                    "Your own AI assistant. It lives on this phone, works without internet and remembers what you ask it to.",
+                    say(R.string.your_own_ai_assistant_it_lives_on),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
@@ -96,18 +96,18 @@ fun OnboardingScreen(
             Panel(fill = Elvyn.SurfaceHigh) {
                 OnboardingPromiseRow(
                     glyph = Glyph.LOCK,
-                    title = "Encrypted on this phone",
-                    detail = "Chats, documents and memories are stored encrypted. The key never leaves this phone.",
+                    title = say(R.string.encrypted_on_this_phone),
+                    detail = say(R.string.chats_documents_and_memories_are_stored_encrypted),
                 )
                 OnboardingPromiseRow(
                     glyph = Glyph.CHIP,
-                    title = "Answers on this phone",
-                    detail = "The AI runs on the phone itself. It works in airplane mode, and nothing you write is sent anywhere.",
+                    title = say(R.string.answers_on_this_phone),
+                    detail = say(R.string.the_ai_runs_on_the_phone_itself),
                 )
                 OnboardingPromiseRow(
                     glyph = Glyph.SHIELD,
-                    title = "Online only when you say so",
-                    detail = "The app connects only for a download that you approve, and only to the site it names.",
+                    title = say(R.string.online_only_when_you_say_so),
+                    detail = say(R.string.the_app_connects_only_for_a_download_2),
                 )
             }
         }
@@ -116,35 +116,35 @@ fun OnboardingScreen(
             item(key = "already_installed") {
                 Panel {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Models on this phone (${state.installedModels.size})", style = MaterialTheme.typography.titleMedium)
-                        Pill("READY", color = Elvyn.Good)
+                        Text(say(R.string.models_on_this_phone_2, state.installedModels.size), style = MaterialTheme.typography.titleMedium)
+                        Pill(say(R.string.ready_2), color = Elvyn.Good)
                     }
                     Text(
-                        "You already have a model, so you can start to chat.",
+                        say(R.string.you_already_have_a_model_so_you),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
-                    PrimaryAction("Continue to Coco", onClick = onComplete, modifier = Modifier.fillMaxWidth())
+                    PrimaryAction(say(R.string.continue_to_coco), onClick = onComplete, modifier = Modifier.fillMaxWidth())
                 }
             }
         } else {
             item(key = "recommended") {
                 Panel(fill = Elvyn.SurfaceHigh) {
-                    Text("Recommended for this phone", style = MaterialTheme.typography.titleMedium)
+                    Text(say(R.string.recommended_for_this_phone), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "To answer you, Coco needs a model: one file that is downloaded once. ${recommended.displayName} suits this phone, takes ${sizeText(recommended.expectedSizeBytes)} and answers in Everyday mode.",
+                        say(R.string.to_answer_you_coco_needs_a_model, recommended.displayName, sizeText(recommended.expectedSizeBytes)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
                     downloadWarning(recommended, state.fitOf(recommended.memoryBytes, recommended.recommendedContextLength))?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Warning)
                     }
-                    PrimaryAction("Download ${recommended.displayName}", onClick = { consentEntry = recommended }, modifier = Modifier.fillMaxWidth())
+                    PrimaryAction(say(R.string.download, recommended.displayName), onClick = { consentEntry = recommended }, modifier = Modifier.fillMaxWidth())
                 }
             }
             item(key = "starter_label") {
                 Text(
-                    "OTHER MODELS TO START WITH",
+                    say(R.string.other_models_to_start_with),
                     style = MaterialTheme.typography.labelMedium,
                     color = Elvyn.TertiaryReadable,
                 )
@@ -153,14 +153,14 @@ fun OnboardingScreen(
                 Panel(onClick = { consentEntry = entry }) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Pill(entry.category.label, color = Elvyn.Accent)
+                        Pill(categoryName(entry.category), color = Elvyn.Accent)
                     }
                     Text(
                         "${sizeText(entry.expectedSizeBytes)} • ${entry.license}",
                         style = MaterialTheme.typography.labelMedium,
                         color = Elvyn.Dim,
                     )
-                    Text(entry.licenseNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
+                    Text(modelNote(entry), style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
                 }
             }
         }
@@ -168,10 +168,10 @@ fun OnboardingScreen(
         item(key = "actions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (state.installedModels.isEmpty()) {
-                    QuietAction("I have a model file on this phone", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
-                    QuietAction("See all models", onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
+                    QuietAction(say(R.string.i_have_a_model_file_on_this), onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
+                    QuietAction(say(R.string.see_all_models), onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "Look around first",
+                        say(R.string.look_around_first),
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .minimumInteractiveComponentSize()
@@ -182,7 +182,7 @@ fun OnboardingScreen(
                         color = Elvyn.Accent,
                     )
                 } else {
-                    QuietAction("Browse all models in Library", onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
+                    QuietAction(say(R.string.browse_all_models_in_library), onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
                 }
             }
         }

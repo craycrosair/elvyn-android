@@ -175,13 +175,13 @@ class ElvynContainer(
 
         override fun readerFor(modelId: String): ElvynResult<File> {
             val reader = repository.listInstalledModels().find { it.id == modelId }?.catalogId?.let(ModelCatalog::findById)?.photoReader
-                ?: return ElvynResult.Err(ElvynError.Validation("This model cannot see photos."))
+                ?: return ElvynResult.Err(ElvynError.Validation(say(R.string.this_model_cannot_see_photos)))
             val file = modelStorage.extraFile(reader)
-            if (!file.exists()) return ElvynResult.Err(ElvynError.Validation("The file for seeing photos is missing. Add a photo to download it again."))
+            if (!file.exists()) return ElvynResult.Err(ElvynError.Validation(say(R.string.the_file_for_seeing_photos_is_missing)))
             // The reader is copied into memory for a moment. Without room for it Android would close the app.
             val memory = phoneMemory()
             if (memory.available < file.length() + PHOTO_WORK_BYTES) {
-                return ElvynResult.Err(ElvynError.OutOfMemory("There is not enough free memory to look at the photo. Close other apps and tap Regenerate."))
+                return ElvynResult.Err(ElvynError.OutOfMemory(say(R.string.there_is_not_enough_free_memory_to)))
             }
             return ElvynResult.Ok(file)
         }
@@ -353,7 +353,7 @@ class ElvynContainer(
      */
     private suspend fun downloadModel(request: DownloadRequest, onProgress: (TransferProgress) -> Unit): ElvynResult<InstalledModel> {
         val host = try { URL(request.url).host } catch (e: MalformedURLException) {
-            return ElvynResult.Err(ElvynError.Validation("This link does not work: ${e.message}", "url"))
+            return ElvynResult.Err(ElvynError.Validation(say(R.string.this_link_does_not_work, e.message.orEmpty()), "url"))
         }
         val consent = offlinePolicy.issueUserDownloadConsent(host, NetworkPurpose.MODEL_DOWNLOAD_USER_INITIATED, allowDuringStrictOffline = true)
         val token = when (consent) {
@@ -427,7 +427,7 @@ class ElvynContainer(
         if (same != null && same.filePath != model.filePath && File(same.filePath).exists()) {
             // A second copy would only take gigabytes.
             File(model.filePath).delete()
-            return ElvynResult.Err(ElvynError.Conflict("'${same.displayName}' is on this phone already. The second copy was not kept."))
+            return ElvynResult.Err(ElvynError.Conflict(say(R.string.is_on_this_phone_already_the_second, same.displayName)))
         }
         val saved = repository.upsertInstalledModel(model)
         if (saved is ElvynResult.Err) return saved

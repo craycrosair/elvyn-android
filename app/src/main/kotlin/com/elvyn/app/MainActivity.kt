@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elvyn.core.designsystem.Elvyn
@@ -68,14 +70,14 @@ import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.isReducedMotionEnabled
 import com.elvyn.core.designsystem.rimLight
 
-enum class ElvynRoute(val label: String, val glyph: Glyph) {
-    CHAT("Chat", Glyph.CHAT),
-    PROJECTS("Projects", Glyph.FILES),
-    MEMORY("Memory", Glyph.MEMORY),
-    LIBRARY("Library", Glyph.CHIP),
-    AGENT("Agent", Glyph.SHIELD),
-    SETTINGS("Settings", Glyph.SETTINGS),
-    LICENSES("Licences", Glyph.DOC),
+enum class ElvynRoute(@param:StringRes val label: Int, val glyph: Glyph) {
+    CHAT(R.string.chat, Glyph.CHAT),
+    PROJECTS(R.string.projects, Glyph.FILES),
+    MEMORY(R.string.memory, Glyph.MEMORY),
+    LIBRARY(R.string.library, Glyph.CHIP),
+    AGENT(R.string.agent, Glyph.SHIELD),
+    SETTINGS(R.string.settings, Glyph.SETTINGS),
+    LICENSES(R.string.licences, Glyph.DOC),
     ;
 
     /** Where Back leads. Null from Chat, where Android closes the app as usual (AUD-016). */
@@ -119,14 +121,14 @@ class MainActivity : ComponentActivity() {
     private fun unlock() {
         val keyguard = getSystemService(KeyguardManager::class.java)
         // Whoever took the phone's own lock away had to know it, and without one ELVYN could never be opened again.
-        if (keyguard.isDeviceSecure) confirmOwner("Unlock Coco Pocket AI", viewModel::unlocked) else viewModel.unlocked()
+        if (keyguard.isDeviceSecure) confirmOwner(say(R.string.unlock_coco_pocket_ai), viewModel::unlocked) else viewModel.unlocked()
     }
 
     private fun changeLock(enabled: Boolean) {
         val keyguard = getSystemService(KeyguardManager::class.java)
         when {
-            keyguard.isDeviceSecure -> confirmOwner(if (enabled) "Lock Coco Pocket AI from now on" else "Remove the lock") { viewModel.setAppLock(enabled) }
-            enabled -> viewModel.showProblem("Set a screen lock in Android's settings first.")
+            keyguard.isDeviceSecure -> confirmOwner(if (enabled) say(R.string.lock_coco_pocket_ai_from_now_on) else say(R.string.remove_the_lock)) { viewModel.setAppLock(enabled) }
+            enabled -> viewModel.showProblem(say(R.string.set_a_screen_lock_in_androids_settings))
             else -> viewModel.setAppLock(false)
         }
     }
@@ -205,9 +207,9 @@ class MainActivity : ComponentActivity() {
                     if (state.initError != null) {
                         Box(Modifier.fillMaxSize().padding(Elvyn.Gutter), contentAlignment = Alignment.Center) {
                             Panel(fill = Elvyn.SurfaceHigh) {
-                                Text("The storage could not be opened", style = MaterialTheme.typography.titleLarge, color = Elvyn.Danger)
+                                Text(say(R.string.the_storage_could_not_be_opened), style = MaterialTheme.typography.titleLarge, color = Elvyn.Danger)
                                 Text(state.initError.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
-                                PrimaryAction("Retry", onClick = viewModel::retryInitialization, modifier = Modifier.fillMaxWidth())
+                                PrimaryAction(say(R.string.retry), onClick = viewModel::retryInitialization, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     } else if (state.isInitializing || state.onboardingCompleted == null) {
@@ -215,7 +217,7 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize().padding(Elvyn.Gutter), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Coco Pocket AI", style = MaterialTheme.typography.headlineSmall, color = Elvyn.Text)
-                                Text("Opening your chats…", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                                Text(say(R.string.opening_your_chats), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
                     } else if (state.locked) {
@@ -242,7 +244,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.weight(1f).semantics { liveRegion = if (isErr) LiveRegionMode.Assertive else LiveRegionMode.Polite },
                                 )
                                 Text(
-                                    "Dismiss",
+                                    say(R.string.dismiss),
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
@@ -274,14 +276,14 @@ class MainActivity : ComponentActivity() {
                                     color = Elvyn.Warning,
                                     modifier = Modifier.weight(1f),
                                 )
-                                QuietAction("Restore", onClick = viewModel::restoreEvictedModel)
+                                QuietAction(say(R.string.restore), onClick = viewModel::restoreEvictedModel)
                                 Text(
                                     "×",
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable(role = Role.Button, onClick = viewModel::dismissEvictionNotice)
-                                        .semantics { contentDescription = "Dismiss" }
+                                        .semantics { contentDescription = say(R.string.dismiss) }
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Elvyn.Dim,
@@ -456,7 +458,7 @@ class MainActivity : ComponentActivity() {
                                             verticalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
                                             GlyphIcon(dest.glyph, tint, size = 20.dp)
-                                            Text(dest.label, style = MaterialTheme.typography.labelMedium, color = tint)
+                                            Text(say(dest.label), style = MaterialTheme.typography.labelMedium, color = tint, textAlign = TextAlign.Center)
                                         }
                                     }
                                 }

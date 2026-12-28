@@ -13,4 +13,4 @@ fun sizeText(bytes: Long): String = when {
 }
 
 /** How far a transfer is. Whole megabytes, because tenths of a gigabyte would seem to stand still. */
-fun progressText(done: Long, total: Long): String = "${done / MB} of ${total / MB} MB"
+fun progressText(done: Long, total: Long): String = "${done / MB} / ${total / MB} MB"

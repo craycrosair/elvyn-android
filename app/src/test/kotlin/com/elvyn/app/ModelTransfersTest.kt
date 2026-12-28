@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class ModelTransfersTest {
+    init { TestTexts.useEnglish() }
+
     private val request = DownloadRequest("https://host/a.gguf", "Small model", catalogId = "small", sha256 = "ab")
     private val stored = AtomicReference<DownloadRequest?>(null)
     private val pauses: MutableList<Long> = Collections.synchronizedList(mutableListOf())

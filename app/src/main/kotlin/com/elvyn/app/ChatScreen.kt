@@ -85,7 +85,6 @@ import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.WorkMode
 import com.elvyn.core.common.sizeText
-import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
@@ -238,10 +237,10 @@ fun ChatScreen(
     LaunchedEffect(state.isGenerating) {
         val reply = state.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content.orEmpty()
         announcement = when {
-            state.isGenerating -> "Coco is writing."
+            state.isGenerating -> say(R.string.coco_is_writing)
             announcement.isEmpty() -> ""
-            state.readReplies || reply.isEmpty() -> "Coco has finished."
-            else -> "Coco says: " + SpokenText.plain(reply)
+            state.readReplies || reply.isEmpty() -> say(R.string.coco_has_finished)
+            else -> say(R.string.coco_says, SpokenText.plain(reply))
         }
     }
 
@@ -267,7 +266,7 @@ fun ChatScreen(
                     animate = animateMascot,
                 )
                 Column {
-                    Text("Coco", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text, maxLines = 1)
+                    Text(say(R.string.coco), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text, maxLines = 1)
                     StatusDot(
                         color = when {
                             state.errorBanner != null || state.inferenceState == InferenceState.ERROR -> Elvyn.Danger
@@ -282,29 +281,29 @@ fun ChatScreen(
                             else -> Elvyn.Warning
                         },
                         label = when (state.inferenceState) {
-                            InferenceState.LOADING -> "Loading model…"
-                            InferenceState.RESTORING -> "Loading model again…"
-                            InferenceState.PREFILLING -> "Reading your message…"
-                            InferenceState.GENERATING -> "Writing on this phone"
-                            InferenceState.UNLOADING -> "Closing model…"
-                            InferenceState.EVICTED_BY_SYSTEM -> "Closed by Android"
-                            InferenceState.BACKGROUND_RESIDENT -> "Ready"
-                            InferenceState.READY_RESIDENT -> if (state.strictOfflineMode) "Ready • Offline" else "Ready • Downloads allowed"
-                            InferenceState.ERROR -> "The model stopped"
-                            InferenceState.UNLOADED -> if (state.strictOfflineMode) "No model loaded • Offline" else "No model loaded"
+                            InferenceState.LOADING -> say(R.string.loading_model)
+                            InferenceState.RESTORING -> say(R.string.loading_model_again)
+                            InferenceState.PREFILLING -> say(R.string.reading_your_message)
+                            InferenceState.GENERATING -> say(R.string.writing_on_this_phone)
+                            InferenceState.UNLOADING -> say(R.string.closing_model)
+                            InferenceState.EVICTED_BY_SYSTEM -> say(R.string.closed_by_android)
+                            InferenceState.BACKGROUND_RESIDENT -> say(R.string.ready)
+                            InferenceState.READY_RESIDENT -> if (state.strictOfflineMode) say(R.string.ready_offline) else say(R.string.ready_downloads_allowed)
+                            InferenceState.ERROR -> say(R.string.the_model_stopped)
+                            InferenceState.UNLOADED -> if (state.strictOfflineMode) say(R.string.no_model_loaded_offline) else say(R.string.no_model_loaded)
                         },
                     )
                 }
             }
             Row {
-                HeaderIconButton(Glyph.SEARCH, "History and search") { showHistorySheet = true }
-                HeaderIconButton(Glyph.PLUS, "New conversation") { onNewConversation() }
+                HeaderIconButton(Glyph.SEARCH, say(R.string.history_and_search)) { showHistorySheet = true }
+                HeaderIconButton(Glyph.PLUS, say(R.string.new_conversation)) { onNewConversation() }
                 HeaderIconButton(
                     glyph = Glyph.SHIELD,
-                    description = "Agent and approvals",
+                    description = say(R.string.agent_and_approvals),
                     badgeDot = pendingAprCount > 0,
                 ) { onNavigate("AGENT") }
-                HeaderIconButton(Glyph.SETTINGS, "Settings and diagnostics") { onNavigate("SETTINGS") }
+                HeaderIconButton(Glyph.SETTINGS, say(R.string.settings_and_diagnostics)) { onNavigate("SETTINGS") }
             }
         }
 
@@ -318,7 +317,7 @@ fun ChatScreen(
         ) {
             ContextChip(
                 glyph = Glyph.CHAT,
-                label = state.activeMode?.let { "${it.label} mode" } ?: "No mode",
+                label = state.activeMode?.let { say(R.string.mode, modeName(it)) } ?: say(R.string.no_mode),
                 tint = if (state.activeMode != null) Elvyn.Accent else Elvyn.Dim,
                 onClick = { showModeSheet = true },
             )
@@ -328,13 +327,13 @@ fun ChatScreen(
                     loadedDisplayName != null ->
                         loadedDisplayName
                     state.inferenceState == InferenceState.EVICTED_BY_SYSTEM ->
-                        "Closed by Android • Tap to load"
+                        say(R.string.closed_by_android_tap_to_load)
                     state.inferenceState == InferenceState.LOADING || state.inferenceState == InferenceState.RESTORING ->
-                        "Loading model…"
+                        say(R.string.loading_model)
                     state.installedModels.isNotEmpty() ->
-                        "Choose a model (${state.installedModels.size})"
+                        say(R.string.choose_a_model, state.installedModels.size)
                     else ->
-                        "No model • Tap to add"
+                        say(R.string.no_model_tap_to_add)
                 },
                 tint = when {
                     loadedDisplayName != null -> Elvyn.Good
@@ -345,7 +344,7 @@ fun ChatScreen(
             )
             ContextChip(
                 glyph = Glyph.FILES,
-                label = activeProject?.name ?: "Global",
+                label = activeProject?.name ?: say(R.string.no_project),
                 tint = if (activeProject != null) Elvyn.Accent else Elvyn.Dim,
                 onClick = { showProjectSheet = true },
             )
@@ -405,7 +404,7 @@ fun ChatScreen(
                 item(key = "mode_download") {
                     val percent = transfer.progress?.takeIf { it.totalBytes > 0 }?.let { " • ${it.bytesTransferred * 100 / it.totalBytes}%" }.orEmpty()
                     Text(
-                        "${transfer.label}$percent. You can cancel it in Library.",
+                        say(R.string.you_can_cancel_it_in_library, transfer.label, percent),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
@@ -416,9 +415,9 @@ fun ChatScreen(
             if (loadingMode != null) {
                 item(key = "loading_mode") {
                     Panel(fill = Elvyn.Surface) {
-                        Pill("LOADING MODEL", color = Elvyn.Warning)
+                        Pill(say(R.string.loading_model_2), color = Elvyn.Warning)
                         Text(
-                            "Loading the model for ${loadingMode.label} mode. Your reply starts after that.",
+                            say(R.string.loading_the_model_for_mode_your_reply, modeName(loadingMode)),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Elvyn.Dim,
                         )
@@ -431,7 +430,7 @@ fun ChatScreen(
                     Panel(fill = Elvyn.Surface) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill(
-                                text = if (state.inferenceState == InferenceState.PREFILLING) "READING" else "WRITING",
+                                text = if (state.inferenceState == InferenceState.PREFILLING) say(R.string.reading) else say(R.string.writing),
                                 color = Elvyn.Warning,
                             )
                             if (loadedDisplayName != null) {
@@ -440,7 +439,7 @@ fun ChatScreen(
                         }
                         if (liveStreamingThinking.isNotBlank()) {
                             Text(
-                                "Thinking: $liveStreamingThinking",
+                                say(R.string.thinking, liveStreamingThinking),
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = Elvyn.Mono, fontSize = 12.sp),
                                 color = Elvyn.Dim,
                             )
@@ -453,7 +452,7 @@ fun ChatScreen(
                             )
                         } else {
                             Text(
-                                if (state.inferenceState == InferenceState.PREFILLING) "Reading your message…" else "Writing the first words…",
+                                if (state.inferenceState == InferenceState.PREFILLING) say(R.string.reading_your_message) else say(R.string.writing_the_first_words),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Elvyn.Dim,
                             )
@@ -487,34 +486,34 @@ fun ChatScreen(
                     .clip(CircleShape)
                     .background(Elvyn.SurfaceHigh)
                     .clickable(role = Role.Button) { showAttachMenu = true }
-                    .semantics { contentDescription = "Attach a photo or document" },
+                    .semantics { contentDescription = say(R.string.attach_a_photo_or_document) },
                 contentAlignment = Alignment.Center,
             ) {
                 GlyphIcon(Glyph.PLUS, Elvyn.Accent, size = 18.dp)
                 DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }, containerColor = Elvyn.SurfaceHigh) {
-                    AttachItem("Photo") {
+                    AttachItem(say(R.string.photo)) {
                         showAttachMenu = false
                         if (mayAddPhoto()) photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
                     if (remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }) {
-                        AttachItem("Take a photo") {
+                        AttachItem(say(R.string.take_a_photo)) {
                             showAttachMenu = false
                             if (mayAddPhoto()) {
                                 try {
                                     camera.launch(Photos.cameraUri(context))
                                 } catch (_: ActivityNotFoundException) {
-                                    Toast.makeText(context, "No camera app found.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, say(R.string.no_camera_app_found), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
                     }
                     if (input.isNotBlank() && state.installedModels.isNotEmpty()) {
-                        AttachItem("Answer tonight") {
+                        AttachItem(say(R.string.answer_tonight)) {
                             showAttachMenu = false
                             showNightDialog = true
                         }
                     }
-                    AttachItem("Document") {
+                    AttachItem(say(R.string.document)) {
                         showAttachMenu = false
                         docPicker.launch(arrayOf("*/*"))
                     }
@@ -524,7 +523,7 @@ fun ChatScreen(
                 val hearing = state.hearing
                 if (hearing != null) {
                     Text(
-                        listOf(input.trim(), hearing.text.ifEmpty { "Listening…" }).filter { it.isNotEmpty() }.joinToString(" ").takeLast(200), // the newest words
+                        listOf(input.trim(), hearing.text.ifEmpty { say(R.string.listening) }).filter { it.isNotEmpty() }.joinToString(" ").takeLast(200), // the newest words
                         style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
                         color = Elvyn.Accent,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -532,7 +531,7 @@ fun ChatScreen(
                 } else {
                     if (input.isEmpty()) {
                         Text(
-                            if (state.loadedModel != null || state.activeMode != null) "Message Coco…" else "Write a note or load a model to chat…",
+                            if (state.loadedModel != null || state.activeMode != null) say(R.string.message_coco) else say(R.string.write_a_note_or_load_a_model),
                             style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                             color = Elvyn.TertiaryReadable,
                             maxLines = 1,
@@ -550,7 +549,7 @@ fun ChatScreen(
                         keyboardActions = KeyboardActions(onSend = {
                             if (input.isNotBlank() || state.draftPhotos.isNotEmpty()) onSend(input)
                         }),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Coco" },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = say(R.string.message_for_coco) },
                     )
                 }
             }
@@ -562,7 +561,7 @@ fun ChatScreen(
                         .clip(CircleShape)
                         .background(Elvyn.SurfaceHigh)
                         .clickable(role = Role.Button, onClick = onRegenerate)
-                        .semantics { contentDescription = "Regenerate last reply" },
+                        .semantics { contentDescription = say(R.string.regenerate_last_reply) },
                     contentAlignment = Alignment.Center,
                 ) {
                     GlyphIcon(Glyph.RETRY, Elvyn.Accent, size = 18.dp)
@@ -585,7 +584,7 @@ fun ChatScreen(
                                 else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         }
-                        .semantics { contentDescription = if (listening) "Stop listening" else "Speak your message" },
+                        .semantics { contentDescription = if (listening) say(R.string.stop_listening) else say(R.string.speak_your_message) },
                     contentAlignment = Alignment.Center,
                 ) {
                     GlyphIcon(if (listening) Glyph.CHECK else Glyph.MIC, if (listening) Elvyn.OnAccent else Elvyn.Accent, size = 18.dp)
@@ -608,7 +607,7 @@ fun ChatScreen(
                             if (state.isGenerating) onStop()
                             else onSend(input)
                         }
-                        .semantics { contentDescription = if (state.isGenerating) "Stop generation" else "Send message" },
+                        .semantics { contentDescription = if (state.isGenerating) say(R.string.stop_generation) else say(R.string.send_message) },
                     contentAlignment = Alignment.Center,
                 ) {
                     GlyphIcon(
@@ -637,19 +636,19 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Conversations & Search", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
+                    Text(say(R.string.chats_and_search), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QuietAction(
-                            if (state.showArchivedConversations) "Hide archived" else "Archived",
+                            if (state.showArchivedConversations) say(R.string.hide_archived) else say(R.string.archived),
                             onClick = onToggleShowArchived,
                         )
-                        QuietAction("New", onClick = { onNewConversation(); showHistorySheet = false })
+                        QuietAction(say(R.string.new_), onClick = { onNewConversation(); showHistorySheet = false })
                     }
                 }
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it; onSearchMessages(it) },
-                    label = { Text("Search messages") },
+                    label = { Text(say(R.string.search_messages)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -660,7 +659,7 @@ fun ChatScreen(
                     if (searchQuery.isNotBlank()) {
                         if (state.searchResults.isEmpty() && state.similarResults.isEmpty()) {
                             item {
-                                Text("No messages match \"$searchQuery\".", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                                Text(say(R.string.no_messages_match, searchQuery), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
                         items(state.searchResults + state.similarResults, key = { "srch_${it.message.id}" }) { hit ->
@@ -671,10 +670,10 @@ fun ChatScreen(
                                 fill = Elvyn.SurfaceHigh,
                             ) {
                                 Text("${m.role.name}: ${m.content.take(120)}", style = MaterialTheme.typography.bodyMedium)
-                                if (hit in state.similarResults) Text("Similar meaning", style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
+                                if (hit in state.similarResults) Text(say(R.string.similar_meaning), style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
                                 if (state.activeProjectId == null) {
                                     Text(
-                                        hit.projectName?.let { "Project: $it" } ?: "Global",
+                                        hit.projectName?.let { say(R.string.project, it) } ?: say(R.string.no_project),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = Elvyn.TertiaryReadable,
                                         maxLines = 1,
@@ -685,13 +684,13 @@ fun ChatScreen(
                         }
                         if (!state.findsMeaning) {
                             item(key = "find_meaning") {
-                                QuietAction("Also find what I mean", onClick = { showMeaningDialog = true }, modifier = Modifier.fillMaxWidth())
+                                QuietAction(say(R.string.also_find_what_i_mean), onClick = { showMeaningDialog = true }, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     } else {
                         if (state.conversations.isEmpty()) {
                             item {
-                                Text("No chats here yet.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                                Text(say(R.string.no_chats_here_yet), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }
                         items(state.conversations, key = { "conv_${it.id}" }) { c ->
@@ -703,40 +702,40 @@ fun ChatScreen(
                             ) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(c.title, style = MaterialTheme.typography.titleMedium, color = Elvyn.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(chatTitle(c), style = MaterialTheme.typography.titleMedium, color = Elvyn.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            if (c.projectId != null) "Project scoped" else "Global",
+                                            if (c.projectId != null) say(R.string.in_a_project) else say(R.string.no_project),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = Elvyn.TertiaryReadable,
                                         )
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (isSelected) Pill("ACTIVE", color = Elvyn.Accent)
-                                        if (c.archived) Pill("ARCHIVED", color = Elvyn.Warning)
+                                        if (isSelected) Pill(say(R.string.active), color = Elvyn.Accent)
+                                        if (c.archived) Pill(say(R.string.archived_2), color = Elvyn.Warning)
                                         Box(
                                             Modifier
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .clickable { renamingConvId = c.id; renameText = c.title }
+                                                .clickable { renamingConvId = c.id; renameText = chatTitle(c) }
                                                 .padding(6.dp)
-                                                .semantics { contentDescription = "Rename conversation" },
+                                                .semantics { contentDescription = say(R.string.rename_conversation) },
                                         ) {
-                                            Text("Rename", style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
+                                            Text(say(R.string.rename), style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
                                         }
                                         Box(
                                             Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { onArchiveConversation(c.id, !c.archived) }
                                                 .padding(6.dp)
-                                                .semantics { contentDescription = if (c.archived) "Restore conversation" else "Archive conversation" },
+                                                .semantics { contentDescription = if (c.archived) say(R.string.restore_conversation) else say(R.string.archive_conversation) },
                                         ) {
-                                            Text(if (c.archived) "Unarchive" else "Archive", style = MaterialTheme.typography.labelMedium, color = Elvyn.Dim)
+                                            Text(if (c.archived) say(R.string.unarchive) else say(R.string.archive), style = MaterialTheme.typography.labelMedium, color = Elvyn.Dim)
                                         }
                                         Box(
                                             Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { deletingConv = c }
                                                 .padding(6.dp)
-                                                .semantics { contentDescription = "Delete conversation" },
+                                                .semantics { contentDescription = say(R.string.delete_conversation) },
                                         ) {
                                             GlyphIcon(Glyph.TRASH, Elvyn.Danger, size = 16.dp)
                                         }
@@ -760,10 +759,10 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Elvyn.Gutter, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Models on this phone", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
+                Text(say(R.string.models_on_this_phone), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
                 if (state.installedModels.isEmpty()) {
                     Text(
-                        "There is no model on this phone yet. Download one in Library, or open a model file you already have.",
+                        say(R.string.there_is_no_model_on_this_phone),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
@@ -782,15 +781,15 @@ fun ChatScreen(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 if (isLoaded) {
-                                    QuietAction("Unload", onClick = { onUnloadModel(); showModelSheet = false })
+                                    QuietAction(say(R.string.unload), onClick = { onUnloadModel(); showModelSheet = false })
                                 } else {
-                                    PrimaryAction("Load", onClick = { onLoadModel(mdl, null); showModelSheet = false })
+                                    PrimaryAction(say(R.string.load), onClick = { onLoadModel(mdl, null); showModelSheet = false })
                                 }
                             }
                         }
                     }
                 }
-                QuietAction("All models in Library", onClick = { showModelSheet = false; onNavigate("LIBRARY") }, modifier = Modifier.fillMaxWidth())
+                QuietAction(say(R.string.all_models_in_library), onClick = { showModelSheet = false; onNavigate("LIBRARY") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(16.dp))
             }
         }
@@ -805,12 +804,12 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Elvyn.Gutter, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Mode", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
+                Text(say(R.string.mode_2), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
                 Text(
                     if (state.messages.isEmpty()) {
-                        "Each mode answers with its own model."
+                        say(R.string.each_mode_answers_with_its_own_model)
                     } else {
-                        "This chat keeps its mode. Picking another one starts a new chat."
+                        say(R.string.this_chat_keeps_its_mode_picking_another)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
@@ -827,9 +826,9 @@ fun ChatScreen(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(mode?.label ?: "No mode", style = MaterialTheme.typography.titleMedium, color = Elvyn.Text)
+                                Text(mode?.let(::modeName) ?: say(R.string.no_mode), style = MaterialTheme.typography.titleMedium, color = Elvyn.Text)
                                 Text(
-                                    mode?.summary ?: "Uses whichever model is loaded",
+                                    mode?.let(::modeSummary) ?: say(R.string.uses_whichever_model_is_loaded),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Elvyn.Dim,
                                 )
@@ -841,12 +840,12 @@ fun ChatScreen(
                                     )
                                 }
                             }
-                            if (active) Pill("ACTIVE", color = Elvyn.Good)
+                            if (active) Pill(say(R.string.active), color = Elvyn.Good)
                         }
                     }
                 }
                 QuietAction(
-                    "Change a mode's model in Library",
+                    say(R.string.change_a_modes_model_in_library),
                     onClick = { showModeSheet = false; onNavigate("LIBRARY") },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -874,7 +873,7 @@ fun ChatScreen(
         ModelDownloadDialog(
             entry = entry,
             fit = state.fitOf(entry.memoryBytes, entry.recommendedContextLength),
-            reason = "This chat's mode needs a model that isn't on this phone yet. Your message is kept.",
+            reason = say(R.string.this_chats_mode_needs_a_model_that),
             onConfirm = { onDownloadCatalog(entry); onDismissModeDownload() },
             onDismiss = onDismissModeDownload,
         )
@@ -889,15 +888,15 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Elvyn.Gutter, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Switch Workspace", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
+                Text(say(R.string.open_a_project), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text)
                 Panel(
                     onClick = { onSelectProject(null); showProjectSheet = false },
                     fill = if (state.activeProjectId == null) Elvyn.SurfaceHigh else Elvyn.Background,
                     padding = PaddingValues(12.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Global workspace", style = MaterialTheme.typography.titleMedium)
-                        if (state.activeProjectId == null) Pill("ACTIVE", color = Elvyn.Good)
+                        Text(say(R.string.no_project), style = MaterialTheme.typography.titleMedium)
+                        if (state.activeProjectId == null) Pill(say(R.string.active), color = Elvyn.Good)
                     }
                 }
                 for (proj in state.projects) {
@@ -909,11 +908,11 @@ fun ChatScreen(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(proj.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            if (active) Pill("ACTIVE", color = Elvyn.Good)
+                            if (active) Pill(say(R.string.active), color = Elvyn.Good)
                         }
                     }
                 }
-                QuietAction("Manage Projects", onClick = { showProjectSheet = false; onNavigate("PROJECTS") }, modifier = Modifier.fillMaxWidth())
+                QuietAction(say(R.string.manage_projects), onClick = { showProjectSheet = false; onNavigate("PROJECTS") }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(16.dp))
             }
         }
@@ -923,17 +922,17 @@ fun ChatScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { deletingConv = null },
-            title = { Text("Delete this chat?", color = Elvyn.Text) },
+            title = { Text(say(R.string.delete_this_chat), color = Elvyn.Text) },
             text = {
                 Text(
-                    "\"${conv.title}\" and all its messages are deleted from this phone. This cannot be undone. Memories saved from it stay.",
+                    say(R.string.and_all_its_messages_are_deleted_from, chatTitle(conv)),
                     color = Elvyn.Dim,
                 )
             },
             confirmButton = {
-                TextButton(onClick = { onDeleteConversation(conv.id); deletingConv = null }) { Text("Delete", color = Elvyn.Danger) }
+                TextButton(onClick = { onDeleteConversation(conv.id); deletingConv = null }) { Text(say(R.string.delete), color = Elvyn.Danger) }
             },
-            dismissButton = { TextButton(onClick = { deletingConv = null }) { Text("Keep", color = Elvyn.Dim) } },
+            dismissButton = { TextButton(onClick = { deletingConv = null }) { Text(say(R.string.keep), color = Elvyn.Dim) } },
         )
     }
 
@@ -941,12 +940,12 @@ fun ChatScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { renamingConvId = null },
-            title = { Text("Rename conversation", color = Elvyn.Text) },
+            title = { Text(say(R.string.rename_conversation), color = Elvyn.Text) },
             text = {
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
-                    label = { Text("Title") },
+                    label = { Text(say(R.string.title)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -958,10 +957,10 @@ fun ChatScreen(
                         onRenameConversation(renamingConvId!!, renameText)
                         renamingConvId = null
                     },
-                ) { Text("Save", color = Elvyn.Accent) }
+                ) { Text(say(R.string.save), color = Elvyn.Accent) }
             },
             dismissButton = {
-                TextButton(onClick = { renamingConvId = null }) { Text("Cancel", color = Elvyn.Dim) }
+                TextButton(onClick = { renamingConvId = null }) { Text(say(R.string.cancel), color = Elvyn.Dim) }
             },
         )
     }
@@ -1027,9 +1026,9 @@ private fun EmptyChatWorkspace(
     onSelectPrompt: (String) -> Unit,
 ) {
     val starters = listOf(
-        "Explain how a rainbow forms, in simple words.",
-        "Remember that I like short answers.",
-        "Help me plan my week in three steps.",
+        say(R.string.explain_how_a_rainbow_forms_in_simple),
+        say(R.string.remember_that_i_like_short_answers),
+        say(R.string.help_me_plan_my_week_in_three),
     )
     var confirmDownload by remember { mutableStateOf<ModelCatalogEntry?>(null) }
     Column(
@@ -1038,10 +1037,10 @@ private fun EmptyChatWorkspace(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = if (mode != null) "${mode.label} mode"
-                else if (loadedModelName != null) "Ready with $loadedModelName"
-                else if (activeProjectName != null) "Workspace: $activeProjectName"
-                else "What can I help you with?",
+                text = if (mode != null) say(R.string.mode, modeName(mode))
+                else if (loadedModelName != null) say(R.string.ready_with, loadedModelName)
+                else if (activeProjectName != null) say(R.string.workspace, activeProjectName)
+                else say(R.string.what_can_i_help_you_with),
                 style = MaterialTheme.typography.headlineSmall,
                 color = Elvyn.Text,
             )
@@ -1049,9 +1048,9 @@ private fun EmptyChatWorkspace(
                 text = if (modeModel != null) {
                     modeModelLine(modeModel)
                 } else if (loadedModelName != null) {
-                    "Everything stays on this phone. Your chats and memories stay when you change the model."
+                    say(R.string.everything_stays_on_this_phone_your_chats)
                 } else {
-                    "Coco needs a model to answer. Pick a mode, or choose a model yourself."
+                    say(R.string.coco_needs_a_model_to_answer_pick)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Elvyn.Dim,
@@ -1066,7 +1065,7 @@ private fun EmptyChatWorkspace(
                 FilterChip(
                     selected = option == mode,
                     onClick = { onChooseMode(option.takeIf { it != mode }) },
-                    label = { Text(option.label) },
+                    label = { Text(modeName(option)) },
                 )
             }
         }
@@ -1074,20 +1073,20 @@ private fun EmptyChatWorkspace(
         if (modeModel is ModeModel.NeedsDownload) {
             if (!downloadRunning) {
                 PrimaryAction(
-                    "Download ${modeModel.entry.displayName}",
+                    say(R.string.download, modeModel.entry.displayName),
                     onClick = { confirmDownload = modeModel.entry },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         } else if (modeModel == null && loadedModelName == null) {
             if (installedCount > 0) {
-                PrimaryAction("Choose a model on this phone ($installedCount)", onClick = onOpenModels, modifier = Modifier.fillMaxWidth())
+                PrimaryAction(say(R.string.choose_a_model_on_this_phone, installedCount), onClick = onOpenModels, modifier = Modifier.fillMaxWidth())
             } else {
-                PrimaryAction("Get a model", onClick = onOpenLibrary, modifier = Modifier.fillMaxWidth())
+                PrimaryAction(say(R.string.get_a_model), onClick = onOpenLibrary, modifier = Modifier.fillMaxWidth())
             }
         }
 
-        Text("TRY ONE OF THESE", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+        Text(say(R.string.try_one_of_these), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
         for (prompt in starters) {
             Panel(
                 onClick = { onSelectPrompt(prompt) },
@@ -1112,10 +1111,10 @@ private fun EmptyChatWorkspace(
 /** What a mode answers with, in one line. Sizes come from the catalog; nothing here claims a measured speed. */
 internal fun modeModelLine(target: ModeModel): String = when (target) {
     is ModeModel.Installed ->
-        if (target.isLoaded) "${target.model.displayName} is loaded"
-        else "${target.model.displayName}, loads when you send a message"
+        if (target.isLoaded) say(R.string.is_loaded, target.model.displayName)
+        else say(R.string.loads_when_you_send_a_message, target.model.displayName)
     is ModeModel.NeedsDownload ->
-        "${target.entry.displayName}, needs a download of ${sizeText(target.entry.expectedSizeBytes)}"
+        say(R.string.needs_a_download_of, target.entry.displayName, sizeText(target.entry.expectedSizeBytes))
 }
 
 @Composable
@@ -1184,15 +1183,15 @@ private fun ChatMessageItem(
                 Text(message.content, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Elvyn.Text)
                 if (message.memoryReceipts.isNotEmpty()) {
                     Text(
-                        "Saved memory: " + message.memoryReceipts.joinToString(", ") { it.status },
+                        say(R.string.saved_memory) + message.memoryReceipts.joinToString(", ") { it.status },
                         style = MaterialTheme.typography.labelMedium,
                         color = Elvyn.Good,
                     )
                 }
             }
             Row {
-                MessageActionIcon(Glyph.COPY, "Copy message", onCopy)
-                MessageActionIcon(Glyph.BRANCH, "Branch conversation here", onFork)
+                MessageActionIcon(Glyph.COPY, say(R.string.copy_message), onCopy)
+                MessageActionIcon(Glyph.BRANCH, say(R.string.branch_conversation_here), onFork)
             }
         }
     } else {
@@ -1202,7 +1201,7 @@ private fun ChatMessageItem(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                    Text("Coco", style = MaterialTheme.typography.titleMedium, color = Elvyn.Accent)
+                    Text(say(R.string.coco), style = MaterialTheme.typography.titleMedium, color = Elvyn.Accent)
                     val mName = modelNameLookup(message.modelId)
                     if (mName != null) {
                         Text(mName, style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1212,9 +1211,9 @@ private fun ChatMessageItem(
                     }
                 }
                 Row {
-                    MessageActionIcon(if (isSpoken) Glyph.STOP else Glyph.SPEAKER, if (isSpoken) "Stop reading aloud" else "Read aloud", onReadAloud)
-                    MessageActionIcon(Glyph.COPY, "Copy message", onCopy)
-                    MessageActionIcon(Glyph.BRANCH, "Branch conversation here", onFork)
+                    MessageActionIcon(if (isSpoken) Glyph.STOP else Glyph.SPEAKER, if (isSpoken) say(R.string.stop_reading_aloud) else say(R.string.read_aloud), onReadAloud)
+                    MessageActionIcon(Glyph.COPY, say(R.string.copy_message), onCopy)
+                    MessageActionIcon(Glyph.BRANCH, say(R.string.branch_conversation_here), onFork)
                 }
             }
 
@@ -1224,7 +1223,7 @@ private fun ChatMessageItem(
 
             if (!message.thinkingContent.isNullOrBlank()) {
                 Text(
-                    if (showThinking) "Hide reasoning" else "Show reasoning",
+                    if (showThinking) say(R.string.hide_reasoning) else say(R.string.show_reasoning),
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showThinking = !showThinking }
@@ -1248,7 +1247,7 @@ private fun ChatMessageItem(
 
             if (message.citations.isNotEmpty()) {
                 Text(
-                    "Sources: " + message.citations.joinToString(" | ") {
+                    say(R.string.sources) + message.citations.joinToString(" | ") {
                         buildString {
                             append(it.documentName)
                             if (it.pageNumber != null) append(" p.${it.pageNumber}")

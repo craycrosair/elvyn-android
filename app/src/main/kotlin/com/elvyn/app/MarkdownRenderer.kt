@@ -382,7 +382,7 @@ private fun HighlightedCodeBlock(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 GlyphIcon(Glyph.COPY, Elvyn.Accent, size = 14.dp)
-                Text("Copy", style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
+                Text(say(R.string.copy), style = MaterialTheme.typography.labelMedium, color = Elvyn.Accent)
             }
         }
         Text(

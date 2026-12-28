@@ -37,6 +37,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class GenerationSessionControllerTest {
+    init { TestTexts.useEnglish() }
+
     private class ScriptedEngine(private val events: Flow<GenerationEvent>) : InferenceEngine {
         override fun isNativeAvailable() = true
         override fun isModelLoaded() = true

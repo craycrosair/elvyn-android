@@ -189,6 +189,13 @@
 - **Kept:** Labels that go to a model or into the database are as before, so prompts, saved chats and backups do not change.
 - **Check:** `scripts/plain_words.py` fails when a technical word comes back on a screen.
 
+### ADR-045 — Texts In Resources, Hindi And Malayalam First
+- **Date:** 2026-12-28 | **Status:** Accepted for the way it works; the two translations are drafts until a reader has checked them.
+- **Decision:** Every text of the screens is an Android string resource. Code asks for it with `say`, on a screen, in a notification or in the view model alike. Hindi and Malayalam come first, because the model for Everyday mode on small phones writes both well (ADR-034).
+- **English stays** for what a model reads, what is stored and compared (such as the first title of a chat), the logs and technical facts. So chats, memories and backups do not depend on the language.
+- **Tests** read the same `strings.xml`, so they check what the user really sees, without Android.
+- **Rejected:** A list of languages of our own in Settings (Android 13 and later have one for each app, and older ones follow the phone) and machine translation inside the app.
+
 ### ADR-042 — Questions For The Night
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
 - **Decision:** "Answer tonight" in the + menu stores a question instead of answering it. While the phone is on its charger and nobody uses it, the model that the user picked answers, the biggest one that fits being offered first. On request it first reads every document of the project, part by part, and answers from its notes. A notification says that the answer is there, without a word of it.

@@ -13,6 +13,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WordsTest {
+    init { TestTexts.useEnglish() }
+
     @Test
     fun `no state is shown by its name in the code`() {
         val shown = InferenceState.entries.map(::engineState) + DocumentParseStatus.entries.map(::documentStatus) +

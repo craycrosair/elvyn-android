@@ -24,6 +24,6 @@ class SizesTest {
 
     @Test
     fun `progress moves in whole megabytes`() {
-        assertEquals("5 of 2011 MB", progressText(5_900_000L, 2_011_000_000L))
+        assertEquals("5 / 2011 MB", progressText(5_900_000L, 2_011_000_000L))
     }
 }

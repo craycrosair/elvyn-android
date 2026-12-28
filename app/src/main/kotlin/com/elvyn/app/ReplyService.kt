@@ -99,26 +99,26 @@ class StopReplyReceiver : BroadcastReceiver() {
 
 /** What to say about a reply that ended while nobody looked, or null when the user stopped it. [reply] is null when none was written. */
 internal fun replyNotice(reply: ActiveGenerationSnapshot?): Pair<String, String>? = when {
-    reply == null -> "Your message got no reply" to "Open Coco Pocket AI to see why."
+    reply == null -> say(R.string.your_message_got_no_reply) to say(R.string.open_coco_pocket_ai_to_see_why)
     reply.endedAs == MessageStatus.CANCELLED -> null
-    reply.endedAs == MessageStatus.COMPLETE && reply.errorMessage == null -> "Your reply is ready" to "Tap to read it."
-    else -> "A reply stopped early" to "What was written is in the chat."
+    reply.endedAs == MessageStatus.COMPLETE && reply.errorMessage == null -> say(R.string.your_reply_is_ready) to say(R.string.tap_to_read_it)
+    else -> say(R.string.a_reply_stopped_early) to say(R.string.what_was_written_is_in_the_chat)
 }
 
 /** Neither a question nor a reply is ever part of a notification, because other apps can be allowed to read those. */
 class ReplyNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java).apply {
-        createNotificationChannel(NotificationChannel(WRITING, "Replies being written", NotificationManager.IMPORTANCE_LOW))
-        createNotificationChannel(NotificationChannel(READY, "Finished replies", NotificationManager.IMPORTANCE_DEFAULT))
+        createNotificationChannel(NotificationChannel(WRITING, say(R.string.replies_being_written), NotificationManager.IMPORTANCE_LOW))
+        createNotificationChannel(NotificationChannel(READY, say(R.string.finished_replies), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     fun running(): Notification = Notification.Builder(context, WRITING)
         .setSmallIcon(R.drawable.ic_launcher_monochrome)
-        .setContentTitle("Coco is writing your reply")
+        .setContentTitle(say(R.string.coco_is_writing_your_reply))
         .setProgress(0, 0, true)
         .setOngoing(true)
         .setContentIntent(context.openApp())
-        .addAction(Notification.Action.Builder(null, "Stop", stopIntent()).build())
+        .addAction(Notification.Action.Builder(null, say(R.string.stop), stopIntent()).build())
         .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
         .build()
 

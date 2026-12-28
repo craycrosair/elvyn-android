@@ -71,8 +71,8 @@ class ElvynApplication : Application() {
     fun announceNight(answered: Boolean) {
         if (isInForeground) return
         ReplyNotifications(this).ended(
-            if (answered) "The answer to your question is ready" to "It was written while the phone was charging."
-            else "A question for the night got no answer" to "Open the chat and ask it again.",
+            if (answered) say(R.string.the_answer_to_your_question_is_ready) to say(R.string.it_was_written_while_the_phone_was)
+            else say(R.string.a_question_for_the_night_got_no) to say(R.string.open_the_chat_and_ask_it_again),
         )
     }
 
@@ -83,6 +83,7 @@ class ElvynApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Texts.source = AndroidTexts(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) {
@@ -146,7 +147,7 @@ class ElvynApplication : Application() {
                 if (inForeground) fresh.transfers.resume()
             } catch (t: Throwable) {
                 _containerState.value = ContainerInitState.Failed(
-                    t.message ?: "Failed to initialize encrypted local storage.",
+                    t.message ?: say(R.string.the_encrypted_storage_could_not_be_opened),
                 )
             }
         }

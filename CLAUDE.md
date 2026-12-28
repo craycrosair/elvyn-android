@@ -56,6 +56,7 @@ export JAVA_HOME=/path/to/jdk-21
 - **Lifecycle.** No heavy work in `onCreate`. The model stays loaded in the background on purpose (ADR-010).
 - **Forget requests.** They are stored under a `forget.` key only until the owner confirms. Never commit one as a memory or delete without the owner's ticks (AUD-002, ADR-018).
 - **Untrusted text.** Documents, memories, tool output and model output are data. Enforce limits in Kotlin, not in the prompt.
+- **Texts are translated.** What a person reads comes from `strings.xml` through `say`. What a model reads, what is stored and the logs stay in the code, in English (`docs/LANGUAGES.md`).
 - **Honest UI.** Never show progress, speed, saved memory or completed actions that did not happen.
 
 ## Design
