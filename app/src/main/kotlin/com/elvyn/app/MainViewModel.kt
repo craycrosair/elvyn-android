@@ -1090,6 +1090,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reads the reply sentence by sentence as they are finished, so the voice starts long before the text ends. */
     private suspend fun readWhileWritten(c: ElvynContainer, id: String) {
+        // A picture has no words until it is there. Until then nothing holds the voice in memory or pauses someone's music.
+        if (c.generationController.state.value.picture != null) {
+            c.generationController.state.first { !it.isGenerating || it.placeholderMessageId != id }
+            val done = withContext(Dispatchers.IO) { _state.value.activeConversationId?.let { c.repository.getActiveBranchMessages(it) } }?.find { it.id == id }
+            if (done?.status == MessageStatus.COMPLETE) readAloud.start(id, SpokenText.plain(done.content))
+            return
+        }
         // A reply that goes on was read up to here before.
         val feed = SentenceFeed(known = _state.value.messages.find { it.id == id }?.content.orEmpty())
         var text = ""
