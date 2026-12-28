@@ -21,8 +21,8 @@ internal fun LockScreen(onUnlock: () -> Unit) {
     LaunchedEffect(Unit) { onUnlock() }
     Box(Modifier.fillMaxSize().padding(Elvyn.Gutter), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Coco Pocket AI is locked", style = MaterialTheme.typography.headlineSmall, color = Elvyn.Text)
-            PrimaryAction("Unlock", onClick = onUnlock)
+            Text(say(R.string.coco_pocket_ai_is_locked), style = MaterialTheme.typography.headlineSmall, color = Elvyn.Text)
+            PrimaryAction(say(R.string.unlock), onClick = onUnlock)
         }
     }
 }

@@ -47,7 +47,6 @@ import com.elvyn.core.common.PerformanceProfile
 import com.elvyn.core.common.WorkMode
 import com.elvyn.core.common.progressText
 import com.elvyn.core.common.sizeText
-import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Fact
 import com.elvyn.core.designsystem.Panel
@@ -108,18 +107,18 @@ fun LibraryScreen(
     ) {
         item(key = "title") {
             ScreenTitle(
-                title = "Library",
-                subtitle = "The models that answer you, and the documents Coco can read. Removing a model never removes your chats or memories.",
+                title = say(R.string.library),
+                subtitle = say(R.string.the_models_that_answer_you_and_the),
             )
         }
         item(key = "tabs") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (tab == 0) {
-                    PrimaryAction("Models (${state.installedModels.size})", onClick = { tab = 0 }, modifier = Modifier.weight(1f))
-                    QuietAction("Documents (${state.documents.size})", onClick = { tab = 1 }, modifier = Modifier.weight(1f))
+                    PrimaryAction(say(R.string.models, state.installedModels.size), onClick = { tab = 0 }, modifier = Modifier.weight(1f))
+                    QuietAction(say(R.string.documents, state.documents.size), onClick = { tab = 1 }, modifier = Modifier.weight(1f))
                 } else {
-                    QuietAction("Models (${state.installedModels.size})", onClick = { tab = 0 }, modifier = Modifier.weight(1f))
-                    PrimaryAction("Documents (${state.documents.size})", onClick = { tab = 1 }, modifier = Modifier.weight(1f))
+                    QuietAction(say(R.string.models, state.installedModels.size), onClick = { tab = 0 }, modifier = Modifier.weight(1f))
+                    PrimaryAction(say(R.string.documents, state.documents.size), onClick = { tab = 1 }, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -141,14 +140,14 @@ fun LibraryScreen(
                         color = Elvyn.Accent,
                         trackColor = Elvyn.Line,
                     )
-                    if (p != null) Fact("So far", progressText(p.bytesTransferred, p.totalBytes))
+                    if (p != null) Fact(say(R.string.so_far), progressText(p.bytesTransferred, p.totalBytes))
                     if (transfer.isDownload) {
-                        Text("You can leave the app. The download goes on.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                        Text(say(R.string.you_can_leave_the_app_the_download), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                     }
                     if (transfer.phase == ModelTransfer.Phase.PAUSED) {
-                        PrimaryAction("Continue", onClick = onResumeTransfer, modifier = Modifier.fillMaxWidth())
+                        PrimaryAction(say(R.string.continue_), onClick = onResumeTransfer, modifier = Modifier.fillMaxWidth())
                     }
-                    QuietAction(if (transfer.isDownload) "Cancel download" else "Cancel import", onClick = onCancelTransfer, modifier = Modifier.fillMaxWidth())
+                    QuietAction(if (transfer.isDownload) say(R.string.cancel_download) else say(R.string.cancel_import), onClick = onCancelTransfer, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -156,33 +155,33 @@ fun LibraryScreen(
         if (tab == 0) {
             item(key = "storage") {
                 Panel {
-                    Fact("Free space on this phone", sizeText(state.availableStorageBytes))
+                    Fact(say(R.string.free_space_on_this_phone), sizeText(state.availableStorageBytes))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryAction("Open a model file", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
-                        QuietAction("From a link", onClick = { showCustomUrlDialog = true }, modifier = Modifier.weight(1f))
+                        PrimaryAction(say(R.string.open_a_model_file), onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
+                        QuietAction(say(R.string.from_a_link), onClick = { showCustomUrlDialog = true }, modifier = Modifier.weight(1f))
                     }
                 }
             }
-            item(key = "sec_modes") { SectionLabel("Modes") }
+            item(key = "sec_modes") { SectionLabel(say(R.string.modes)) }
             items(WorkMode.entries, key = { "mode_${it.name}" }) { mode ->
                 val target = state.modelFor(mode)
                 Panel {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(mode.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (target is ModeModel.NeedsDownload) Pill("NOT DOWNLOADED", color = Elvyn.Warning)
+                        Text(modeName(mode), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (target is ModeModel.NeedsDownload) Pill(say(R.string.not_downloaded), color = Elvyn.Warning)
                     }
-                    Text(mode.summary, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                    Text(modeSummary(mode), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                     Text(modeModelLine(target), style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (target is ModeModel.NeedsDownload) {
-                            PrimaryAction("Download", onClick = { consentEntry = target.entry }, modifier = Modifier.weight(1f))
+                            PrimaryAction(say(R.string.download_2), onClick = { consentEntry = target.entry }, modifier = Modifier.weight(1f))
                         }
-                        QuietAction("Change model", onClick = { changingMode = mode }, modifier = Modifier.weight(1f))
+                        QuietAction(say(R.string.change_model), onClick = { changingMode = mode }, modifier = Modifier.weight(1f))
                     }
                 }
             }
             if (state.installedModels.isNotEmpty()) {
-                item(key = "sec_installed") { SectionLabel("On this phone (${state.installedModels.size})") }
+                item(key = "sec_installed") { SectionLabel(say(R.string.on_this_phone, state.installedModels.size)) }
                 items(state.installedModels, key = { "installed_${it.id}" }) { mdl ->
                     val isLoaded = state.loadedModel?.modelId == mdl.id
                     val (badgeLabel, badgeColor) = verificationLabelAndColor(mdl.verificationState)
@@ -191,50 +190,50 @@ fun LibraryScreen(
                             Text(mdl.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             when {
                                 isLoaded && state.inferenceState == InferenceState.BACKGROUND_RESIDENT ->
-                                    Pill("LOADED", color = Elvyn.Good)
+                                    Pill(say(R.string.loaded), color = Elvyn.Good)
                                 isLoaded ->
-                                    Pill("LOADED", color = Elvyn.Good)
+                                    Pill(say(R.string.loaded), color = Elvyn.Good)
                                 state.evictedRecord?.modelId == mdl.id ->
-                                    Pill("CLOSED BY ANDROID", color = Elvyn.Warning)
+                                    Pill(say(R.string.closed_by_android_2), color = Elvyn.Warning)
                                 else ->
                                     Pill(badgeLabel, color = badgeColor)
                             }
                         }
-                        Fact("Size", sizeText(mdl.fileSizeBytes))
+                        Fact(say(R.string.size), sizeText(mdl.fileSizeBytes))
                         MemoryFact(state, mdl.memoryBytes, state.defaultSettings.contextLength)
                         Details {
                             state.loadedModel?.takeIf { isLoaded }?.let { rt ->
-                                Fact("Runtime", "${rt.performanceProfile.label} • KV ${rt.kvCacheType} • batch ${rt.batchSize}/${rt.ubatchSize}", mono = true)
+                                Fact("Runtime", "${profileName(rt.performanceProfile)} • KV ${rt.kvCacheType} • batch ${rt.batchSize}/${rt.ubatchSize}", mono = true)
                             }
                             Fact("Arch / Quant", "${mdl.metadata?.architecture ?: "?"} • ${mdl.metadata?.quantization ?: "?"}", mono = true)
-                            Fact("Licence", mdl.license)
-                            Fact("Check", badgeLabel)
+                            Fact(say(R.string.licence), mdl.license)
+                            Fact(say(R.string.check), badgeLabel)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (isLoaded) {
-                                QuietAction("Unload", onClick = onUnloadModel, modifier = Modifier.weight(1f))
+                                QuietAction(say(R.string.unload), onClick = onUnloadModel, modifier = Modifier.weight(1f))
                             } else {
-                                PrimaryAction("Load", onClick = { onLoadModel(mdl, null) }, modifier = Modifier.weight(1f))
+                                PrimaryAction(say(R.string.load), onClick = { onLoadModel(mdl, null) }, modifier = Modifier.weight(1f))
                             }
-                            QuietAction("Adjust", onClick = { configuringModel = mdl })
-                            QuietAction("Remove", onClick = { confirmRemoveModel = mdl }, danger = true)
+                            QuietAction(say(R.string.adjust), onClick = { configuringModel = mdl })
+                            QuietAction(say(R.string.remove), onClick = { confirmRemoveModel = mdl }, danger = true)
                         }
                         val shareable = remember(mdl) { ModelSharing.entryFor(mdl) }
                         if (shareable != null) {
-                            QuietAction("Send to a friend", onClick = { onPassModelOn(mdl, shareable) }, modifier = Modifier.fillMaxWidth())
+                            QuietAction(say(R.string.send_to_a_friend), onClick = { onPassModelOn(mdl, shareable) }, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
 
-            item(key = "sec_catalog") { SectionLabel("More models (${filteredCatalog.size})") }
+            item(key = "sec_catalog") { SectionLabel(say(R.string.more_models, filteredCatalog.size)) }
             item(key = "catalog_categories") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item(key = "cat_all") {
                         FilterChip(
                             selected = selectedCategory == null,
                             onClick = { selectedCategory = null },
-                            label = { Text("All (${state.catalog.size})") },
+                            label = { Text(say(R.string.all, state.catalog.size)) },
                         )
                     }
                     items(ModelCategory.entries, key = { it.name }) { cat ->
@@ -242,7 +241,7 @@ fun LibraryScreen(
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text("${cat.label} ($count)") },
+                            label = { Text("${categoryName(cat)} ($count)") },
                         )
                     }
                 }
@@ -252,36 +251,36 @@ fun LibraryScreen(
                 Panel {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Pill(entry.category.label, color = if (isInstalled) Elvyn.Good else Elvyn.Accent)
+                        Pill(categoryName(entry.category), color = if (isInstalled) Elvyn.Good else Elvyn.Accent)
                     }
-                    Text(entry.licenseNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
-                    Fact("Size", sizeText(entry.expectedSizeBytes))
+                    Text(modelNote(entry), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                    Fact(say(R.string.size), sizeText(entry.expectedSizeBytes))
                     MemoryFact(state, entry.memoryBytes, entry.recommendedContextLength)
                     Details {
-                        Fact("Source", entry.sourceRepo, mono = true)
+                        Fact(say(R.string.source), entry.sourceRepo, mono = true)
                         Fact("Arch / Params", "${entry.architecture} • ${entry.parameterCount} • ${entry.quantization}", mono = true)
-                        Fact("Licence", entry.license)
+                        Fact(say(R.string.licence), entry.license)
                         Fact("SHA-256", "${entry.expectedSha256?.take(16)}…", mono = true)
                     }
                     if (isInstalled) {
-                        QuietAction("Download again", onClick = { consentEntry = entry }, modifier = Modifier.fillMaxWidth())
+                        QuietAction(say(R.string.download_again), onClick = { consentEntry = entry }, modifier = Modifier.fillMaxWidth())
                     } else {
-                        QuietAction("Download…", onClick = { consentEntry = entry }, modifier = Modifier.fillMaxWidth())
+                        QuietAction(say(R.string.download_3), onClick = { consentEntry = entry }, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
         } else {
             item(key = "doc_import") {
                 Panel {
-                    Fact("Goes into", if (state.activeProjectId != null) "The open project" else "No project")
-                    PrimaryAction("Add a document", onClick = { docPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
+                    Fact(say(R.string.goes_into), if (state.activeProjectId != null) say(R.string.the_open_project) else say(R.string.no_project))
+                    PrimaryAction(say(R.string.add_a_document), onClick = { docPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
                 }
             }
-            item(key = "sec_docs") { SectionLabel("Documents Coco can read (${state.documents.size})") }
+            item(key = "sec_docs") { SectionLabel(say(R.string.documents_coco_can_read, state.documents.size)) }
             if (state.documents.isEmpty()) {
                 item(key = "docs_empty") {
                     Panel {
-                        Text("No documents here yet. PDF, Word, text and code files work. A scanned page or a locked PDF has no text to read, and the app tells you so.", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+                        Text(say(R.string.no_documents_here_yet_pdf_word_text), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                     }
                 }
             }
@@ -296,7 +295,7 @@ fun LibraryScreen(
                     }
                     Text(doc.parseMessage, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                     Details { Fact("Parser / Chunks", "${doc.parserName} • ${doc.chunkCount} chunks • ${doc.pageCount}p", mono = true) }
-                    QuietAction("Remove", onClick = { onDeleteDocument(doc.id) }, danger = true, modifier = Modifier.fillMaxWidth())
+                    QuietAction(say(R.string.remove), onClick = { onDeleteDocument(doc.id) }, danger = true, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -327,17 +326,17 @@ fun LibraryScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { showCustomUrlDialog = false },
-            title = { Text("Download from a link", color = Elvyn.Text) },
+            title = { Text(say(R.string.download_from_a_link), color = Elvyn.Text) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Paste the link of a model file, for example from huggingface.co. The app connects only to that site, and only for this file.",
+                        say(R.string.paste_the_link_of_a_model_file),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
-                    OutlinedTextField(value = customUrl, onValueChange = { customUrl = it }, label = { Text("Link to the file") }, singleLine = true)
-                    OutlinedTextField(value = customName, onValueChange = { customName = it }, label = { Text("Name (optional)") }, singleLine = true)
-                    OutlinedTextField(value = customSha, onValueChange = { customSha = it }, label = { Text("SHA-256 to check the file with (optional)") }, singleLine = true)
+                    OutlinedTextField(value = customUrl, onValueChange = { customUrl = it }, label = { Text(say(R.string.link_to_the_file)) }, singleLine = true)
+                    OutlinedTextField(value = customName, onValueChange = { customName = it }, label = { Text(say(R.string.name_optional)) }, singleLine = true)
+                    OutlinedTextField(value = customSha, onValueChange = { customSha = it }, label = { Text(say(R.string.sha_256_to_check_the_file_with)) }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -348,9 +347,9 @@ fun LibraryScreen(
                         customUrl = ""; customName = ""; customSha = ""
                         showCustomUrlDialog = false
                     },
-                ) { Text("Download", color = Elvyn.Accent) }
+                ) { Text(say(R.string.download_2), color = Elvyn.Accent) }
             },
-            dismissButton = { TextButton(onClick = { showCustomUrlDialog = false }) { Text("Cancel", color = Elvyn.Dim) } },
+            dismissButton = { TextButton(onClick = { showCustomUrlDialog = false }) { Text(say(R.string.cancel), color = Elvyn.Dim) } },
         )
     }
 
@@ -371,12 +370,12 @@ fun LibraryScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { confirmRemoveModel = null },
-            title = { Text("Remove ${target.displayName}?", color = Elvyn.Text) },
-            text = { Text("This deletes the model file from this phone. Your chats, projects and memories stay.", color = Elvyn.Dim) },
+            title = { Text(say(R.string.remove_2, target.displayName), color = Elvyn.Text) },
+            text = { Text(say(R.string.this_deletes_the_model_file_from_this), color = Elvyn.Dim) },
             confirmButton = {
-                TextButton(onClick = { onRemoveModel(target); confirmRemoveModel = null }) { Text("Remove", color = Elvyn.Danger) }
+                TextButton(onClick = { onRemoveModel(target); confirmRemoveModel = null }) { Text(say(R.string.remove), color = Elvyn.Danger) }
             },
-            dismissButton = { TextButton(onClick = { confirmRemoveModel = null }) { Text("Keep", color = Elvyn.Dim) } },
+            dismissButton = { TextButton(onClick = { confirmRemoveModel = null }) { Text(say(R.string.keep), color = Elvyn.Dim) } },
         )
     }
 }
@@ -384,21 +383,21 @@ fun LibraryScreen(
 /** What a model needs and whether this phone can give it, by the same rule that the loader uses. */
 @Composable
 private fun MemoryFact(state: ElvynUiState, weights: Long, contextLength: Int) {
-    val needed = "about ${sizeText(ModelFit.needed(weights, contextLength))}"
-    Fact("Memory it needs", state.fitOf(weights, contextLength)?.let { "$needed, ${fitLabel(it)}" } ?: needed)
+    val needed = say(R.string.about, sizeText(ModelFit.needed(weights, contextLength)))
+    Fact(say(R.string.memory_it_needs), state.fitOf(weights, contextLength)?.let { "$needed, ${fitLabel(it)}" } ?: needed)
 }
 
 internal fun fitLabel(fit: ModelFit): String = when (fit) {
-    ModelFit.Copy -> "fits this phone"
-    ModelFit.FileOnly -> "fits, but slower"
-    is ModelFit.TooBig -> "too big for this phone"
+    ModelFit.Copy -> say(R.string.fits_this_phone)
+    ModelFit.FileOnly -> say(R.string.fits_but_slower)
+    is ModelFit.TooBig -> say(R.string.too_big_for_this_phone)
 }
 
 /** Said before a download starts, because the loader would say it only after gigabytes had been fetched. */
 internal fun downloadWarning(entry: ModelCatalogEntry, fit: ModelFit?): String? = when (fit) {
     null, ModelFit.Copy -> null
-    ModelFit.FileOnly -> "${entry.displayName} fills much of this phone's memory, so it will write more slowly than it could."
-    is ModelFit.TooBig -> "${fit.reason} Coco Pocket AI will not load it here."
+    ModelFit.FileOnly -> say(R.string.fills_much_of_this_phones_memory_so, entry.displayName)
+    is ModelFit.TooBig -> say(R.string.coco_pocket_ai_will_not_load_it, fit.reason)
 }
 
 /** The one consent dialog for a catalog download, used wherever a model can be fetched. */
@@ -414,21 +413,20 @@ internal fun ModelDownloadDialog(
     AlertDialog(
         containerColor = Elvyn.Surface,
         onDismissRequest = onDismiss,
-        title = { Text(if (tooBig != null) "Too big for this phone" else "Download ${entry.displayName}?", color = Elvyn.Text) },
+        title = { Text(if (tooBig != null) say(R.string.too_big_for_this_phone_2) else say(R.string.download_4, entry.displayName), color = Elvyn.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     reason?.let { "$it\n\n" }.orEmpty() +
                         downloadWarning(entry, fit)?.let { "$it\n\n" }.orEmpty() +
-                        "It takes ${sizeText(entry.expectedSizeBytes)}. The app connects to huggingface.co for this file and to nothing else. " +
-                        "Your chats, memories and documents stay on this phone.\n\nLicence: ${entry.license}",
+                        say(R.string.it_takes_the_app_connects_to_huggingface, sizeText(entry.expectedSizeBytes), entry.license),
                     color = Elvyn.Dim,
                 )
-                Details { Text("File: ${entry.filename}\nSHA-256: ${entry.expectedSha256}", color = Elvyn.Dim) }
+                Details { Text("${entry.filename}\nSHA-256: ${entry.expectedSha256}", color = Elvyn.Dim) }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(if (tooBig != null) "Download anyway" else "Download now", color = Elvyn.Accent) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(if (tooBig != null) say(R.string.download_anyway) else say(R.string.download_now), color = Elvyn.Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(say(R.string.cancel), color = Elvyn.Dim) } },
     )
 }
 
@@ -445,24 +443,24 @@ private fun ModeModelDialog(
     AlertDialog(
         containerColor = Elvyn.Surface,
         onDismissRequest = onDismiss,
-        title = { Text("Model for ${mode.label} mode", color = Elvyn.Text) },
+        title = { Text(say(R.string.model_for_mode, modeName(mode)), color = Elvyn.Text) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ModeModelOption("${default.displayName} (default)", selected = chosen == null) { onChoose(null) }
+                ModeModelOption(say(R.string.default_, default.displayName), selected = chosen == null) { onChoose(null) }
                 for (mdl in installed.filter { it.catalogId != default.id }) {
                     ModeModelOption(mdl.displayName, selected = mdl.id == chosen?.id) { onChoose(mdl.id) }
                 }
                 Text(
-                    "Any model on this phone can be used. You can add more in Library.",
+                    say(R.string.any_model_on_this_phone_can_be),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = Elvyn.Accent) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(say(R.string.close), color = Elvyn.Accent) } },
     )
 }
 
@@ -471,7 +469,7 @@ private fun ModeModelOption(label: String, selected: Boolean, onClick: () -> Uni
     Panel(onClick = onClick, fill = if (selected) Elvyn.SurfaceHigh else Elvyn.Background, padding = PaddingValues(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.titleMedium, color = Elvyn.Text, modifier = Modifier.weight(1f))
-            if (selected) Pill("IN USE", color = Elvyn.Good)
+            if (selected) Pill(say(R.string.in_use), color = Elvyn.Good)
         }
     }
 }
@@ -509,14 +507,14 @@ private fun ModelConfigSheet(
             Text(model.verificationNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text("Memory of the chat (tokens)") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Most processor cores") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text(say(R.string.memory_of_the_chat_tokens)) }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text(say(R.string.most_processor_cores)) }, modifier = Modifier.weight(1f), singleLine = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text("Longest reply (tokens)") }, modifier = Modifier.weight(1f), singleLine = true)
-                OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text("Creativity (0 to 2)") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text(say(R.string.longest_reply_tokens)) }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text(say(R.string.creativity_0_to_2)) }, modifier = Modifier.weight(1f), singleLine = true)
             }
-            Text("Speed or battery", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+            Text(say(R.string.speed_or_battery), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(PerformanceProfile.entries, key = { it.name }) { p ->
                     FilterChip(
@@ -525,23 +523,23 @@ private fun ModelConfigSheet(
                             profile = p
                             threadsStr = p.defaultThreadsCap.toString()
                         },
-                        label = { Text(p.label) },
+                        label = { Text(profileName(p)) },
                     )
                 }
             }
-            Text(profile.summary, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
-            SettingSwitch("Start faster by keeping what was read", enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
-            SettingSwitch("Let the model think before it answers", enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
+            Text(profileSummary(profile), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
+            SettingSwitch(say(R.string.start_faster_by_keeping_what_was_read), enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
+            SettingSwitch(say(R.string.let_the_model_think_before_it_answers), enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = sysOverride,
                 onValueChange = { sysOverride = it },
-                label = { Text("Instructions for this model (optional)") },
+                label = { Text(say(R.string.instructions_for_this_model_optional)) },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
                 maxLines = 4,
             )
             PrimaryAction(
-                text = "Load with these settings",
+                text = say(R.string.load_with_these_settings),
                 onClick = {
                     onLoadWithSettings(
                         defaults.copy(
@@ -563,15 +561,15 @@ private fun ModelConfigSheet(
 }
 
 private fun verificationLabelAndColor(state: ModelVerificationState) = when (state) {
-    ModelVerificationState.VERIFIED_HASH_AND_LOAD -> "CHECKED AND WORKS" to Elvyn.Good
-    ModelVerificationState.VERIFIED_HASH -> "FILE CHECKED" to Elvyn.Accent
-    ModelVerificationState.VERIFIED_LOAD_ONLY -> "WORKS" to Elvyn.Good
-    ModelVerificationState.VALIDATING -> "CHECKING" to Elvyn.Warning
-    ModelVerificationState.DIGEST_MISMATCH -> "NOT THE ORIGINAL FILE" to Elvyn.Danger
-    ModelVerificationState.UNSUPPORTED_ARCHITECTURE -> "NOT SUPPORTED" to Elvyn.Danger
-    ModelVerificationState.CORRUPT -> "DAMAGED FILE" to Elvyn.Danger
-    ModelVerificationState.QUARANTINED -> "SET ASIDE" to Elvyn.Danger
-    ModelVerificationState.NOT_VERIFIED -> "NOT TRIED YET" to Elvyn.Warning
+    ModelVerificationState.VERIFIED_HASH_AND_LOAD -> say(R.string.checked_and_works) to Elvyn.Good
+    ModelVerificationState.VERIFIED_HASH -> say(R.string.file_checked) to Elvyn.Accent
+    ModelVerificationState.VERIFIED_LOAD_ONLY -> say(R.string.works) to Elvyn.Good
+    ModelVerificationState.VALIDATING -> say(R.string.checking) to Elvyn.Warning
+    ModelVerificationState.DIGEST_MISMATCH -> say(R.string.not_the_original_file) to Elvyn.Danger
+    ModelVerificationState.UNSUPPORTED_ARCHITECTURE -> say(R.string.not_supported) to Elvyn.Danger
+    ModelVerificationState.CORRUPT -> say(R.string.damaged_file) to Elvyn.Danger
+    ModelVerificationState.QUARANTINED -> say(R.string.set_aside) to Elvyn.Danger
+    ModelVerificationState.NOT_VERIFIED -> say(R.string.not_tried_yet) to Elvyn.Warning
 }
 
 @Composable
@@ -591,20 +589,20 @@ fun AgentScreen(
     ) {
         item(key = "title") {
             ScreenTitle(
-                title = "Agent and skills",
-                subtitle = "What Coco can do on this phone besides talking, and what it needs your yes for.",
+                title = say(R.string.agent_and_skills),
+                subtitle = say(R.string.what_coco_can_do_on_this_phone),
                 onBack = onBack,
             )
         }
         item(key = "sec_tasks") {
-            SectionLabel("Tasks in steps (${state.agentTasks.size})")
+            SectionLabel(say(R.string.tasks_in_steps, state.agentTasks.size))
             Panel(fill = Elvyn.SurfaceHigh) {
                 Text(
-                    "Each finished step is saved, so a task goes on after a restart and does nothing twice.",
+                    say(R.string.each_finished_step_is_saved_so_a),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
-                PrimaryAction("Check this workspace", onClick = onRunWorkspaceTask, modifier = Modifier.fillMaxWidth())
+                PrimaryAction(say(R.string.check_this_workspace), onClick = onRunWorkspaceTask, modifier = Modifier.fillMaxWidth())
             }
         }
         items(state.agentTasks.take(10), key = { "task_${it.id}" }) { task ->
@@ -620,43 +618,43 @@ fun AgentScreen(
                         },
                     )
                 }
-                Fact("Progress", "Step ${task.currentStepIndex}", mono = true)
+                Fact(say(R.string.progress), say(R.string.step, task.currentStepIndex), mono = true)
                 if (!task.errorMessage.isNullOrBlank()) {
                     Text(task.errorMessage.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = Elvyn.Danger)
                 }
             }
         }
         if (pending.isNotEmpty()) {
-            item(key = "sec_apr") { SectionLabel("Waiting for your yes (${pending.size})") }
+            item(key = "sec_apr") { SectionLabel(say(R.string.waiting_for_your_yes, pending.size)) }
             items(pending, key = { "apr_${it.id}" }) { req ->
                 Panel(fill = Elvyn.SurfaceHigh) {
                     Pill("${req.toolName} • ${riskWords(req.riskTier)}", color = Elvyn.Warning)
                     Text(req.summary, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrimaryAction("Approve", onClick = { onDecideApproval(req, true) }, modifier = Modifier.weight(1f))
-                        QuietAction("Reject", onClick = { onDecideApproval(req, false) }, danger = true, modifier = Modifier.weight(1f))
+                        PrimaryAction(say(R.string.approve), onClick = { onDecideApproval(req, true) }, modifier = Modifier.weight(1f))
+                        QuietAction(say(R.string.reject), onClick = { onDecideApproval(req, false) }, danger = true, modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
         item(key = "quick_tools") {
-            SectionLabel("Try a tool")
+            SectionLabel(say(R.string.try_a_tool))
             Panel {
-                OutlinedTextField(value = calcExpr, onValueChange = { calcExpr = it }, label = { Text("Sum to work out") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = calcExpr, onValueChange = { calcExpr = it }, label = { Text(say(R.string.sum_to_work_out)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryAction(
-                        "Calculate",
+                        say(R.string.calculate),
                         onClick = {
                             val escaped = calcExpr.replace("\\", "\\\\").replace("\"", "\\\"")
                             onRunTool("calculator", """{"expression":"$escaped"}""")
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    QuietAction("Local time", onClick = { onRunTool("date_time", "{}") }, modifier = Modifier.weight(1f))
+                    QuietAction(say(R.string.local_time), onClick = { onRunTool("date_time", "{}") }, modifier = Modifier.weight(1f))
                 }
             }
         }
-        item(key = "sec_tools") { SectionLabel("Tools (${state.tools.size})") }
+        item(key = "sec_tools") { SectionLabel(say(R.string.tools, state.tools.size)) }
         items(state.tools, key = { "tool_${it.name}" }) { tool ->
             Panel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -666,16 +664,16 @@ fun AgentScreen(
                 Text(tool.description, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
             }
         }
-        item(key = "sec_skills") { SectionLabel("Skills (${state.skills.size})") }
+        item(key = "sec_skills") { SectionLabel(say(R.string.skills, state.skills.size)) }
         items(state.skills, key = { "skill_${it.id}" }) { sk ->
             Panel {
                 Text(sk.name, style = MaterialTheme.typography.titleMedium)
                 Text(sk.summary, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
-                Text("Used when you write: ${sk.triggerKeywords.joinToString()}", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+                Text(say(R.string.used_when_you_write, sk.triggerKeywords.joinToString()), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
             }
         }
         if (state.actionReceipts.isNotEmpty()) {
-            item(key = "sec_rcpts") { SectionLabel("What was done") }
+            item(key = "sec_rcpts") { SectionLabel(say(R.string.what_was_done)) }
             items(state.actionReceipts.take(10), key = { "rcpt_${it.id}" }) { r ->
                 Panel {
                     Fact(r.toolName, riskWords(r.riskTier))

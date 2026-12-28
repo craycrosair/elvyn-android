@@ -29,10 +29,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -289,25 +285,6 @@ fun Pill(text: String, modifier: Modifier = Modifier, color: Color = Elvyn.Accen
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
     )
-}
-
-/** Technical facts that most people never need. Closed until somebody taps it. */
-@Composable
-fun Details(content: @Composable ColumnScope.() -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            if (open) "Hide details" else "Show details",
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button) { open = !open }
-                .padding(vertical = 6.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = Elvyn.Accent,
-        )
-        if (open) content()
-    }
 }
 
 @Composable

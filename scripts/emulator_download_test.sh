@@ -31,7 +31,7 @@ phase() { # name, seconds
 
 notes() { adb shell dumpsys notification --noredact | grep -A60 "NotificationRecord.*pkg=$PKG " || true; }
 # The progress people see. Empty when no notification shows any.
-seen() { notes | grep -oE "android.text=String \([0-9]+ of [0-9]+ MB" | grep -oE "[0-9]+" | head -1 || true; }
+seen() { notes | grep -oE "android.text=String \([0-9]+ / [0-9]+ MB" | grep -oE "[0-9]+" | head -1 || true; }
 finished() { notes | grep -q "Downloaded '"; }
 checking() { notes | grep -q "Checking the file"; }
 adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r' || true; }

@@ -214,7 +214,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** An unexpected failure, such as a full disk, becomes a message. Without this it would close the app. */
     private val reportFailure = CoroutineExceptionHandler { _, e ->
         if (e !is Exception) throw e
-        _state.update { it.copy(errorBanner = "That did not finish: ${e.message ?: e.javaClass.simpleName}") }
+        _state.update { it.copy(errorBanner = say(R.string.that_did_not_finish, e.message ?: e.javaClass.simpleName)) }
     }
 
     private val lock = AppLock(SystemClock::elapsedRealtime)
@@ -346,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _state.update { it.copy(errorBanner = "Could not read the saved data: ${e.message}") }
+                    _state.update { it.copy(errorBanner = say(R.string.could_not_read_the_saved_data, e.message.orEmpty())) }
                 }
             }
         }
@@ -373,7 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     statusBanner = if (reopened > 0) {
-                        "$reopened Forget request(s) had been saved by mistake. Open Memory to finish them."
+                        sayMany(R.plurals.forget_reopened, reopened)
                     } else it.statusBanner,
                     isInitializing = false,
                     initError = null,
@@ -564,7 +564,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             val res = c.repository.integrityCheck().getOrNull() ?: "error"
-            _state.update { it.copy(dbIntegrity = res, statusBanner = "Check of the encrypted storage: $res") }
+            _state.update { it.copy(dbIntegrity = res, statusBanner = say(R.string.check_of_the_encrypted_storage, res)) }
             refreshDiagnostics()
         }
     }
@@ -592,7 +592,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createProject(name: String, description: String, instructions: String) {
         val c = containerRef ?: return
         if (name.isBlank()) {
-            _state.update { it.copy(errorBanner = "Project name cannot be empty.") }
+            _state.update { it.copy(errorBanner = say(R.string.project_name_cannot_be_empty)) }
             return
         }
         launchIo {
@@ -606,7 +606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             activeProjectId = proj.id,
                             activeConversationId = null,
                             activeMode = null,
-                            statusBanner = "The project '${proj.name}' is ready.",
+                            statusBanner = say(R.string.the_project_is_ready, proj.name),
                         )
                     }
                     refreshAll()
@@ -621,7 +621,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.repository.updateProjectInstructions(projectId, instructions)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "The instructions are saved.") }
+                    _state.update { it.copy(statusBanner = say(R.string.the_instructions_are_saved)) }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -641,7 +641,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val openChat = _state.value.activeConversationId?.let { c.repository.getConversation(it) }
             if (!done(c.repository.deleteProject(projectId, deleteChats))) return@launchIo
             c.dropSavedChats()
-            val many = if (chats == 1) "1 chat" else "$chats chats"
             _state.update {
                 val openChatGone = deleteChats && openChat?.projectId == projectId && it.activeConversationId == openChat.id
                 it.copy(
@@ -650,9 +649,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     messages = if (openChatGone) emptyList() else it.messages,
                     activeMode = if (openChatGone) null else it.activeMode,
                     statusBanner = when {
-                        chats == 0 -> "Removed '$name'."
-                        deleteChats -> "Removed '$name' and its $many."
-                        else -> "Removed '$name'. Its $many moved to Global."
+                        chats == 0 -> say(R.string.removed, name)
+                        deleteChats -> sayMany(R.plurals.project_removed_with_chats, chats, name)
+                        else -> sayMany(R.plurals.project_removed_chats_kept, chats, name)
                     },
                 )
             }
@@ -736,13 +735,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun renameConversation(conversationId: String, newTitle: String) {
         val c = containerRef ?: return
         if (newTitle.isBlank()) {
-            _state.update { it.copy(errorBanner = "Conversation title cannot be empty.") }
+            _state.update { it.copy(errorBanner = say(R.string.conversation_title_cannot_be_empty)) }
             return
         }
         launchIo {
             when (val res = c.repository.renameConversation(conversationId, newTitle)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "Renamed conversation.") }
+                    _state.update { it.copy(statusBanner = say(R.string.renamed_conversation)) }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -758,7 +757,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (archived && _state.value.activeConversationId == conversationId) {
                         _state.update { it.copy(activeConversationId = null, messages = emptyList(), activeMode = null) }
                     }
-                    _state.update { it.copy(statusBanner = if (archived) "Conversation archived." else "Conversation restored.") }
+                    _state.update { it.copy(statusBanner = if (archived) say(R.string.conversation_archived) else say(R.string.conversation_restored)) }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -799,7 +798,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     messages = c.repository.getActiveBranchMessages(convId),
-                    statusBanner = "The chat goes on from that message.",
+                    statusBanner = say(R.string.the_chat_goes_on_from_that_message),
                 )
             }
         }
@@ -820,7 +819,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendMessage(rawText: String) {
         val photos = _state.value.draftPhotos
-        val text = rawText.trim().ifEmpty { if (photos.isEmpty()) return else "What is in this photo?" }
+        val text = rawText.trim().ifEmpty { if (photos.isEmpty()) return else say(R.string.what_is_in_this_photo) }
         dispatchMessage(text, regenerate = false, photos)
     }
 
@@ -828,7 +827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun mayAddPhoto(): Boolean = when (val sight = _state.value.sight) {
         Sight.Ready -> {
             val room = _state.value.draftPhotos.size < ContextAssembler.MOST_PHOTOS
-            if (!room) _state.update { it.copy(errorBanner = "A message can hold ${ContextAssembler.MOST_PHOTOS} photos.") }
+            if (!room) _state.update { it.copy(errorBanner = say(R.string.a_message_can_hold_photos, ContextAssembler.MOST_PHOTOS)) }
             room
         }
         is Sight.NeedsReader -> {
@@ -836,8 +835,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             false
         }
         Sight.None -> {
-            val seeing = ModelCatalog.entries.filter { it.photoReader != null }.joinToString(" or ") { it.displayName.substringBefore(" (") }
-            _state.update { it.copy(errorBanner = "This model cannot see photos. Choose $seeing in Library.") }
+            val seeing = ModelCatalog.entries.filter { it.photoReader != null }.joinToString(", ") { it.displayName.substringBefore(" (") }
+            _state.update { it.copy(errorBanner = say(R.string.this_model_cannot_see_photos_these_can, seeing)) }
             false
         }
     }
@@ -846,18 +845,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadPhotoReader(wanted: Sight.NeedsReader) {
         _state.update { it.copy(photoReaderRequest = null) }
-        startDownload(DownloadRequest(wanted.reader.downloadUrl, "Photos for ${wanted.entry.displayName}", wanted.entry.id, wanted.reader.expectedSha256, extraFile = wanted.reader.id))
+        startDownload(DownloadRequest(wanted.reader.downloadUrl, say(R.string.photos_for, wanted.entry.displayName), wanted.entry.id, wanted.reader.expectedSha256, extraFile = wanted.reader.id))
     }
 
     fun getSearchByMeaning() = ModelCatalog.MEANING.let {
-        startDownload(DownloadRequest(it.downloadUrl, "Search by meaning", null, it.expectedSha256, extraFile = it.id))
+        startDownload(DownloadRequest(it.downloadUrl, say(R.string.search_by_meaning), null, it.expectedSha256, extraFile = it.id))
     }
 
     fun removeSearchByMeaning() {
         val c = containerRef ?: return
         launchIo {
             c.meanings.remove()
-            _state.update { it.copy(findsMeaning = false, similarResults = emptyList(), statusBanner = "Search finds words only again.") }
+            _state.update { it.copy(findsMeaning = false, similarResults = emptyList(), statusBanner = say(R.string.search_finds_words_only_again)) }
         }
     }
 
@@ -867,7 +866,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val photo = DraftPhoto("photo_${UUID.randomUUID()}", Photos.shrink(app.contentResolver, uri))
                 _state.update { it.copy(draftPhotos = (it.draftPhotos + photo).take(ContextAssembler.MOST_PHOTOS)) }
             } catch (_: Exception) {
-                _state.update { it.copy(errorBanner = "This photo could not be opened.") }
+                _state.update { it.copy(errorBanner = say(R.string.this_photo_could_not_be_opened)) }
             } finally {
                 if (fromCamera) Photos.deleteCameraPicture(app)
             }
@@ -893,7 +892,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (!done(c.repository.putNightQuestion(NightQuestion(stored.question.id, model.id, readAll)))) return@launchIo
             NightJobService.schedule(app)
-            _state.update { it.copy(activeConversationId = stored.question.conversationId, statusBanner = "Left for the night. Keep the phone on its charger, and you get a notification.") }
+            _state.update { it.copy(activeConversationId = stored.question.conversationId, statusBanner = say(R.string.left_for_the_night_keep_the_phone)) }
             refreshAll()
         }
     }
@@ -914,7 +913,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo { containerRef?.recordAudit("ACTION", "OPENED_" + done.action.javaClass.simpleName.uppercase(), "INFO", "Handed to the phone's own app after a tap") }
     }
 
-    fun noAppForOffered() = showProblem("This phone has no clock or calendar app that takes this.")
+    fun noAppForOffered() = showProblem(say(R.string.this_phone_has_no_clock_or_calendar))
 
     fun removeDraftPhoto(id: String) = _state.update { s -> s.copy(draftPhotos = s.draftPhotos.filterNot { it.id == id }) }
 
@@ -959,7 +958,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is SharedInput.Document ->
                     if (withContext(Dispatchers.IO) { queryDisplayName(shared.uri) }?.endsWith(".gguf", ignoreCase = true) == true) {
                         importGgufFromUri(shared.uri)
-                        _state.update { it.copy(statusBanner = "Adding the model. Library shows how far it is.") }
+                        _state.update { it.copy(statusBanner = say(R.string.adding_the_model_library_shows_how_far)) }
                     } else {
                         importDocumentFromUri(shared.uri)
                     }
@@ -1010,7 +1009,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun finishListening() = voiceInput.finish()
 
-    fun microphoneRefused() = showProblem("Coco Pocket AI needs the microphone permission to hear you. Android's app settings can give it.")
+    fun microphoneRefused() = showProblem(say(R.string.coco_pocket_ai_needs_the_microphone_permission))
 
     override fun onCleared() {
         voiceInput.cancel()
@@ -1157,9 +1156,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 statusBanner = if (forgetNotice != null) {
                     forgetNotice
                 } else if (memOutcome.pendingReviewCount > 0) {
-                    "Coco wants to remember something. Open Memory to say yes or no."
+                    say(R.string.coco_wants_to_remember_something_open_memory)
                 } else if (memOutcome.receipts.isNotEmpty()) {
-                    "Coco will remember that."
+                    say(R.string.coco_will_remember_that)
                 } else null,
             )
         }
@@ -1179,7 +1178,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (activeModel == null) {
                 _state.update {
                     // An error hides the status banner, so the Forget result has to be said here too.
-                    val loadError = it.errorBanner ?: "Your message was saved, but '${modelToLoad.displayName}' is no longer loaded. Tap Regenerate to try again."
+                    val loadError = it.errorBanner ?: say(R.string.your_message_was_saved_but_is_no, modelToLoad.displayName)
                     it.copy(errorBanner = listOfNotNull(forgetNotice, loadError).joinToString(" "))
                 }
                 refreshAll()
@@ -1191,7 +1190,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         if (activeModel == null) {
             _state.update {
-                it.copy(errorBanner = listOfNotNull(forgetNotice, "Your message was saved, but no model is loaded. Choose one in Library to get a reply.").joinToString(" "))
+                it.copy(errorBanner = listOfNotNull(forgetNotice, say(R.string.your_message_was_saved_but_no_model)).joinToString(" "))
             }
             refreshAll()
             return
@@ -1216,9 +1215,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun describeForget(outcome: ForgetRequestOutcome): String = when {
-        outcome.failed -> "Your Forget request could not be stored. Nothing was deleted."
-        outcome.matchCount == 0 -> "No saved memory matches \"${outcome.text.take(60)}\". Nothing was deleted."
-        else -> "${outcome.matchCount} saved ${if (outcome.matchCount == 1) "memory" else "memories"} may match. Open Memory to choose what to forget."
+        outcome.failed -> say(R.string.your_forget_request_could_not_be_stored)
+        outcome.matchCount == 0 -> say(R.string.no_saved_memory_matches_nothing_was_deleted_2, outcome.text.take(60))
+        else -> sayMany(R.plurals.forget_may_match, outcome.matchCount)
     }
 
     fun stopGeneration() {
@@ -1233,7 +1232,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.memoryEngine.approvePending(memoryId)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "Coco will remember that.", mood = PersonaMood.CONTENT) }
+                    _state.update { it.copy(statusBanner = say(R.string.coco_will_remember_that), mood = PersonaMood.CONTENT) }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -1246,7 +1245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.memoryEngine.confirmForget(requestId, memoryIds)) {
                 is ElvynResult.Ok -> _state.update {
-                    it.copy(statusBanner = "Deleted ${res.value.size} ${if (res.value.size == 1) "memory" else "memories"}. Your chats keep their text.")
+                    it.copy(statusBanner = sayMany(R.plurals.memories_deleted, res.value.size))
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
             }
@@ -1258,7 +1257,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             when (val res = c.memoryEngine.keepForgetRequestAsMemory(requestId)) {
-                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Kept as a memory.") }
+                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = say(R.string.kept_as_a_memory)) }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
             }
             refreshAll()
@@ -1278,7 +1277,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.memoryEngine.editMemory(memoryId, content, pinned)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "The memory is changed.") }
+                    _state.update { it.copy(statusBanner = say(R.string.the_memory_is_changed)) }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -1305,7 +1304,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             if (!done(c.repository.deleteMemoryHard(memoryId))) return@launchIo
             c.dropSavedChats()
-            _state.update { it.copy(statusBanner = "The memory is deleted.") }
+            _state.update { it.copy(statusBanner = say(R.string.the_memory_is_deleted)) }
             refreshAll()
         }
     }
@@ -1328,7 +1327,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun exportEncryptedMemories(uri: Uri, passphrase: String) {
         val c = containerRef ?: return
         launchIo {
-            _state.update { it.copy(statusBanner = "Encrypting the backup…", errorBanner = null) }
+            _state.update { it.copy(statusBanner = say(R.string.encrypting_the_backup), errorBanner = null) }
             c.repository.checkpointWal()
             val jsonPayload = c.memoryEngine.exportJson().toByteArray(Charsets.UTF_8)
             val pass = passphrase.toCharArray()
@@ -1338,7 +1337,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is ElvynResult.Err -> _state.update { it.copy(statusBanner = null, errorBanner = enc.error.message) }
                 is ElvynResult.Ok -> {
                     try {
-                        if (enc.value.size > SafeFiles.MAX_BACKUP_BYTES) throw IOException("the backup is too large to import again")
+                        if (enc.value.size > SafeFiles.MAX_BACKUP_BYTES) throw IOException(say(R.string.the_backup_is_too_large_to_import))
                         val cr = getApplication<Application>().contentResolver
                         SafeFiles.writeAndCheck(
                             enc.value,
@@ -1349,9 +1348,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             openInput = { cr.openInputStream(uri) },
                         )
                         c.recordAudit("SECURITY", "ENCRYPTED_EXPORT", "INFO", "Exported ${enc.value.size} encrypted bytes.")
-                        _state.update { it.copy(statusBanner = "Encrypted memory backup exported (${sizeText(enc.value.size.toLong())}).") }
+                        _state.update { it.copy(statusBanner = say(R.string.encrypted_memory_backup_exported, sizeText(enc.value.size.toLong()))) }
                     } catch (e: Exception) {
-                        _state.update { it.copy(statusBanner = null, errorBanner = "Export failed: ${e.message}") }
+                        _state.update { it.copy(statusBanner = null, errorBanner = say(R.string.export_failed, e.message.orEmpty())) }
                     }
                     refreshAll()
                 }
@@ -1364,9 +1363,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             try {
                 val input = getApplication<Application>().contentResolver.openInputStream(uri)
-                    ?: throw IOException("the backup file could not be opened")
+                    ?: throw IOException(say(R.string.the_backup_file_could_not_be_opened))
                 val bytes = input.use { SafeFiles.readAtMost(it, SafeFiles.MAX_BACKUP_BYTES) }
-                    ?: throw IOException("the file is too large to be a backup of this app")
+                    ?: throw IOException(say(R.string.the_file_is_too_large_to_be))
                 val pass = passphrase.toCharArray()
                 val dec = ExportCrypto.decrypt(bytes, pass)
                 pass.fill('\u0000')
@@ -1382,9 +1381,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(errorBanner = "Import failed: ${e.message}") }
+                _state.update { it.copy(errorBanner = say(R.string.import_failed, e.message.orEmpty())) }
             } catch (_: OutOfMemoryError) {
-                _state.update { it.copy(errorBanner = "Import failed: the backup needs more memory than this phone allows.") }
+                _state.update { it.copy(errorBanner = say(R.string.import_failed_the_backup_needs_more_memory)) }
             }
             refreshAll()
         }
@@ -1407,7 +1406,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val intent = try {
                 ModelSharing.intent(app, model, entry)
             } catch (e: Exception) {
-                _state.update { it.copy(errorBanner = "This model cannot be sent: ${e.message}") }
+                _state.update { it.copy(errorBanner = say(R.string.this_model_cannot_be_sent, e.message.orEmpty())) }
                 return@launchIo
             }
             containerRef?.recordAudit("MODEL", "PASSED_ON", "INFO", "Opened the share sheet for ${model.displayName}")
@@ -1425,11 +1424,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val parsed = try {
             URL(normalized)
         } catch (e: Exception) {
-            _state.update { it.copy(errorBanner = "This link does not work: ${e.message}") }
+            _state.update { it.copy(errorBanner = say(R.string.this_link_does_not_work, e.message.orEmpty())) }
             return
         }
         if (!parsed.protocol.equals("https", ignoreCase = true)) {
-            _state.update { it.copy(errorBanner = "The link has to start with https://.") }
+            _state.update { it.copy(errorBanner = say(R.string.the_link_has_to_start_with_https)) }
             return
         }
         val fileName = c.modelStorage.sanitizeFileName(parsed.path.substringAfterLast('/').ifBlank { "custom_model" }).dropLast(".gguf".length)
@@ -1443,7 +1442,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sayTransferIsRunning() =
-        _state.update { it.copy(errorBanner = "Another model is still being added. Wait for it or cancel it in Library.") }
+        _state.update { it.copy(errorBanner = say(R.string.another_model_is_still_being_added_wait)) }
 
     fun resumeTransfer() {
         containerRef?.transfers?.resume()
@@ -1479,7 +1478,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (val res = c.loadModel(model, settings, runSmokeTest, isRestore)) {
             is ElvynResult.Ok -> {
                 _state.update {
-                    it.copy(statusBanner = "Loaded '${model.displayName}' in ${res.value.loadTimeMs} ms (${res.value.performanceProfile.label}, KV ${res.value.kvCacheType}).")
+                    it.copy(statusBanner = say(R.string.is_ready, model.displayName, profileName(res.value.performanceProfile)))
                 }
             }
             is ElvynResult.Err -> {
@@ -1518,8 +1517,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val clean = c.inferenceCoordinator.unloadModel("Explicit user unload.")
             c.repository.setActiveModel(null)
             _state.update {
-                if (clean) it.copy(statusBanner = "The model is out of memory. Your chats and memories stay.")
-                else it.copy(errorBanner = "The model may still take up memory. Close the app to be sure.")
+                if (clean) it.copy(statusBanner = say(R.string.the_model_is_closed_your_chats_and))
+                else it.copy(errorBanner = say(R.string.the_model_may_still_take_up_memory))
             }
             refreshAll()
         }
@@ -1554,14 +1553,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 c.inferenceCoordinator.unloadModel("Removed active model.")
             }
             if (!c.modelStorage.deleteModelFile(model.filePath)) {
-                _state.update { it.copy(errorBanner = "'${model.displayName}' could not be deleted from storage, so it stays in the list.") }
+                _state.update { it.copy(errorBanner = say(R.string.could_not_be_deleted_from_storage_so, model.displayName)) }
                 refreshAll()
                 return@launchIo
             }
             if (!done(c.repository.deleteInstalledModel(model.id))) return@launchIo
             c.deleteUnusedPhotoReaders()
             c.dropSavedChats() // they fit no other model
-            _state.update { it.copy(statusBanner = "Removed '${model.displayName}'. Your chats and memories stay.") }
+            _state.update { it.copy(statusBanner = say(R.string.removed_your_chats_and_memories_stay, model.displayName)) }
             refreshAll()
         }
     }
@@ -1589,8 +1588,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Everything on screen is gone, the open project and chat included. Keeping them would aim new chats at them.
             _state.value = ElvynUiState(
                 lastResetReport = report,
-                statusBanner = if (report.allClean) "Everything in the app was deleted." else "Not everything could be deleted. The report says what is left.",
-                errorBanner = if (report.allClean) null else "Some items of the app could not be deleted.",
+                statusBanner = if (report.allClean) say(R.string.everything_in_the_app_was_deleted) else say(R.string.not_everything_could_be_deleted_the_report),
+                errorBanner = if (report.allClean) null else say(R.string.some_items_of_the_app_could_not),
             )
             // Also after a reset with warnings: the old container has no database and no key any more.
             app.reinitializeAfterFactoryReset()
@@ -1611,21 +1610,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val mime = cr.getType(uri) ?: "application/octet-stream"
             val projectId = _state.value.activeProjectId
             val parsed = try {
-                val input = cr.openInputStream(uri) ?: throw IOException("the app that holds it did not open it")
+                val input = cr.openInputStream(uri) ?: throw IOException(say(R.string.the_app_that_holds_it_did_not))
                 when (val bytes = input.use { SafeFiles.readAtMost(it, LocalDocumentParser.MAX_FILE_BYTES) }) {
                     null -> c.documentParser.tooLarge(name, mime, projectId)
                     else -> c.documentParser.parseBytes(bytes, name, mime, projectId)
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(errorBanner = "Unable to read file: ${e.message}") }
+                _state.update { it.copy(errorBanner = say(R.string.the_file_could_not_be_read, e.message.orEmpty())) }
                 return@launchIo
             }
             if (!done(c.repository.insertDocumentWithChunks(parsed.record, parsed.chunks))) return@launchIo
             c.meanings.catchUp()
             val msg = if (parsed.record.parseStatus.name in setOf("OK", "PARTIAL")) {
-                "Indexed '$name': ${parsed.record.parseMessage}"
+                say(R.string.coco_can_read_now, name, parsed.record.parseMessage)
             } else {
-                "'$name' could not be read well: ${parsed.record.parseMessage}"
+                say(R.string.could_not_be_read_well, name, parsed.record.parseMessage)
             }
             _state.update {
                 if (parsed.record.parseStatus.name in setOf("OK", "PARTIAL")) it.copy(statusBanner = msg)
@@ -1659,7 +1658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 origin = "USER_EXPLICIT",
             )
             when (val res = c.toolExecutor.invoke(req)) {
-                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Receipt: ${res.value.resultJson.take(180)}") }
+                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = say(R.string.result, res.value.resultJson.take(180))) }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
             }
             refreshAll()
@@ -1671,7 +1670,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             val answer = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
             if (!c.repository.decideApproval(request.id, answer, c.clock.nowMs())) {
-                _state.update { it.copy(errorBanner = "This request was already answered or has expired.") }
+                _state.update { it.copy(errorBanner = say(R.string.this_request_was_already_answered_or_has)) }
             } else if (approve) {
                 val res = c.toolExecutor.invoke(
                     ToolCallRequest(
@@ -1686,11 +1685,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     explicitApprovalId = request.id,
                 )
                 when (res) {
-                    is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Approved & executed: ${res.value.summary}") }
+                    is ElvynResult.Ok -> _state.update { it.copy(statusBanner = say(R.string.done, res.value.summary)) }
                     is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
                 }
             } else {
-                _state.update { it.copy(statusBanner = "Rejected '${request.toolName}'.") }
+                _state.update { it.copy(statusBanner = say(R.string.rejected_2, request.toolName)) }
             }
             refreshAll()
         }
@@ -1741,9 +1740,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val finalTask = c.agentTaskRunner.runOrResume(taskId, planned)
             _state.update {
                 if (finalTask.state == AgentTaskState.COMPLETED) {
-                    it.copy(statusBanner = "The check of this workspace is done, all ${finalTask.currentStepIndex} steps.")
+                    it.copy(statusBanner = say(R.string.the_check_of_this_workspace_is_done, finalTask.currentStepIndex))
                 } else {
-                    it.copy(errorBanner = finalTask.errorMessage ?: "The task ended early: ${taskState(finalTask.state)}")
+                    it.copy(errorBanner = finalTask.errorMessage ?: say(R.string.the_task_ended_early, taskState(finalTask.state)))
                 }
             }
             refreshAll()
@@ -1771,7 +1770,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             saveDefaultSettingsSync(c, updated)
             _state.update {
-                it.copy(statusBanner = "${profile.label} is chosen. It works from the next time the model is loaded.")
+                it.copy(statusBanner = say(R.string.is_chosen_it_works_from_the_next, profileName(profile)))
             }
         }
     }
@@ -1780,7 +1779,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             saveDefaultSettingsSync(c, settings)
-            _state.update { it.copy(statusBanner = "The settings are saved.") }
+            _state.update { it.copy(statusBanner = say(R.string.the_settings_are_saved)) }
         }
     }
 
@@ -1806,7 +1805,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val KEY_READ_REPLIES = "read_replies_aloud"
         const val READ_EVERY_MS = 300L
         const val MEANING_AFTER_MS = 350L
-        const val NEW_CONVERSATION_TITLE = "New conversation"
 
         /** Far below what one database row can hold. A longer draft stays on screen and is only lost if the app is closed. */
         const val MAX_STORED_DRAFT_CHARS = 200_000

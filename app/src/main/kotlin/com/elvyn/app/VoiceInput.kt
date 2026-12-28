@@ -34,7 +34,7 @@ class VoiceInput(context: Context, private val onText: (String) -> Unit, private
             listen()
         } catch (_: Exception) { // the service can disappear between the check and the call
             mutableHearing.value = null
-            onProblem("Voice input does not work on this phone.")
+            onProblem(say(R.string.voice_input_does_not_work_on_this))
             null
         }
     }
@@ -98,11 +98,11 @@ class VoiceInput(context: Context, private val onText: (String) -> Unit, private
         /** Null when nothing went wrong, only nothing was said. */
         internal fun problem(error: Int): String? = when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT -> null
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Coco Pocket AI needs the microphone permission to hear you. Android's app settings can give it."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> say(R.string.coco_pocket_ai_needs_the_microphone_permission)
             ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE ->
-                "Android has no offline speech recognition for the phone's language yet. Android's settings can add it under Voice input."
-            SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The microphone is in use. Try again."
-            else -> "Android's speech recognition stopped (error $error)."
+                say(R.string.android_has_no_offline_speech_recognition_for)
+            SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> say(R.string.the_microphone_is_in_use_try_again)
+            else -> say(R.string.androids_speech_recognition_stopped_error, error)
         }
 
         // Added in Android 12, so the names are not there on older phones.

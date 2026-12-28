@@ -32,12 +32,12 @@ internal fun NightDialog(models: List<InstalledModel>, documents: Int, onConfirm
     AlertDialog(
         containerColor = Elvyn.Surface,
         onDismissRequest = onDismiss,
-        title = { Text("Answer this tonight?", color = Elvyn.Text) },
+        title = { Text(say(R.string.answer_this_tonight), color = Elvyn.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (models.isEmpty()) "None of your models fits into this phone's memory."
-                    else "The question waits until the phone is on its charger and nobody uses it. Then a big model can take its time, and you get a notification.",
+                    if (models.isEmpty()) say(R.string.none_of_your_models_fits_into_this)
+                    else say(R.string.the_question_waits_until_the_phone_is),
                     color = Elvyn.Dim,
                 )
                 for (model in models) {
@@ -52,16 +52,16 @@ internal fun NightDialog(models: List<InstalledModel>, documents: Int, onConfirm
                 }
                 if (documents > 0 && models.isNotEmpty()) {
                     SettingSwitch(
-                        if (documents == 1) "Read the whole document first" else "Read all $documents documents first",
+                        sayMany(R.plurals.read_documents_first, documents),
                         readAll, { readAll = it }, MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { chosen?.let { onConfirm(it, readAll) }; onDismiss() }, enabled = chosen != null) { Text("Leave it for tonight", color = Elvyn.Accent) }
+            TextButton(onClick = { chosen?.let { onConfirm(it, readAll) }; onDismiss() }, enabled = chosen != null) { Text(say(R.string.leave_it_for_tonight), color = Elvyn.Accent) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(say(R.string.cancel), color = Elvyn.Dim) } },
     )
 }
 
@@ -69,7 +69,7 @@ internal fun NightDialog(models: List<InstalledModel>, documents: Int, onConfirm
 @Composable
 internal fun NightNote(onCancel: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-        Text("Answered while the phone charges", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
-        TextButton(onClick = onCancel) { Text("Cancel", color = Elvyn.Dim) }
+        Text(say(R.string.answered_while_the_phone_charges), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+        TextButton(onClick = onCancel) { Text(say(R.string.cancel), color = Elvyn.Dim) }
     }
 }

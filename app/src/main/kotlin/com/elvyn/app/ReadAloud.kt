@@ -98,7 +98,7 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
         if (!works) {
             engine = null
             tts.shutdown()
-            return fail("This phone has no voice to read with. Android's settings have one under Text-to-speech.")
+            return fail(say(R.string.this_phone_has_no_voice_to_read))
         }
         ready = true
         tts.setAudioAttributes(attributes)
@@ -119,11 +119,11 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
         val voice = pickVoice(tts, language)
         if (voice == null) {
             val name = Locale.forLanguageTag(language ?: Locale.getDefault().language).getDisplayLanguage(Locale.ENGLISH)
-            return fail("This phone has no offline voice for $name. Android's settings can add one under Text-to-speech.")
+            return fail(say(R.string.this_phone_has_no_offline_voice_for, name))
         }
         tts.voice = voice
         for (piece in SpokenText.pieces(text, TextToSpeech.getMaxSpeechInputLength() - 1)) {
-            if (tts.speak(piece, TextToSpeech.QUEUE_ADD, null, "$number") != TextToSpeech.SUCCESS) return fail("The voice of this phone does not answer.")
+            if (tts.speak(piece, TextToSpeech.QUEUE_ADD, null, "$number") != TextToSpeech.SUCCESS) return fail(say(R.string.the_voice_of_this_phone_does_not))
             queued++
         }
     }

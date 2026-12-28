@@ -10,6 +10,8 @@ import java.io.IOException
 import java.io.InputStream
 
 class SafeFilesTest {
+    init { TestTexts.useEnglish() }
+
     private val bytes = ByteArray(200_000) { it.toByte() }
 
     @Test

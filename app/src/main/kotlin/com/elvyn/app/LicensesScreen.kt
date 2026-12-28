@@ -35,8 +35,8 @@ fun LicensesScreen(onBack: () -> Unit) {
     ) {
         item(key = "title") {
             ScreenTitle(
-                title = "Open-source licences",
-                subtitle = "What Coco Pocket AI is built with. Tap a name to read its licence. Models have their own, shown before each download.",
+                title = say(R.string.open_source_licences),
+                subtitle = say(R.string.what_coco_pocket_ai_is_built_with),
                 onBack = onBack,
             )
         }

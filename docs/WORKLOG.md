@@ -365,3 +365,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | About 200 texts reworded, `Words`, `Details`, `sizeText`; sizes in GB and MB as in Android's settings; `scripts/plain_words.py` in the static checks | - | ADR-044. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android; static checks | 0 | 222, all pass, 4 of them new. |
 | Device | `adb` not available | - | No phone run, and nobody has looked at the new layout yet. |
+
+## 2026-12-28 — More Languages
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | About 590 texts moved from the code to `strings.xml`; `say` and `sayMany`; Hindi and Malayalam as drafts; Android's language choice for one app | - | ADR-045. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android; static checks | 0 | All pass, 3 of them new; the texts of the tests come from the same file as those of the app. |
+| Device | `adb` not available | - | No phone run. The self-test in CI opens two screens in each language. |

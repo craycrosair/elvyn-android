@@ -26,11 +26,11 @@ internal object SafeFiles {
      * but an exact copy throws (AUD-017).
      */
     fun writeAndCheck(bytes: ByteArray, openOutput: () -> OutputStream?, openInput: () -> InputStream?) {
-        val output = openOutput() ?: throw IOException("the chosen place could not be opened for writing")
+        val output = openOutput() ?: throw IOException(say(R.string.the_chosen_place_could_not_be_opened))
         output.use { it.write(bytes) }
         val written = openInput()?.use { readAtMost(it, bytes.size) }
         if (written == null || !written.contentEquals(bytes)) {
-            throw IOException("the file could not be read back correctly. Do not rely on it; choose another place")
+            throw IOException(say(R.string.the_file_could_not_be_read_back))
         }
     }
 }

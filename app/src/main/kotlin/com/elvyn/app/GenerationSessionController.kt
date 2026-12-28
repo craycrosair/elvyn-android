@@ -140,7 +140,7 @@ class GenerationSessionController(
         nextTurns: ((reply: String) -> List<PromptTurn>)? = null,
     ): ElvynResult<Unit> = synchronized(turnLock) {
         if (currentTurn.value !== slot || !slot.started.compareAndSet(false, true)) {
-            return@synchronized ElvynResult.Err(ElvynError.Conflict("This reply was cancelled before it started."))
+            return@synchronized ElvynResult.Err(ElvynError.Conflict(say(R.string.this_reply_was_cancelled_before_it_started)))
         }
         val placeholderId = ids.newId("msg")
         val startedAt = clock.nowMs()
@@ -167,7 +167,7 @@ class GenerationSessionController(
         val placeholderInsert = save(placeholder, updateActiveLeaf = true)
         if (placeholderInsert is ElvynResult.Err) {
             currentTurn.compareAndSet(slot, null)
-            return@synchronized ElvynResult.Err(ElvynError.DatabaseError("The reply could not be stored: ${placeholderInsert.error.message}"))
+            return@synchronized ElvynResult.Err(ElvynError.DatabaseError(say(R.string.the_reply_could_not_be_stored, placeholderInsert.error.message)))
         }
 
         // Reading ahead helps only the message it was meant for. Any other prompt should not wait for it.
@@ -232,10 +232,10 @@ class GenerationSessionController(
                             ) {
                                 finalStatus = MessageStatus.INCOMPLETE
                                 errorMsg = when (ev.finishReason) {
-                                    GenerationFinishReason.CONTEXT_LIMIT -> "The reply stopped because this chat is full. Start a new chat to go on."
-                                    GenerationFinishReason.TIMEOUT -> "The reply stopped because it took too long."
-                                    GenerationFinishReason.TOO_HOT -> "The reply stopped because the phone is too hot. Let it cool down, then ask for the rest."
-                                    else -> "The reply reached its longest length. Ask for the next part."
+                                    GenerationFinishReason.CONTEXT_LIMIT -> say(R.string.the_reply_stopped_because_this_chat_is)
+                                    GenerationFinishReason.TIMEOUT -> say(R.string.the_reply_stopped_because_it_took_too)
+                                    GenerationFinishReason.TOO_HOT -> say(R.string.the_reply_stopped_because_the_phone_is)
+                                    else -> say(R.string.the_reply_reached_its_longest_length_ask)
                                 }
                             }
                             synchronized(bufLock) {
@@ -262,7 +262,7 @@ class GenerationSessionController(
                 finalStatus = MessageStatus.CANCELLED
             } catch (e: Exception) {
                 finalStatus = MessageStatus.ERROR
-                errorMsg = e.message ?: "Unexpected generation error."
+                errorMsg = e.message ?: say(R.string.unexpected_generation_error)
             }
 
             val (finalAnswer, finalThinking) = synchronized(bufLock) {
@@ -271,9 +271,9 @@ class GenerationSessionController(
             if (finalAnswer.isBlank()) {
                 // Kept out of later prompts: only complete and incomplete replies count as part of the chat.
                 if (finalStatus == MessageStatus.COMPLETE) {
-                    errorMsg = "The model returned an empty reply. Tap Regenerate to try again."
+                    errorMsg = say(R.string.the_model_returned_an_empty_reply_tap)
                 } else if (finalStatus == MessageStatus.INCOMPLETE && finalThinking != null) {
-                    errorMsg = "The reply reached its limit while the model was still thinking. Raise the output limit in Settings or tap Regenerate."
+                    errorMsg = say(R.string.the_reply_reached_its_limit_while_the)
                 }
                 if (finalStatus != MessageStatus.CANCELLED) finalStatus = MessageStatus.ERROR
             }
@@ -286,7 +286,7 @@ class GenerationSessionController(
             )
             // The placeholder already made this reply the end of the chat. Doing it again would undo a branch picked meanwhile.
             val saved = save(finalMsg, updateActiveLeaf = false)
-            if (saved is ElvynResult.Err) errorMsg = "The reply could not be saved: ${saved.error.message}"
+            if (saved is ElvynResult.Err) errorMsg = say(R.string.the_reply_could_not_be_saved, saved.error.message)
             dirty.set(false)
             currentTurn.compareAndSet(slot, null)
             _state.value = ActiveGenerationSnapshot(
