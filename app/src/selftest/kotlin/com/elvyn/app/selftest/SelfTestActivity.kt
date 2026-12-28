@@ -14,7 +14,9 @@ import com.elvyn.app.ElvynContainer
 import com.elvyn.app.ElvynUiState
 import com.elvyn.app.MainViewModel
 import com.elvyn.app.ModelSharing
+import com.elvyn.app.PhoneSpeaker
 import com.elvyn.app.Photos
+import com.elvyn.app.ReadAloud
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.DocumentParseStatus
 import com.elvyn.core.common.GenerationSettings
@@ -237,6 +239,13 @@ class SelfTestActivity : ComponentActivity() {
 
     /** Downloads the real file of 200 MB, lets it speak, and removes it again. The emulator is far slower than a phone. */
     private suspend fun naturalVoice() {
+        step("a very short sound is heard to its end") {
+            val speaker = PhoneSpeaker(ReadAloud.SPEECH)
+            val heard = withContext(Dispatchers.IO) { List(2) { speaker.play(FloatArray(4_410) { i -> if (i / 50 % 2 == 0) 0.1f else -0.1f }, 44_100); speaker.finish() } }
+            speaker.close()
+            check(heard.all { it }) { "$heard" }
+            "$heard"
+        }
         step("Coco's own voice downloads and speaks to the end") {
             ui { vm.clearBanners(); vm.getNaturalVoice() }
             await(300) { (it.hasNaturalVoice && it.transfer == null) || it.errorBanner != null }.let { check(it.hasNaturalVoice) { it.errorBanner.orEmpty() } }

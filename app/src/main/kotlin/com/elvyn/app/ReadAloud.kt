@@ -100,7 +100,7 @@ class ReadAloud(
     @Synchronized
     private fun takeOver(turn: Int, texts: List<String>) {
         if (turn != number) return
-        queued = 0
+        queued -= texts.size // another one may have come in since
         waiting.addAll(0, texts)
         next()
     }

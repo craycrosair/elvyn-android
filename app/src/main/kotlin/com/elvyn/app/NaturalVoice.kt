@@ -16,8 +16,8 @@ import kotlin.concurrent.thread
 interface Speaker {
     fun play(sound: FloatArray, rate: Int)
 
-    /** Returns when everything was heard. */
-    fun finish()
+    /** Returns true when everything was heard, and false when it was not. */
+    fun finish(): Boolean
     fun stop()
 
     /** Gives the output back until the next [play]. */
@@ -55,8 +55,8 @@ class NaturalVoice(
     @Volatile private var broken = false
     @Volatile private var closed = false
 
-    // Touched only on the thread that makes the sound.
-    private var rate: Int? = null
+    // Changed only on the thread that makes the sound.
+    @Volatile private var rate: Int? = null
     private var steps = STEPS
 
     val isReady: Boolean get() = file.exists()
@@ -218,18 +218,23 @@ class PhoneSpeaker(private val attributes: AudioAttributes) : Speaker {
         }
     }
 
-    override fun finish() {
+    override fun finish(): Boolean {
         val at = stops
-        val out = track ?: return
+        val out = track ?: return false
+        val end = written
+        // Android starts to play only once its buffer was full, so a short "Yes." would never be heard.
+        val missing = out.bufferSizeInFrames - end
+        if (missing > 0) play(FloatArray(missing.toInt()), out.sampleRate)
         var heard = -1
         var still = 0
         while (at == stops && still < 20) { // a second without progress means that nothing plays any more
             val now = out.playbackHeadPosition
-            if (now >= written) return
+            if (now >= end) return true
             still = if (now == heard) still + 1 else 0
             heard = now
             Thread.sleep(50)
         }
+        return false
     }
 
     override fun stop() {

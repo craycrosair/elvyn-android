@@ -44,7 +44,7 @@ class NaturalVoiceTest {
         val played: MutableList<Int> = Collections.synchronizedList(ArrayList<Int>())
         @Volatile var finishes = 0
         override fun play(sound: FloatArray, rate: Int) { played += sound.count { it != 0f } }
-        override fun finish() { finishes++ }
+        override fun finish(): Boolean { finishes++; return true }
         override fun stop() = Unit
         override fun close() = Unit
     }
