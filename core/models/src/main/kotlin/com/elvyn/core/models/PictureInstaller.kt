@@ -4,6 +4,7 @@ import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.PictureParts
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 /** The two files that the engine makes pictures with. They exist together or not at all. */
@@ -51,7 +52,12 @@ internal class PictureInstaller(
 
         onProgress(TransferProgress(parts.totalBytes, parts.totalBytes, "PREPARING"))
         into.delete()
-        val problem = with(parts) { prepare.prepare(partOf(words), partOf(letters), partOf(painter), partOf(checker), into) }
+        val problem = try {
+            with(parts) { prepare.prepare(partOf(words), partOf(letters), partOf(painter), partOf(checker), into) }
+        } catch (e: CancellationException) {
+            into.delete() // the user took it back, and the engine finished all the same
+            throw e
+        }
         if (problem != null || !into.isReady) {
             into.delete()
             return ElvynResult.Err(ElvynError.CorruptModel("The picture maker could not be set up. ${problem.orEmpty()}".trim()))

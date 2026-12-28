@@ -4,6 +4,7 @@ import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.PictureParts
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,5 +82,13 @@ class PictureInstallerTest {
         installer(lost = "painter").install(parts) {}
         installer().discard(parts)
         assertEquals(0, downloads.list()!!.size)
+    }
+
+    @Test
+    fun `a cancel at the last moment installs nothing and keeps the download`() = runBlocking {
+        val installer = installer { _, _, _, _, to -> to.words.writeText("w"); to.painter.writeText("p"); throw CancellationException() }
+        assertTrue(runCatching { installer.install(parts) {} }.exceptionOrNull() is CancellationException)
+        assertFalse(into.isReady)
+        assertEquals(4, downloads.list()!!.size)
     }
 }
