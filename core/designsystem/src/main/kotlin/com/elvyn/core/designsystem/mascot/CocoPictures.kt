@@ -35,7 +35,7 @@ import com.elvyn.core.designsystem.R
 import kotlin.math.roundToInt
 
 /** Coco from head to toe, for screens with room. [width] is for a height of 1. */
-enum class CocoPose(@DrawableRes internal val picture: Int, internal val width: Float) {
+enum class CocoPose(@param:DrawableRes internal val picture: Int, internal val width: Float) {
     WAVING(R.drawable.coco_waving, 331f / 640f),
     READING(R.drawable.coco_reading, 383f / 640f),
     ASLEEP(R.drawable.coco_asleep, 473f / 640f),

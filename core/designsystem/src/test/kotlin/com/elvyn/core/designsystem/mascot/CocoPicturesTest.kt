@@ -24,7 +24,7 @@ class CocoPicturesTest {
         while (at + 8 <= bytes.limit()) {
             val name = String(ByteArray(4) { bytes.get(at + it) }, Charsets.US_ASCII)
             val length = bytes.getInt(at + 4)
-            found[name] = bytes.duplicate().order(ByteOrder.LITTLE_ENDIAN).position(at + 8).slice().order(ByteOrder.LITTLE_ENDIAN)
+            found[name] = ByteBuffer.wrap(bytes.array().copyOfRange(at + 8, at + 8 + length)).order(ByteOrder.LITTLE_ENDIAN)
             at += 8 + length + (length and 1)
         }
         return found
@@ -32,7 +32,8 @@ class CocoPicturesTest {
 
     private fun size(name: String): Pair<Int, Int> {
         val head = parts(pictures.getValue(name)).getValue("VP8X")
-        return (head.getInt(4) and 0xFFFFFF) + 1 to ((head.getInt(7) and 0xFFFFFF)) + 1
+        fun three(at: Int) = (0..2).sumOf { (head.get(at + it).toInt() and 0xFF) shl (8 * it) }
+        return three(4) + 1 to three(7) + 1
     }
 
     @Test
