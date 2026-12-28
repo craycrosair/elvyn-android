@@ -174,6 +174,16 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-041 — Actions That Wait For A Tap
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
+- **Decision:** "Remind me at 6 to call mom", "Set a timer for 10 minutes", "Wake me at 6", "Add dentist on 14 January at 4:30 pm to my calendar" and sums such as "17% of 2340" bring up a card above the message field. It says in full what would be set. A tap opens the phone's own clock or calendar with everything filled in. A sum is worked out at once, shown, and given to the model, which often gets sums wrong.
+- **Found by rules, not by the model:** The same words always give the same card, it costs no memory and no time, and it works before a model is loaded. A small model would invent times. The rules read only what the user typed, from its first word on, in one line. A document, a pasted text or a reply can therefore never bring up an action.
+- **The phone's own apps keep it:** An alarm rings after a restart and while this app is closed, without a permission for exact alarms and without anything running in the background. A clock app takes no date, so anything more than 24 hours away goes to the calendar.
+- **Honest:** The model is told that nothing is set until the user taps. After the tap the app does not know what was saved in the other app, and does not say that it was. The activity log notes which kind of app was opened, not what for.
+- **Privacy:** The words of the reminder go to the clock or calendar app. A calendar may copy them to its account. That happens only after the tap, and the calendar shows them first.
+- **Limits:** English only. "Tomorrow at 3" is taken as the afternoon and "tomorrow at 9" as the morning; the card shows which. Answers from files are the document search that was there before.
+- **Rejected:** Letting the model call tools by itself (too unreliable at this size, and a document could ask it to), and alarms of our own (another permission, a receiver for restarts, and phones that stop background apps).
+
 ### ADR-040 — The App Is Called Coco Pocket AI
 - **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Change app name to Coco pocket ai"; host-tested; upgrade on the emulator in CI; phone pending).
 - **Decision:** Everything a person sees or hears says Coco Pocket AI for the app and Coco for the assistant: launcher, onboarding, chat, Settings, dialogs, notifications, errors, screen reader texts, the assistant's own instructions, and the name of a new backup file. "Hey Coco, forget that …" works, and "Hey Elvyn, …" still does.

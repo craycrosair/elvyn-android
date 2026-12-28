@@ -125,6 +125,9 @@ fun ChatScreen(
     onToggleReadAloud: (ChatMessage) -> Unit,
     mayAddPhoto: () -> Boolean,
     onAddPhoto: (uri: Uri, fromCamera: Boolean) -> Unit,
+    onOfferedOpened: (OfferedAction) -> Unit,
+    onNoAppForOffered: () -> Unit,
+    onDismissOffered: () -> Unit,
     onRemovePhoto: (String) -> Unit,
     loadPhoto: suspend (String) -> ByteArray?,
     onDownloadPhotoReader: (Sight.NeedsReader) -> Unit,
@@ -453,6 +456,9 @@ fun ChatScreen(
             }
         }
 
+        state.offered?.takeIf { it.chat == state.activeConversationId }?.let { offer ->
+            OfferedActionCard(offer.action, onOpened = { onOfferedOpened(offer) }, onNoApp = onNoAppForOffered, onDismiss = onDismissOffered)
+        }
         DraftPhotoRow(state.draftPhotos, onRemovePhoto)
 
         // Clean multi-line ChatGPT/Claude-inspired composer using readable natural typography

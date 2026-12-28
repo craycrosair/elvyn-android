@@ -62,6 +62,8 @@ import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.WorkModes
 import com.elvyn.core.security.ExportCrypto
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -102,6 +104,8 @@ data class ElvynUiState(
     val findsMeaning: Boolean = false,
     /** Messages that say something like the searched words without holding them. */
     val similarResults: List<MessageHit> = emptyList(),
+    /** What the phone can do about the last message. It waits for a tap. */
+    val offered: OfferedAction? = null,
     /** Set when a photo was wanted and the model needs one more file to see it. */
     val photoReaderRequest: Sight.NeedsReader? = null,
     val messages: List<ChatMessage> = emptyList(),
@@ -862,6 +866,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dismissOffered() = _state.update { it.copy(offered = null) }
+
+    /** The clock or calendar app was opened with [done]. What the user does there is not known. */
+    fun offeredOpened(done: OfferedAction) {
+        dismissOffered()
+        // Without what it is about, which stays in the chat.
+        launchIo { containerRef?.recordAudit("ACTION", "OPENED_" + done.action.javaClass.simpleName.uppercase(), "INFO", "Handed to the phone's own app after a tap") }
+    }
+
+    fun noAppForOffered() = showProblem("This phone has no clock or calendar app that takes this.")
+
     fun removeDraftPhoto(id: String) = _state.update { s -> s.copy(draftPhotos = s.draftPhotos.filterNot { it.id == id }) }
 
     /** The stored copy of a photo in the chat. */
@@ -982,7 +997,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (modelToLoad != null) _state.update { it.copy(loadingMode = mode) }
         if (!regenerate) {
             updateComposerDraft("")
-            _state.update { it.copy(draftPhotos = emptyList()) }
+            _state.update { it.copy(draftPhotos = emptyList(), offered = null) }
         }
 
         launchIo {
@@ -1085,12 +1100,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repo.insertMessage(userMsg.copy(memoryReceipts = memOutcome.receipts), updateActiveLeaf = false)
         }
 
+        val action = ActionFinder.find(text, LocalDateTime.now())
         _state.update {
             // Someone who opened another chat meanwhile stays there.
             val here = it.activeConversationId == before.activeConversationId
             it.copy(
                 activeConversationId = if (here) convId else it.activeConversationId,
                 messages = if (here) shown else it.messages,
+                offered = action?.let { found -> OfferedAction(convId, found) },
                 errorBanner = null,
                 statusBanner = if (forgetNotice != null) {
                     forgetNotice
@@ -1171,6 +1188,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             modeInstructions = convSettings.workMode?.let(WorkModes::instructions),
             pinnedMemoryBlock = pinnedHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
             photos = photosHere,
+            appNote = if (withFinds) action?.let { ActionWords.forModel(it, LocalDate.now()) }.orEmpty() else "",
         ).let { if (sees) it else it.copy(turns = it.turns.withoutPhotos()) }
 
         val assembled = assemble(text, userMsg.photoIds, recentTurns, withFinds = true)
