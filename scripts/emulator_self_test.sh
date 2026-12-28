@@ -75,7 +75,7 @@ ui_checks() {
     expect "Back returns to the chat" back "Message for Elvyn" || failed=1
 
     tap back "Message for Elvyn" || failed=1
-    adb shell input text "Count%sfrom%s1%sto%s200,%sone%snumber%son%seach%sline."
+    adb shell input text "Count%sfrom%s1%sto%s900,%sone%snumber%son%seach%sline."
     sleep 1; screen typed
     tap typed "Send message" || failed=1
     sleep 12
@@ -85,12 +85,42 @@ ui_checks() {
     if cmp -s "$OUT/reply-early.png" "$OUT/reply-later.png"; then echo "FAIL a reply moves on screen while it is written"; failed=1
     else echo "PASS a reply moves on screen while it is written"; fi
     adb shell input keyevent KEYCODE_BACK # closes the keyboard
+    leaves_while_replying || failed=1
+    return $failed
+}
+
+service_runs() { adb shell dumpsys activity services "$PKG" | grep -A25 "ReplyService" | grep "isForeground=true" > /dev/null; }
+notified() { adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 | grep -F "$1" > /dev/null; }
+
+# Android 14 stops an app about ten seconds after it left the screen. The reply must end all the same (T-059).
+leaves_while_replying() {
+    local waited=0 failed=0
+    adb shell input keyevent KEYCODE_HOME; sleep 3
+    if service_runs && notified "Elvyn is writing your reply"; then echo "PASS a reply goes on after the app was left"
+    else echo "FAIL a reply goes on after the app was left"; failed=1; fi
+    adb shell input keyevent KEYCODE_SLEEP
+    until notified "Your reply is ready" || notified "A reply stopped early"; do
+        sleep 5; waited=$((waited + 5))
+        if [ "$waited" -ge 400 ]; then break; fi
+    done
+    if [ "$waited" -lt 400 ] && [ "$waited" -ge 15 ]; then echo "PASS it ended after $waited s with the screen off, and a notification says so"
+    else echo "FAIL the reply did not end in the background ($waited s)"; failed=1; fi
+    if service_runs; then echo "FAIL nothing keeps running after the reply"; failed=1; else echo "PASS nothing keeps running after the reply"; fi
+    adb shell dumpsys activity services "$PKG" > "$OUT/services.txt"
+    adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 > "$OUT/notifications.txt" || true
+    adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 3
+    screen returned
+    if notified "Your reply is ready"; then echo "FAIL opening the app clears the notification"; failed=1
+    else echo "PASS opening the app clears the notification"; fi
+    expect "the chat is there again" returned "Message for Elvyn" || failed=1
     return $failed
 }
 
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 run_phase first 2400 || result=1
 
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null

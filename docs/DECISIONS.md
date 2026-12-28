@@ -173,3 +173,11 @@
 - **Why:** The Library assumed 12 GB on every phone, so it called models comfortable that the loader refused after a download of several GB (BUG-055).
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses Qwen3.5 2B, Qwen2.5 Coder 1.5B and Qwen3 1.7B abliterated. The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
+
+### ADR-033 — A Reply Finishes When The User Leaves
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending). Changes ADR-031, which allowed no service for anything but transfers.
+- **Decision:** `ReplyService`, a foreground service of the type `specialUse`, starts when the app leaves the screen while a message is prepared or answered. It holds the processor awake, shows "Elvyn is writing your reply" with Stop, and ends with the reply or when the app is opened. A second notification says that the reply is ready or stopped early. While a reply is written and the app is on screen, the screen stays on.
+- **Why:** Replies on a phone take from ten seconds to minutes. Android 14 and later stop an app about ten seconds after it left the screen, so the reply stood still until the app was opened again, and was lost when Android closed the app meanwhile.
+- **Privacy:** Neither the question nor the reply is in a notification, because other apps can be allowed to read those. The service opens no connection.
+- **Consequences:** One more permission, `FOREGROUND_SERVICE_SPECIAL_USE`, which gives access to nothing. Google Play asks for a reason for this type; it is in the manifest. Without the permission for notifications the reply goes on just the same, but nothing says that it is ready. Nothing runs when no reply is due, so an idle model in the background costs no more than before.
+- **Rejected:** `shortService` (ends after three minutes, and slow phones need longer), `dataSync` (made for transfers and limited to six hours a day), and starting the service with every message (a notification for each reply that the user is watching).

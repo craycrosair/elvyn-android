@@ -11,6 +11,7 @@
 - **Database:** schema version 3 (ADR-022). Upgrading is tested with real SQLCipher files on the emulator.
 - **Downloads:** go on when the app is left, closed or killed (ADR-031, T-057). The owner found the defect in the first run on the phone (BUG-054); the fix has not run there.
 - **Any phone:** one memory rule (`ModelFit`) decides what is offered, what a mode uses and what is loaded (ADR-032, BUG-055). Not run on a phone.
+- **Replies:** finish after the app was left or the phone locked, with a notification (ADR-033, BUG-056). Not run on a phone.
 - **Blocked:** speed, heat, memory and layout on the phone; signing and publishing need owner approval.
 - **Next:** [NEXT_WORK](NEXT_WORK.md). **Findings:** [CODE_AUDIT_MATRIX](CODE_AUDIT_MATRIX.md). **Builds:** [BUILD_AND_RELEASE](BUILD_AND_RELEASE.md).
 

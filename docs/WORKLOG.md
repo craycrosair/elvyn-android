@@ -265,3 +265,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | `ModelFit`, `LastExit`, `WorkModes.standIns`, Library, introduction and download question | - | ADR-032. |
 | Tests | Unit tests outside the Android build | 0 | All pass. A first version claimed more than the rule keeps; the test over all phone sizes caught it. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Replies That Finish When You Leave (BUG-056)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `ReplyService`, `GenerationSessionController`, `MainActivity`, manifest | - | ADR-033. |
+| Tests | Unit tests outside the Android build | 0 | All pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run. |

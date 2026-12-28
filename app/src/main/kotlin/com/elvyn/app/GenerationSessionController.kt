@@ -18,12 +18,15 @@ import com.elvyn.core.inference.GenerationEvent
 import com.elvyn.core.inference.InferenceCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 data class ActiveGenerationSnapshot(
     val isGenerating: Boolean = false,
@@ -33,6 +36,8 @@ data class ActiveGenerationSnapshot(
     val streamingAnswer: String = "",
     val streamingThinking: String = "",
     val errorMessage: String? = null,
+    /** How the reply ended, or null while it is written. */
+    val endedAs: MessageStatus? = null,
     val revision: Long = 0L,
 )
 
@@ -79,7 +84,11 @@ class GenerationSessionController(
 
     /** The turn that is being prepared or answered. Only one can exist, whoever asks and from whichever thread. */
     private val turnLock = Any()
-    private val currentTurn = AtomicReference<TurnSlot?>(null)
+    private val currentTurn = MutableStateFlow<TurnSlot?>(null)
+
+    /** Whether a message is being prepared or answered. The model may still be loading for it. */
+    val isBusy: Flow<Boolean> = currentTurn.map { it != null }.distinctUntilChanged()
+    val isBusyNow: Boolean get() = currentTurn.value != null
 
     /** Permission to answer one message. Give it back with [releaseTurn] when no reply was started. */
     class TurnSlot internal constructor() {
@@ -130,7 +139,7 @@ class GenerationSessionController(
         memoryReceipts: List<PersistenceReceipt>,
         nextTurns: ((reply: String) -> List<PromptTurn>)? = null,
     ): ElvynResult<Unit> = synchronized(turnLock) {
-        if (currentTurn.get() !== slot || !slot.started.compareAndSet(false, true)) {
+        if (currentTurn.value !== slot || !slot.started.compareAndSet(false, true)) {
             return@synchronized ElvynResult.Err(ElvynError.Conflict("This reply was cancelled before it started."))
         }
         val placeholderId = ids.newId("msg")
@@ -288,6 +297,7 @@ class GenerationSessionController(
                 streamingAnswer = "",
                 streamingThinking = "",
                 errorMessage = errorMsg,
+                endedAs = finalStatus,
                 revision = clock.nowMs(),
             )
             if (nextTurns != null && finalStatus != MessageStatus.ERROR && finalAnswer.isNotBlank()) {
@@ -295,7 +305,7 @@ class GenerationSessionController(
                     val next = nextTurns(finalAnswer)
                     val work = synchronized(turnLock) {
                         // A message that is already on its way will read this text itself.
-                        if (currentTurn.get() != null || endingJob === coroutineContext[Job]) return@launch
+                        if (currentTurn.value != null || endingJob === coroutineContext[Job]) return@launch
                         readingAhead = next
                         coordinator.readAhead(next, settings)
                     }
@@ -323,6 +333,20 @@ class GenerationSessionController(
         coordinator.cancelGeneration()
     }
 
+    /** Also takes back a message that is still waiting for its model, which [cancelGeneration] does not. */
+    fun stopTurn() {
+        synchronized(turnLock) { currentTurn.value?.let(::releaseTurn) }
+        coordinator.cancelGeneration()
+    }
+
+    /** Returns when no message is being prepared or answered. Null when it got no reply at all. */
+    suspend fun awaitEndOfTurn(): ActiveGenerationSnapshot? {
+        val before = state.value
+        isBusy.first { !it }
+        val after = state.first { !it.isGenerating }
+        return after.takeIf { it !== before }
+    }
+
     /**
      * Cancels active generation and waits for the DB finalization coroutine to exit before
      * callers close SQLCipher or checkpoint WAL (prevents post-close database writes).
@@ -330,7 +354,7 @@ class GenerationSessionController(
     suspend fun cancelAndAwait() {
         // A message that is still being prepared loses its claim, so it cannot start a reply after this returns.
         synchronized(turnLock) {
-            currentTurn.get()?.let(::releaseTurn)
+            currentTurn.value?.let(::releaseTurn)
             endingJob = activeJob
         }
         coordinator.cancelGeneration()

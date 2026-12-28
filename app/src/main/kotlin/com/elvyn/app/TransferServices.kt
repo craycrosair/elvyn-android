@@ -240,7 +240,7 @@ class CancelTransferReceiver : BroadcastReceiver() {
     }
 }
 
-private val Service.elvyn get() = application as ElvynApplication
+internal val Service.elvyn get() = application as ElvynApplication
 
 private suspend fun ElvynApplication.awaitContainer(): ElvynContainer? =
     (containerState.first { it !is ContainerInitState.Initializing } as? ContainerInitState.Ready)?.container
@@ -273,6 +273,18 @@ suspend fun awaitConnection(context: Context) {
     }
 }
 
+internal fun Context.mayNotify(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+/** Brings the app back as it was, like a tap on its icon. */
+internal fun Context.openApp(): PendingIntent = PendingIntent.getActivity(
+    this,
+    0,
+    Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    PendingIntent.FLAG_IMMUTABLE,
+)
+
 class TransferNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java).apply {
         createNotificationChannel(NotificationChannel(CHANNEL, "Model downloads", NotificationManager.IMPORTANCE_LOW))
@@ -301,9 +313,7 @@ class TransferNotifications(private val context: Context) {
 
     /** Only for someone who is not looking at the app, where the same words are on screen. */
     fun finished(outcome: TransferOutcome) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        if (!context.mayNotify()) return
         val general = if (outcome.isError) "Adding a model stopped" else "A model was added"
         manager.notify(
             FINISHED_ID,
@@ -317,15 +327,7 @@ class TransferNotifications(private val context: Context) {
 
     private fun builder() = Notification.Builder(context, CHANNEL)
         .setSmallIcon(android.R.drawable.stat_sys_download_done)
-        .setContentIntent(
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE,
-            ),
-        )
+        .setContentIntent(context.openApp())
         .setOnlyAlertOnce(true)
 
     private fun cancelIntent() = PendingIntent.getBroadcast(

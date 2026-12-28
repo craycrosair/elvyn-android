@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Only while ELVYN writes a reply that the user is waiting for and the app is not on screen (ADR-033). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <!-- Only for adding a model: a download the user started goes on while the app is not on screen (ADR-031). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -46,6 +49,17 @@
             android:name=".TransferService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".ReplyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Finishes the reply that an AI model on this phone is writing for the user, who has left the app or locked the phone. It has no network access and ends with the reply." />
+        </service>
+        <receiver
+            android:name=".StopReplyReceiver"
+            android:exported="false" />
         <receiver
             android:name=".CancelTransferReceiver"
             android:exported="false" />

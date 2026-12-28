@@ -63,6 +63,11 @@ class ElvynApplication : Application() {
         if (!isInForeground) TransferNotifications(this).finished(outcome)
     }
 
+    /** The same for a reply that ended while the app was not on screen. */
+    fun announceReply(reply: ActiveGenerationSnapshot?) {
+        if (!isInForeground) replyNotice(reply)?.let(ReplyNotifications(this)::ended)
+    }
+
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -76,6 +81,8 @@ class ElvynApplication : Application() {
                 if (becameForeground) {
                     container?.inferenceCoordinator?.onAppForegroundChanged(true)
                     container?.transfers?.onAppVisible()
+                    ReplyService.stop(this@ElvynApplication)
+                    ReplyNotifications(this@ElvynApplication).clear()
                 }
             }
             override fun onActivityResumed(activity: Activity) = Unit
@@ -87,6 +94,7 @@ class ElvynApplication : Application() {
                 }
                 if (becameBackground) {
                     container?.inferenceCoordinator?.onAppForegroundChanged(false)
+                    if (container?.generationController?.isBusyNow == true) ReplyService.start(this@ElvynApplication)
                 }
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
