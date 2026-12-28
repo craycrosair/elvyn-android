@@ -65,6 +65,7 @@ PY
 
 type_text() { # name for the screen, text without quotes. Word by word, because a slow emulator loses letters of a long text.
     local word try
+    adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; adb shell input keyevent KEYCODE_DEL # what an earlier try left
     for word in $2; do adb shell input text "${word}%s"; done
     for try in 1 2 3 4 5 6; do
         sleep 1; screen "$1"
