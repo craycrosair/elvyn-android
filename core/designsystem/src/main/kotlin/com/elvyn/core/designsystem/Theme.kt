@@ -219,8 +219,8 @@ fun PrimaryAction(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
+            maxLines = 2, // words of other languages can be long
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -250,8 +250,8 @@ fun QuietAction(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
+            maxLines = 2, // words of other languages can be long
             overflow = TextOverflow.Ellipsis,
         )
     }

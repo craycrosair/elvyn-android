@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.elvyn.core.designsystem.Elvyn
@@ -457,7 +458,7 @@ class MainActivity : ComponentActivity() {
                                             verticalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
                                             GlyphIcon(dest.glyph, tint, size = 20.dp)
-                                            Text(say(dest.label), style = MaterialTheme.typography.labelMedium, color = tint)
+                                            Text(say(dest.label), style = MaterialTheme.typography.labelMedium, color = tint, textAlign = TextAlign.Center)
                                         }
                                     }
                                 }
