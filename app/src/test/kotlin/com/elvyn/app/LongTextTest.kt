@@ -63,6 +63,20 @@ class LongTextTest {
     }
 
     @Test
+    fun whatTheModelOverlooksIsFoundByItsWords() = runBlocking {
+        // On the emulator a small model wrote "nothing" for every part and then made an answer up.
+        val shelves = (1..200).joinToString(" ") { "Shelf $it holds ${if (it == 77) "the golden key" else "old letters"}." }
+        for (text in listOf("$shelves What does shelf 77 hold?", "What does shelf 77 hold? $shelves")) {
+            val notes = LongText.read(text, 2_048, { _, _ -> }) { Notes.NOTHING }!!
+            assertTrue(notes.preview, "Shelf 77 holds the golden key." in notes.preview)
+            assertTrue("Shelf 77 holds the golden key." in LongText.forPrompt(message(text, notes), 2_048))
+        }
+        assertEquals("", LongText.passages("word ".repeat(9_000), 500))
+        val nothing = LongText.read("word ".repeat(9_000), 4_096, { _, _ -> }) { Notes.NOTHING }!!
+        assertTrue("then it is told to say so", "found nothing in it" in LongText.forPrompt(message("word", nothing), 4_096))
+    }
+
+    @Test
     fun aStopEndsTheReadingAndLeavesNoHalfNotes() = runBlocking {
         var asked = 0
         assertNull(LongText.read(pasted, 4_096, { _, _ -> }) { if (++asked == 3) null else "something" })

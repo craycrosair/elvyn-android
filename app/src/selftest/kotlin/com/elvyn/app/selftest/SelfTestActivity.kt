@@ -238,7 +238,7 @@ class SelfTestActivity : ComponentActivity() {
         step("a long reply appears while it is being written") {
             val lengths = mutableSetOf<Int>()
             // The small model sometimes says in one line that it cannot write stories. That is not about the app.
-            for (question in listOf("Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse.", "Explain in ten paragraphs how a lighthouse and its keeper work.")) {
+            for (question in listOf("Count from 1 to 900, one number on each line.", "Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse.", "Explain in ten paragraphs how a lighthouse and its keeper work.")) {
                 send(question)
                 lengths.clear()
                 await(300) { lengths += vm.peekStreamingFrame().first.length; !it.isGenerating }
@@ -337,6 +337,7 @@ class SelfTestActivity : ComponentActivity() {
             await(600) { it.reading == null && !it.isBusy && it.messages.last().role == MessageRole.ASSISTANT }
             val question = state.messages.last { it.role == MessageRole.USER }
             val notes = question.attachments.single { it.kind == MessageAttachment.NOTES }
+            check("Shelf 77 holds the golden key." in notes.preview) { notes.preview }
             check(parts >= 2 && notes.displayName == "$parts/$parts") { notes.displayName }
             check(lastReply().status == MessageStatus.COMPLETE || lastReply().status == MessageStatus.INCOMPLETE) { "${lastReply().status}: ${lastReply().content}" }
             check(state.errorBanner?.contains("too long") != true) { state.errorBanner.orEmpty() }

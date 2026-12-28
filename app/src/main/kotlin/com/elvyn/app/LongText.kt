@@ -5,6 +5,7 @@ import com.elvyn.core.common.ChatRoom
 import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.TextSafety
+import kotlin.math.ln
 
 /** How far a long message has been read, for the screen. */
 data class ReadingProgress(val conversationId: String, val part: Int, val parts: Int)
@@ -35,11 +36,46 @@ object LongText {
     const val MOST_PARTS = 24
     private const val LARGEST_PART = 3_000
 
+    /** At each end of the message, where a question is looked for. */
+    private const val QUESTION_CHARS = 300
+    private val SENTENCE = Regex("[^.!?\u0964\u3002\n]+[.!?\u0964\u3002\n]*")
+    private val WORD = Regex("[\\p{L}\\p{M}\\p{N}]+")
+
     /** Of the message itself, beginning and end: that is where the question stands. */
     private const val WORDS_OF_THE_USER = 400
 
     fun isTooLong(text: String, context: Int, ownReplyLength: Int?): Boolean =
         TextSafety.estimateTokens(text) > ChatRoom.forQuestion(context, ownReplyLength)
+
+    /**
+     * Sentences that share rare words with the question, word for word and from all of [text]. A small model can overlook in
+     * its notes what was asked for, and these do not depend on it. The question stands at the end, or at the beginning.
+     */
+    fun passages(text: String, tokens: Int): String {
+        val sentences = SENTENCE.findAll(text).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
+        val words = sentences.map { sentence -> WORD.findAll(sentence.lowercase()).map { it.value }.toSet() }
+        val seen = HashMap<String, Int>()
+        for (all in words) for (word in all) seen.merge(word, 1, Int::plus)
+        // The question itself is shown to the model anyway.
+        val end = sentences.size - sentences.asReversed().takeWhileShorterThan(QUESTION_CHARS)
+        val start = sentences.takeWhileShorterThan(QUESTION_CHARS)
+        if (start >= end) return ""
+        val asked = HashMap<String, Double>()
+        for ((range, weight) in listOf(start - 1 downTo 0 to 1.0, end until sentences.size to 2.0)) {
+            for (i in range) for (word in words[i]) if (seen.getValue(word) * 10 <= sentences.size) {
+                asked[word] = weight * ln(sentences.size.toDouble() / seen.getValue(word))
+            }
+        }
+        var left = tokens
+        return (start until end).map { i -> i to words[i].sumOf { asked[it] ?: 0.0 } }.filter { it.second > 0 }.sortedByDescending { it.second }
+            .takeWhile { (i, _) -> (TextSafety.estimateTokens(sentences[i]) + 2 <= left).also { left -= TextSafety.estimateTokens(sentences[i]) + 2 } }
+            .map { it.first }.sorted().joinToString("\n") { sentences[it] }
+    }
+
+    private fun List<String>.takeWhileShorterThan(chars: Int): Int {
+        var length = 0
+        return takeWhile { length += it.length; length <= chars }.size.coerceAtLeast(1)
+    }
 
     fun parts(text: String, context: Int): List<String> {
         val size = minOf(context * 3 / 8, LARGEST_PART)
@@ -65,12 +101,12 @@ object LongText {
         for ((i, part) in some.withIndex()) {
             onPart(i + 1, some.size)
             notes = Notes.add(notes, note(Notes.ask(listOf("part ${i + 1} of the message" to part), asked)) ?: return null)
-            if (TextSafety.estimateTokens(notes) > notesSize(context)) {
+            if (TextSafety.estimateTokens(notes) > notesSize(context) * 2 / 3) {
                 val shorter = note(Notes.ask(listOf(Notes.OWN_NOTES to notes), asked)) ?: return null
-                notes = TextSafety.firstTokens(Notes.add("", shorter).ifEmpty { notes }, notesSize(context))
+                notes = TextSafety.firstTokens(Notes.add("", shorter).ifEmpty { notes }, notesSize(context) * 2 / 3)
             }
         }
-        return MessageAttachment(id = "notes", kind = MessageAttachment.NOTES, displayName = "${some.size}/${all.size}", preview = notes)
+        return MessageAttachment(id = "notes", kind = MessageAttachment.NOTES, displayName = "${some.size}/${all.size}", preview = Notes.add(passages(text, notesSize(context) / 3), notes))
     }
 
     /** What the model gets to see of a message: all of it, or its beginning and end with the notes. */
@@ -79,8 +115,8 @@ object LongText {
         val (read, all) = partsOf(notes)
         val gap = if (read < all) " Only the first $read of $all parts were read; say so in your answer." else ""
         return TextSafety.shortened(message.content, minOf(WORDS_OF_THE_USER, context / 8)) +
-            "\n\nNote from the app: the message above was too long to read at once. You read it in parts before and wrote these notes.$gap\n" +
-            TextSafety.fenceUntrustedData("notes", "the whole message", TextSafety.firstTokens(notes.preview, notesSize(context)).ifEmpty { "Nothing in it helps with the question." })
+            "\n\nNote from the app: the message above was too long to read at once. You read it in parts before. These are sentences from it and your notes.$gap\n" +
+            TextSafety.fenceUntrustedData("notes", "the whole message", TextSafety.firstTokens(notes.preview, notesSize(context)).ifEmpty { "You found nothing in it that helps with the question. Say so." })
     }
 
     /** For the screen, or null for a message that was read at once. */

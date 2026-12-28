@@ -398,6 +398,6 @@ No Android SDK was available in this environment, so app builds and unit tests r
 |---|---|---:|---|
 | Report | The owner: "Also output token will limit quickly and input too" | - | Replies ended at 1024 tokens, questions at about 4,000 (BUG-062). |
 | Change | Room by phone and model, replies that go on, long messages read in parts, summaries, Continue | - | ADR-049. |
-| Tests | Unit tests, whole app compiled and `elvyn_prompt_test` outside the Android build; static checks | 0 | 264 unit tests pass, 32 more than before. |
+| Tests | Unit tests, whole app compiled and `elvyn_prompt_test` outside the Android build; static checks | 0 | 267 unit tests pass, 35 more than before. |
 | Real models | `check_mode_models.sh` now also goes on with a begun reply and measures chats of 4096, 8192 and 16384 tokens | - | Runs in CI on an ARM server. |
 | Device | `adb` not available | - | No phone run. |
