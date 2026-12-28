@@ -425,3 +425,12 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Real model | `check_picture_model.sh` with 12 requests on an ARM server with KleidiAI | 0 | 6.0 to 6.1 s each, at most 550 MB. |
 | Device | `adb` not available | - | No phone run. |
 | Emulator | `emulator_picture_test.sh` on Android 14 in CI, with the real download | 0 | Pictures of 26 s, one stopped, one in Hindi, one finished with the screen off, one made again after a kill, one shared, one saved. |
+
+## 2026-12-28 — The voice and pictures in one app
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Ask | The owner: "One app with both", for one new public test version | - | `feature/natural-voice` and `feature/make-pictures` joined, both additions kept everywhere. |
+| Found | With replies read aloud, the reply to a picture was taken for one that goes on | - | Its first words would have been left out. It is read only once the picture is there. |
+| Tests | Unit tests and the whole app compiled outside the Android build | 0 | 337 unit tests pass. |
+| Emulator | New steps in `emulator_picture_test.sh`: the voice, a picture and the chat model in one sitting | - | Runs in CI. |

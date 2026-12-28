@@ -659,6 +659,52 @@ class SelfTestActivity : ComponentActivity() {
             check(state.loadedModel?.modelId == MODEL) { "the chat model is gone" }
             if (reply.photoIds.isEmpty()) "it could not be translated, and the reply says so" else "made"
         }
+        together()
+    }
+
+    /** Someone who has replies read aloud asks for a text, a picture and a text again, and listens meanwhile. */
+    private suspend fun together() {
+        step("Coco's own voice comes to the pictures and the chat model") {
+            ui { vm.clearBanners(); vm.getNaturalVoice() }
+            await(300) { (it.hasNaturalVoice && it.transfer == null) || it.errorBanner != null }.let { check(it.hasNaturalVoice) { it.errorBanner.orEmpty() } }
+            ui { vm.clearBanners(); vm.setReadReplies(true) }
+            await(10) { it.readReplies }
+            "ok"
+        }
+        lateinit var first: ChatMessage
+        step("a reply is read while it is written") {
+            send("Say good morning in one sentence.")
+            await(300) { it.spokenMessageId != null }
+            await(300) { !it.isGenerating && it.spokenMessageId == null }
+            first = lastReply()
+            check(first.status == MessageStatus.COMPLETE) { first.content }
+            "%.1f s for a second of speech".format(checkNotNull(container.naturalVoice.pace) { "another voice spoke" })
+        }
+        step("an older reply is read while a picture is made, and then what belongs to the picture") {
+            send("Draw a yellow boat on a lake")
+            await(120) { (it.picture?.done ?: 0) > 0 }
+            check(state.spokenMessageId == null) { "it reads although there is nothing to read" }
+            ui { vm.toggleReadAloud(first) }
+            await(60) { it.spokenMessageId == first.id }
+            await(900) { !it.isGenerating }
+            val made = await(20) { s -> s.messages.lastOrNull()?.photoIds?.size == 1 || s.errorBanner != null }.messages.last()
+            check(made.status == MessageStatus.COMPLETE) { made.content }
+            await(120) { it.spokenMessageId == made.id }
+            await(300) { it.spokenMessageId == null }
+            "%.1f s for a second of speech, the app held at most ${container.inferenceCoordinator.peakRssMb()} MB".format(container.naturalVoice.pace)
+        }
+        step("the chat model answers after that, and the voice goes") {
+            check(state.loadedModel?.modelId == MODEL) { "the chat model is gone" }
+            send("What did I ask you to draw? Answer in a few words.")
+            await(300) { !it.isGenerating }
+            check(lastReply().status == MessageStatus.COMPLETE) { lastReply().content }
+            await(300) { it.spokenMessageId == null }
+            check(state.errorBanner == null) { state.errorBanner.orEmpty() }
+            ui { vm.setReadReplies(false); vm.removeNaturalVoice() }
+            await(20) { !it.hasNaturalVoice && !it.readReplies }
+            ui { vm.clearBanners() }
+            lastReply().content.take(60)
+        }
     }
 
     /** The app was killed while a picture was being made. */
