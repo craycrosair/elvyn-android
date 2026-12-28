@@ -27,4 +27,6 @@ check_absent "no keys, weights, databases or packages tracked" \
 check_absent "no tracked file over 1 MB" \
     "$(git ls-files -z | xargs -0 -r du -k -- | awk '$1 > 1024 {print $2}')"
 
+python3 scripts/plain_words.py || fail=1
+
 exit $fail

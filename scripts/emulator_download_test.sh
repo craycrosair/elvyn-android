@@ -9,7 +9,7 @@ PKG=com.elvyn.app.selftest
 APK="${APK:-app/build/outputs/apk/release/app-release.apk}"
 OUT="${1:-build/emulator-download-test}"
 TAG=ElvynSelfTest
-TOTAL=1918 # MiB
+TOTAL=2011 # MB
 mkdir -p "$OUT"
 result=0
 sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
@@ -31,8 +31,8 @@ phase() { # name, seconds
 
 notes() { adb shell dumpsys notification --noredact | grep -A60 "NotificationRecord.*pkg=$PKG " || true; }
 # The progress people see. Empty when no notification shows any.
-seen() { notes | grep -oE "android.text=String \([0-9]+ of [0-9]+ MiB" | grep -oE "[0-9]+" | head -1 || true; }
-finished() { notes | grep -q "Downloaded '"; }
+seen() { notes | grep -oE "android.text=String \([0-9]+ of [0-9]+ MB" | grep -oE "[0-9]+" | head -1 || true; }
+finished() { notes | grep -q "is on this phone now, and the file is the original"; }
 checking() { notes | grep -q "Checking the file"; }
 adj() { adb shell 'cat /proc/$(pidof '"$PKG"')/oom_score_adj' 2>/dev/null | tr -d '\r' || true; }
 
@@ -44,19 +44,19 @@ kill_app() { # pidof and kill in one step, because the pid can change
 part_size() { adb shell "find /data/data/$PKG/files -name '*.part' -exec stat -c %s {} +" | tr -d '\r' | paste -sd+ - || true; }
 has_job() { adb shell dumpsys jobscheduler "$PKG" | grep -E "JOB #[^ ]+/[12]: .*$PKG" > /dev/null; }
 
-moves() { # what happened, seconds, least MiB that must be there already
+moves() { # what happened, seconds, least MB that must be there already
     local start="" now="" least="${3:-0}" from=$SECONDS
     for _ in $(seq "$2"); do
         now=$(seen)
         if finished || checking; then fail "$1: the download was over before this could be tested"; return; fi
         if [ -n "$now" ] && [ -z "$start" ]; then
             start=$now
-            [ "$start" -ge "$least" ] || { fail "$1: it started over, at $start MiB after $least"; return; }
+            [ "$start" -ge "$least" ] || { fail "$1: it started over, at $start MB after $least"; return; }
         fi
-        if [ -n "$start" ] && [ "${now:-0}" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MiB (seen after $((SECONDS - from)) s)"; return; fi
+        if [ -n "$start" ] && [ "${now:-0}" -gt $((start + 3)) ]; then pass "$1: $start, then $now of $TOTAL MB (seen after $((SECONDS - from)) s)"; return; fi
         sleep 1
     done
-    fail "$1: no progress in $2 s (${start:-nothing} to ${now:-nothing} MiB)"
+    fail "$1: no progress in $2 s (${start:-nothing} to ${now:-nothing} MB)"
     explain
 }
 
@@ -153,7 +153,7 @@ echo "== No connection"
 online disable; sleep 10
 early=$(seen); sleep 10; before=$(seen)
 notes > "$OUT/notifications-offline.txt"
-if [ "$early" = "$before" ]; then pass "without a connection nothing arrives (${before:-no notification})"; else fail "the connection was not cut ($early to $before MiB)"; fi
+if [ "$early" = "$before" ]; then pass "without a connection nothing arrives (${before:-no notification})"; else fail "the connection was not cut ($early to $before MB)"; fi
 online enable
 moves "after 20 s without a connection" 120 "${before:-1}"
 
@@ -210,12 +210,12 @@ phase downloaded 60
 echo "== Importing a file"
 phase import 60
 adb shell input keyevent KEYCODE_HOME
-for _ in $(seq 60); do if notes | grep -q "Imported '\|Importing "; then break; fi; sleep 1; done
+for _ in $(seq 60); do if notes | grep -q "is on this phone now\. Load\|Importing "; then break; fi; sleep 1; done
 if notes | grep -q "Importing "; then
     pass "an import is shown and goes on in another app"
-    for _ in $(seq 60); do if notes | grep -q "Imported '"; then break; fi; sleep 3; done
+    for _ in $(seq 60); do if notes | grep -q "is on this phone now\. Load"; then break; fi; sleep 3; done
 fi
-if notes | grep -q "Imported '"; then pass "it finished there"; else fail "the import did not finish"; explain; fi
+if notes | grep -q "is on this phone now\. Load"; then pass "it finished there"; else fail "the import did not finish"; explain; fi
 
 echo "== Cancel in the notification"
 adb shell pm clear "$PKG" > /dev/null

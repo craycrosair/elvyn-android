@@ -357,3 +357,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | `ModelSharing`, imports are recognised by their SHA-256, second copies are not kept | - | ADR-043. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 218, all pass, 3 of them new. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Plain Words
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | About 200 texts reworded, `Words`, `Details`, `sizeText`; sizes in GB and MB as in Android's settings; `scripts/plain_words.py` in the static checks | - | ADR-044. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android; static checks | 0 | 222, all pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run, and nobody has looked at the new layout yet. |

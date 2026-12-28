@@ -32,7 +32,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.PerformanceProfile
-import com.elvyn.core.models.ModelCatalog
+import com.elvyn.core.common.sizeText
+import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Fact
 import com.elvyn.core.designsystem.Panel
@@ -41,6 +42,7 @@ import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.ScreenTitle
 import com.elvyn.core.designsystem.SectionLabel
+import com.elvyn.core.models.ModelCatalog
 
 @Composable
 fun SettingsScreen(
@@ -94,30 +96,33 @@ fun SettingsScreen(
             SectionLabel("Model Lifecycle & Residency")
             Panel(fill = Elvyn.SurfaceHigh) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Engine state", style = MaterialTheme.typography.titleMedium)
+                    Text("Model in memory", style = MaterialTheme.typography.titleMedium)
                     Pill(
-                        state.inferenceState.name,
+                        engineState(state.inferenceState),
                         color = if (state.loadedModel != null) Elvyn.Good else Elvyn.Warning,
                     )
                 }
                 Text(
-                    "Once loaded, your model stays resident for as long as Android preserves the app's process—even across screens or app switches. Android may still reclaim background process memory under system pressure; the app never uses keepalive hacks or idle-unload timers.",
+                    "A loaded model stays ready while you use other apps, so replies start at once. Android can still close it when another app needs the memory.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
                 state.loadedModel?.let { rt ->
-                    Fact("Active model", rt.modelId, mono = true)
-                    Fact("KV cache / mmap", "${rt.kvCacheType} • mmap=${rt.useMmap} • batch=${rt.batchSize}/${rt.ubatchSize}", mono = true)
+                    Fact("Model", state.installedModels.find { it.id == rt.modelId }?.displayName ?: rt.modelId)
+                    Details {
+                        Fact("Model ID", rt.modelId, mono = true)
+                        Fact("KV cache / mmap", "${rt.kvCacheType} • mmap=${rt.useMmap} • batch=${rt.batchSize}/${rt.ubatchSize}", mono = true)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuietAction(
-                        "Unload Model",
+                        "Free the memory",
                         onClick = onUnloadModel,
                         enabled = state.loadedModel != null,
                         modifier = Modifier.weight(1f),
                     )
                     QuietAction(
-                        "Unload & Exit",
+                        "Close the app",
                         onClick = { showExitConfirm = true },
                         danger = true,
                         modifier = Modifier.weight(1f),
@@ -127,7 +132,7 @@ fun SettingsScreen(
         }
 
         item(key = "profiles") {
-            SectionLabel("Performance Profile")
+            SectionLabel("Speed or battery")
             Panel {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(PerformanceProfile.entries, key = { it.name }) { prof ->
@@ -140,17 +145,19 @@ fun SettingsScreen(
                 }
                 val active = state.defaultSettings.performanceProfile
                 Text(active.summary, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
-                Fact(
-                    "Engine parameters",
-                    "threads<=${active.defaultThreadsCap} • batch=${active.batchSize}/${active.ubatchSize} • KV=${if (active.quantizeKvCache) "Q8_0 (fallback F16)" else "F16"} • autoCtx<=${active.maxAutoContext}",
-                    mono = true,
-                )
+                Details {
+                    Fact(
+                        "Engine parameters",
+                        "threads<=${active.defaultThreadsCap} • batch=${active.batchSize}/${active.ubatchSize} • KV=${if (active.quantizeKvCache) "Q8_0 (fallback F16)" else "F16"} • autoCtx<=${active.maxAutoContext}",
+                        mono = true,
+                    )
+                }
             }
         }
 
         item(key = "speed") {
             val context = LocalContext.current
-            SectionLabel("Speed Check")
+            SectionLabel("Speed check")
             Panel {
                 Text(
                     "Tries the loaded model on different processor cores and shows how fast each one reads and writes, next to how the app worked before. Takes about a minute and warms the phone. The result holds nothing from your chats.",
@@ -175,15 +182,15 @@ fun SettingsScreen(
         }
 
         item(key = "privacy") {
-            SectionLabel("Privacy & Offline Control")
+            SectionLabel("Privacy")
             Panel {
-                SettingSwitch("Strict Offline Mode", state.strictOfflineMode, onToggleStrictOffline)
+                SettingSwitch("Stay offline", state.strictOfflineMode, onToggleStrictOffline)
                 Text(
-                    "Blocks all outbound traffic except explicit single-host GGUF downloads approved in Library. Cloud Auto Backup and device-to-device transfers exclude all private data of the app.",
+                    "The app connects only for a download that you approve. Android's cloud backup and phone-to-phone copy leave everything of this app out.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
-                SettingSwitch("Automatic Tier 0 Memory", state.autoMemoryCapture, onToggleAutoMemory)
+                SettingSwitch("Remember things from chats by itself", state.autoMemoryCapture, onToggleAutoMemory)
                 SettingSwitch("Read replies aloud", state.readReplies, onToggleReadReplies)
                 Text(
                     "A voice of this phone reads while the reply is written. Only voices that work offline are used.",
@@ -198,35 +205,35 @@ fun SettingsScreen(
                 )
                 Text("Search by meaning", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (state.findsMeaning) "On. Search also finds what says the same in other words." else "Finds what says the same in other words or another language. Needs a file of ${ModelCatalog.MEANING.expectedSizeBytes / (1024 * 1024)} MiB.",
+                    if (state.findsMeaning) "On. Search also finds what says the same in other words." else "Finds what says the same in other words or another language. Needs a file of ${sizeText(ModelCatalog.MEANING.expectedSizeBytes)}.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
                 if (state.findsMeaning) QuietAction("Remove search by meaning", onClick = onRemoveSearchByMeaning, modifier = Modifier.fillMaxWidth())
                 else QuietAction("Get search by meaning", onClick = { showMeaningDialog = true }, modifier = Modifier.fillMaxWidth())
-                QuietAction("Replay onboarding overview", onClick = onReplayOnboarding, modifier = Modifier.fillMaxWidth())
+                QuietAction("Show the welcome page again", onClick = onReplayOnboarding, modifier = Modifier.fillMaxWidth())
             }
         }
 
         item(key = "gen_defaults") {
-            SectionLabel("Local Inference Defaults")
+            SectionLabel("How replies are written")
             Panel {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text("Context") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Threads (most)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text("Memory of the chat (tokens)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text("Most processor cores") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text("Max tokens") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text("Temp") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text("Longest reply (tokens)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text("Creativity (0 to 2)") }, modifier = Modifier.weight(1f), singleLine = true)
                 }
-                SettingSwitch("Prefix KV-cache reuse", enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
-                SettingSwitch("Reasoning / thinking tags", enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
+                SettingSwitch("Start faster by keeping what was read", enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
+                SettingSwitch("Let the model think before it answers", enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
                 val parsedCtx = ctxStr.toIntOrNull() ?: 4096
                 if (parsedCtx > 4096) {
-                    Text("RAM/thermal warning: Context > 4096 increases KV-cache memory pressure.", style = MaterialTheme.typography.labelMedium, color = Elvyn.Warning)
+                    Text("More than 4096 needs more memory and warms the phone.", style = MaterialTheme.typography.labelMedium, color = Elvyn.Warning)
                 }
                 PrimaryAction(
-                    text = "Save inference defaults",
+                    text = "Save",
                     onClick = {
                         onUpdateDefaults(
                             state.defaultSettings.copy(
@@ -245,7 +252,7 @@ fun SettingsScreen(
         }
 
         item(key = "diagnostics") {
-            SectionLabel("Hardware & Memory Diagnostics", actionText = "Refresh", onAction = onRefreshDiagnostics)
+            SectionLabel("Technical details", actionText = "Refresh", onAction = onRefreshDiagnostics)
             Panel(fill = Elvyn.SurfaceHigh) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Target device", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -276,19 +283,19 @@ fun SettingsScreen(
                 if (state.nativeSystemInfo.isNotBlank()) {
                     Text(state.nativeSystemInfo, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = Elvyn.Mono), color = Elvyn.Dim)
                 }
-                QuietAction("Run SQLCipher integrity check", onClick = onRunIntegrityCheck, modifier = Modifier.fillMaxWidth())
+                QuietAction("Check the encrypted storage", onClick = onRunIntegrityCheck, modifier = Modifier.fillMaxWidth())
             }
         }
 
         if (state.storageUsageByDir.isNotEmpty()) {
             item(key = "storage_layout") {
-                SectionLabel("Owned Storage Layout (filesDir/elvyn)")
+                SectionLabel("Space used by the app")
                 Panel {
                     state.storageUsageByDir.forEach { (dir, bytes) ->
-                        Fact(dir, "%.2f MiB".format(bytes / (1024.0 * 1024.0)), mono = true)
+                        Fact(dir, sizeText(bytes))
                     }
                     Text(
-                        "Android automatically removes app-specific storage when Coco Pocket AI is uninstalled. No uninstall callback exists and the app does not claim forensic NAND flash erasure.",
+                        "When you uninstall Coco Pocket AI, Android removes all of this. Export your memories first if you want to keep them.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.TertiaryReadable,
                     )
@@ -297,15 +304,15 @@ fun SettingsScreen(
         }
 
         item(key = "factory_reset") {
-            SectionLabel("Data Wipe & Factory Reset")
+            SectionLabel("Delete everything")
             Panel {
                 Text(
-                    "Irreversibly wipes all of the app's models, partial downloads, encrypted database, conversations, memory, projects, cached docs, preferences, persisted SAF grants, and Keystore DB key. Original user files outside the app's folders are untouched.",
+                    "Deletes every model, chat, memory, project, document copy and setting of this app, and the key they were encrypted with. This cannot be undone. Your own files elsewhere on the phone stay.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
                 QuietAction(
-                    text = if (state.isResetting) "Wiping all data…" else "Factory Reset / Wipe All Data",
+                    text = if (state.isResetting) "Deleting everything…" else "Delete everything",
                     onClick = { resetConfirmationInput = ""; showResetConfirm = true },
                     enabled = !state.isResetting,
                     danger = true,
@@ -320,7 +327,7 @@ fun SettingsScreen(
         }
 
         if (state.lifecycleHistory.isNotEmpty()) {
-            item(key = "sec_life") { SectionLabel("Model Lifecycle History (${state.lifecycleHistory.size})") }
+            item(key = "sec_life") { SectionLabel("What the model did (${state.lifecycleHistory.size})") }
             items(state.lifecycleHistory.asReversed().take(12)) { ev ->
                 Text(
                     "${ev.from} -> ${ev.to}: ${ev.reason}",
@@ -330,11 +337,11 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "sec_net") { SectionLabel("Network Gate Audit (${state.networkAuditEvents.size})") }
+        item(key = "sec_net") { SectionLabel("Connections (${state.networkAuditEvents.size})") }
         items(state.networkAuditEvents.take(10)) { ev ->
-            Text("${ev.host} • allowed=${ev.allowed} • ${ev.reason}", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+            Text("${ev.host} • ${if (ev.allowed) "allowed" else "blocked"} • ${ev.reason}", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
         }
-        item(key = "sec_aud") { SectionLabel("Security Audit Log (${state.auditEvents.size})") }
+        item(key = "sec_aud") { SectionLabel("Security log (${state.auditEvents.size})") }
         items(state.auditEvents.take(15), key = { "aud_${it.id}" }) { ev ->
             Text("[${ev.severity}] ${ev.category}/${ev.action}: ${ev.detail}", style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
         }
@@ -345,16 +352,16 @@ fun SettingsScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { showExitConfirm = false },
-            title = { Text("Unload model & exit?", color = Elvyn.Text) },
+            title = { Text("Close the app?", color = Elvyn.Text) },
             text = {
                 Text(
-                    "Stops active generation, flushes database state, releases native model allocations cleanly, and closes the app normally.",
+                    "A reply that is being written stops, the model is taken out of memory and the app closes. Everything you have is saved.",
                     color = Elvyn.Dim,
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showExitConfirm = false; onUnloadModelAndExit() }) {
-                    Text("Unload & Exit", color = Elvyn.Danger)
+                    Text("Close the app", color = Elvyn.Danger)
                 }
             },
             dismissButton = {
@@ -367,11 +374,11 @@ fun SettingsScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Factory reset Coco Pocket AI?", color = Elvyn.Danger) },
+            title = { Text("Delete everything in Coco Pocket AI?", color = Elvyn.Danger) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "This permanently deletes all of the app's models, downloads, chats, memories, projects, indexed documents, preferences, and destroys the Keystore database key.\n\nExternal original files are NOT deleted. Type RESET to confirm.",
+                        "All models, chats, memories, projects, documents and settings of this app are deleted, and so is the key they were encrypted with. This cannot be undone.\n\nYour own files elsewhere on the phone are NOT deleted. Type RESET to confirm.",
                         color = Elvyn.Dim,
                     )
                     OutlinedTextField(
@@ -391,7 +398,7 @@ fun SettingsScreen(
                         resetConfirmationInput = ""
                         onFactoryReset()
                     },
-                ) { Text("Wipe All Data", color = Elvyn.Danger) }
+                ) { Text("Delete everything", color = Elvyn.Danger) }
             },
             dismissButton = {
                 TextButton(onClick = { showResetConfirm = false }) { Text("Cancel", color = Elvyn.Dim) }

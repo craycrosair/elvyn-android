@@ -415,13 +415,13 @@ class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine 
         val detail = LlamaNativeBridge.nativeGetLastErrorMessage().takeIf { it.isNotBlank() }
         val suffix = if (detail != null) " ($detail)" else ""
         return when (rc) {
-            1 -> ElvynError.Validation("No model is currently loaded.$suffix")
-            2 -> ElvynError.CorruptModel("llama.cpp failed to load the GGUF model file.$suffix")
-            3 -> ElvynError.OutOfMemory("Failed to allocate llama.cpp inference context. Try a smaller context length or Efficiency profile.$suffix")
+            1 -> ElvynError.Validation("No model is loaded.$suffix")
+            2 -> ElvynError.CorruptModel("The model file could not be opened.$suffix")
+            3 -> ElvynError.OutOfMemory("There is not enough memory for this chat. Choose Save battery in Settings, or a smaller model.$suffix")
             4 -> ElvynError.ContextOverflow(promptTokens, contextLength)
             5 -> ElvynError.Cancelled()
-            6 -> ElvynError.NativeError(rc, "Native token decode failed.$suffix")
-            else -> ElvynError.NativeError(rc, "Native runtime error code $rc.$suffix")
+            6 -> ElvynError.NativeError(rc, "The model stopped while writing.$suffix")
+            else -> ElvynError.NativeError(rc, "The model stopped with error $rc.$suffix")
         }
     }
 
@@ -783,7 +783,7 @@ class InferenceCoordinator(
     private fun runSerializedStream(source: Flow<GenerationEvent>, chat: String? = null): Flow<GenerationEvent> = flow {
         val activeId = _loadedModel.value?.modelId
         if (activeId == null) {
-            emit(GenerationEvent.Failed(ElvynError.Validation("No model loaded. Import or select a GGUF model in Library.")))
+            emit(GenerationEvent.Failed(ElvynError.Validation("No model is loaded. Choose one in Library.")))
             return@flow
         }
         mutex.withLock {

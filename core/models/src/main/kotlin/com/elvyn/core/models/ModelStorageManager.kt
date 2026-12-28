@@ -103,7 +103,7 @@ class ModelStorageManager(
             val digest = MessageDigest.getInstance("SHA-256")
             var totalRead = 0L
             val input = resolver.openInputStream(uri)
-                ?: return@withContext ElvynResult.Err(ElvynError.Validation("Unable to open selected document stream."))
+                ?: return@withContext ElvynResult.Err(ElvynError.Validation("The file could not be opened."))
             val buf = ByteArray(1024 * 256)
             var lastProgressMs = 0L
             var lastReportedBytes = 0L
@@ -149,9 +149,9 @@ class ModelStorageManager(
             // A file that a friend passed on, or that was downloaded elsewhere, can be one that the catalog knows.
             val known = ModelCatalog.withDigest(shaHex)
             val verification = when {
-                known != null -> ModelVerificationState.VERIFIED_HASH to "This file is exactly the one in the catalog: its SHA-256 matches."
-                expectedSha256.isNullOrBlank() -> ModelVerificationState.NOT_VERIFIED to "GGUF header valid; no trusted expected SHA-256 supplied. Run load smoke test to verify."
-                shaHex.equals(expectedSha256.trim(), ignoreCase = true) -> ModelVerificationState.VERIFIED_HASH to "GGUF header valid and SHA-256 matched expected digest. Load model to verify native runtime."
+                known != null -> ModelVerificationState.VERIFIED_HASH to "This is the original file. Its fingerprint (SHA-256) matches the list of the app."
+                expectedSha256.isNullOrBlank() -> ModelVerificationState.NOT_VERIFIED to "This is a model file. Nobody gave a fingerprint (SHA-256) to compare it with, so load it to see if it works."
+                shaHex.equals(expectedSha256.trim(), ignoreCase = true) -> ModelVerificationState.VERIFIED_HASH to "This is the file that was expected: its fingerprint (SHA-256) matches."
                 else -> {
                     tempFile.delete()
                     return@withContext ElvynResult.Err(ElvynError.CorruptModel("SHA-256 mismatch: expected ${expectedSha256.take(12)}..., got ${shaHex.take(12)}..."))
@@ -168,13 +168,13 @@ class ModelStorageManager(
                     id = modelId,
                     catalogId = known?.id,
                     displayName = known?.displayName ?: meta.name?.takeIf { it.isNotBlank() } ?: safeName.removeSuffix(".gguf"),
-                    publisher = known?.publisher ?: "Local import (SAF)",
+                    publisher = known?.publisher ?: "A file on this phone",
                     sourceLabel = known?.sourceRepo ?: displayName,
                     filePath = finalFile.absolutePath,
                     fileSizeBytes = finalFile.length(),
                     sha256 = shaHex,
                     expectedSha256 = known?.expectedSha256 ?: expectedSha256?.trim()?.lowercase(),
-                    license = known?.license ?: meta.license ?: "Check original model card",
+                    license = known?.license ?: meta.license ?: "See the page of the model",
                     verificationState = verification.first,
                     verificationNote = verification.second,
                     metadata = meta,
@@ -186,7 +186,7 @@ class ModelStorageManager(
             throw e
         } catch (e: Exception) {
             tempFile.delete()
-            ElvynResult.Err(ElvynError.Unknown("Model import failed: ${e.message}", e))
+            ElvynResult.Err(ElvynError.Unknown("The model could not be added: ${e.message}", e))
         }
     }
 
@@ -254,7 +254,7 @@ class ModelStorageManager(
         val parsed = try {
             URL(normalizedUrl)
         } catch (e: Exception) {
-            return ElvynResult.Err(ElvynError.Validation("Invalid model URL: ${e.message}", "url"))
+            return ElvynResult.Err(ElvynError.Validation("This link does not work: ${e.message}", "url"))
         }
         val rawFile = parsed.path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "custom_model.gguf"
         val safeFilename = sanitizeFileName(rawFile)
@@ -265,9 +265,9 @@ class ModelStorageManager(
             modelId = modelId,
             catalogId = null,
             displayName = cleanName,
-            publisher = "Custom HTTPS (${parsed.host})",
+            publisher = "Link to ${parsed.host}",
             sourceLabel = withoutSecrets(normalizedUrl),
-            license = "Check original model card",
+            license = "See the page of the model",
             downloadUrl = normalizedUrl,
             filename = safeFilename,
             expectedSizeBytes = 0L,
@@ -348,7 +348,7 @@ class ModelStorageManager(
             if (!expectedSha256.isNullOrBlank() && !actualSha.equals(expectedSha256, ignoreCase = true)) {
                 download.discard()
                 return@withContext ElvynResult.Err(
-                    ElvynError.CorruptModel("Downloaded file failed SHA-256 verification (expected ${expectedSha256.take(12)}..., got ${actualSha.take(12)}...)."),
+                    ElvynError.CorruptModel("This is not the original file: its fingerprint (SHA-256) is ${actualSha.take(12)}… and should be ${expectedSha256.take(12)}…."),
                 )
             }
 
@@ -376,9 +376,9 @@ class ModelStorageManager(
                 meta.name?.takeIf { it.isNotBlank() } ?: displayName
             }
             val (verificationState, verificationNote) = if (!expectedSha256.isNullOrBlank()) {
-                ModelVerificationState.VERIFIED_HASH to "Downloaded with user consent. SHA-256 verified against upstream digest; load model to complete native check."
+                ModelVerificationState.VERIFIED_HASH to "This is the original file: its fingerprint (SHA-256) matches the one of its maker."
             } else {
-                ModelVerificationState.NOT_VERIFIED to "Downloaded with user consent and parsed GGUF header; no trusted SHA-256 digest provided. Load model to verify execution."
+                ModelVerificationState.NOT_VERIFIED to "This is a model file. Nobody gave a fingerprint (SHA-256) to compare it with, so load it to see if it works."
             }
 
             ElvynResult.Ok(

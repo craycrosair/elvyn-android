@@ -29,16 +29,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.MemoryLayer
 import com.elvyn.core.common.MemoryRecord
+import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemoryStatus
+import com.elvyn.core.designsystem.Details
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Fact
 import com.elvyn.core.designsystem.Panel
@@ -73,12 +75,12 @@ fun ProjectsScreen(
         item(key = "title") {
             ScreenTitle(
                 title = "Projects",
-                subtitle = "Isolated in SQLCipher by project_id, never by prompt alone.",
+                subtitle = "Each project keeps its own chats, documents, memories and instructions apart from the others.",
             )
         }
         item(key = "global_toggle") {
             QuietAction(
-                text = if (state.activeProjectId == null) "Active scope: Global" else "Switch to Global scope",
+                text = if (state.activeProjectId == null) "No project is open" else "Leave the project",
                 onClick = { onSelectProject(null) },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -90,7 +92,7 @@ fun ProjectsScreen(
             item(key = "empty") {
                 Panel {
                     Text(
-                        "No projects yet. Create a workspace to keep project memories, files, instructions, and decisions isolated.",
+                        "No projects yet. Make one to keep the chats, files and instructions of one subject together.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
@@ -124,7 +126,7 @@ fun ProjectsScreen(
         }
 
         if (state.projectDecisions.isNotEmpty()) {
-            item(key = "sec_decisions") { SectionLabel("Decisions in active scope") }
+            item(key = "sec_decisions") { SectionLabel("Decisions here") }
             items(state.projectDecisions, key = { it.id }) { dec ->
                 Panel {
                     Text(dec.title, style = MaterialTheme.typography.titleMedium)
@@ -339,12 +341,12 @@ fun MemoryScreen(
         item(key = "title") {
             ScreenTitle(
                 title = "Memory",
-                subtitle = "Durable and encrypted on this phone; independent of whichever model is loaded.",
+                subtitle = "What Coco remembers about you. It is encrypted on this phone and stays when you change the model.",
             )
         }
         item(key = "controls") {
             Panel {
-                SettingSwitch("Automatic Tier 0 capture", state.autoMemoryCapture, onToggleAutoCapture, MaterialTheme.typography.bodyMedium)
+                SettingSwitch("Remember things from chats by itself", state.autoMemoryCapture, onToggleAutoCapture, MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuietAction("Export encrypted", onClick = { exportLauncher.launch("coco-memories.elvx") }, modifier = Modifier.weight(1f))
                     QuietAction("Import backup", onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
@@ -371,7 +373,7 @@ fun MemoryScreen(
                     FilterChip(
                         selected = filterLayer == layer,
                         onClick = { filterLayer = if (filterLayer == layer) null else layer },
-                        label = { Text(layer.label) },
+                        label = { Text(layerWords(layer)) },
                     )
                 }
             }
@@ -410,14 +412,17 @@ fun MemoryScreen(
             Panel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Pill(
-                        text = "${mem.layer.label} • ${mem.status.name}",
+                        text = "${layerWords(mem.layer)} • ${memoryStatus(mem.status)}",
                         color = if (mem.status == MemoryStatus.PENDING_REVIEW) Elvyn.Warning else Elvyn.Accent,
                     )
                     if (mem.pinned) Pill("PINNED", color = Elvyn.Good)
                 }
                 Text(mem.content, style = MaterialTheme.typography.bodyMedium)
-                Fact("Key", mem.entityKey, mono = true)
-                Fact("Scope / Revision", "${mem.scope.name} • rev ${mem.revision}")
+                Fact("Used in", if (mem.scope == MemoryScope.PROJECT) "Its project" else "Every chat")
+                Details {
+                    Fact("Key", mem.entityKey, mono = true)
+                    Fact("Revision", "${mem.revision}")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (mem.status == MemoryStatus.PENDING_REVIEW) {
                         PrimaryAction("Approve", onClick = { onApprove(mem.id) }, modifier = Modifier.weight(1f))
@@ -444,7 +449,7 @@ fun MemoryScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = newText, onValueChange = { newText = it }, label = { Text("Fact or preference") }, minLines = 3)
                     if (state.activeProjectId != null) {
-                        SettingSwitch("Scope to active project", projectScoped, { projectScoped = it }, MaterialTheme.typography.bodyMedium)
+                        SettingSwitch("Only for the open project", projectScoped, { projectScoped = it }, MaterialTheme.typography.bodyMedium)
                     }
                 }
             },
@@ -497,7 +502,7 @@ fun MemoryScreen(
             containerColor = Elvyn.Surface,
             onDismissRequest = { confirmDeleteMem = null },
             title = { Text("Delete this memory?", color = Elvyn.Text) },
-            text = { Text("This deletes the record logically from the encrypted database (flash wear-leveling prevents forensic NAND erasure claims).", color = Elvyn.Dim) },
+            text = { Text("It is deleted from the encrypted storage of the app. Like every app, it cannot promise that a laboratory finds no trace in the phone's storage chip.", color = Elvyn.Dim) },
             confirmButton = {
                 TextButton(onClick = { onDelete(confirmDeleteMem!!.id); confirmDeleteMem = null }) { Text("Delete", color = Elvyn.Danger) }
             },

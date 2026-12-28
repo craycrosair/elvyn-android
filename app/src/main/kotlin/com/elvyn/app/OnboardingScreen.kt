@@ -30,6 +30,7 @@ import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.PersonaMood
 import com.elvyn.core.common.WorkMode
+import com.elvyn.core.common.sizeText
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
@@ -84,7 +85,7 @@ fun OnboardingScreen(
                 )
                 Text("Meet Coco", style = MaterialTheme.typography.displaySmall, color = Elvyn.Text)
                 Text(
-                    "Private local AI assistant combining conversations, isolated project workspaces, and durable encrypted memory.",
+                    "Your own AI assistant. It lives on this phone, works without internet and remembers what you ask it to.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
@@ -96,17 +97,17 @@ fun OnboardingScreen(
                 OnboardingPromiseRow(
                     glyph = Glyph.LOCK,
                     title = "Encrypted on this phone",
-                    detail = "Chats, documents, and memories are stored in SQLCipher protected by Android Keystore.",
+                    detail = "Chats, documents and memories are stored encrypted. The key never leaves this phone.",
                 )
                 OnboardingPromiseRow(
                     glyph = Glyph.CHIP,
-                    title = "On-device inference",
-                    detail = "Local llama.cpp execution works offline with no cloud dependency or telemetry.",
+                    title = "Answers on this phone",
+                    detail = "The AI runs on the phone itself. It works in airplane mode, and nothing you write is sent anywhere.",
                 )
                 OnboardingPromiseRow(
                     glyph = Glyph.SHIELD,
-                    title = "Explicit download consent",
-                    detail = "Strict Offline Mode blocks all network calls unless you approve a specific GGUF host.",
+                    title = "Online only when you say so",
+                    detail = "The app connects only for a download that you approve, and only to the site it names.",
                 )
             }
         }
@@ -115,11 +116,11 @@ fun OnboardingScreen(
             item(key = "already_installed") {
                 Panel {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Local models detected (${state.installedModels.size})", style = MaterialTheme.typography.titleMedium)
+                        Text("Models on this phone (${state.installedModels.size})", style = MaterialTheme.typography.titleMedium)
                         Pill("READY", color = Elvyn.Good)
                     }
                     Text(
-                        "You already have GGUF model weights in private storage. Load any model in Library to start generating.",
+                        "You already have a model, so you can start to chat.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
@@ -131,7 +132,7 @@ fun OnboardingScreen(
                 Panel(fill = Elvyn.SurfaceHigh) {
                     Text("Recommended for this phone", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${recommended.displayName}, a ${recommended.expectedSizeBytes / (1024 * 1024)} MiB download. It answers in Everyday mode.",
+                        "To answer you, Coco needs a model: one file that is downloaded once. ${recommended.displayName} suits this phone, takes ${sizeText(recommended.expectedSizeBytes)} and answers in Everyday mode.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
@@ -143,7 +144,7 @@ fun OnboardingScreen(
             }
             item(key = "starter_label") {
                 Text(
-                    "OTHER STARTER MODELS (HUGGING FACE)",
+                    "OTHER MODELS TO START WITH",
                     style = MaterialTheme.typography.labelMedium,
                     color = Elvyn.TertiaryReadable,
                 )
@@ -155,8 +156,8 @@ fun OnboardingScreen(
                         Pill(entry.category.label, color = Elvyn.Accent)
                     }
                     Text(
-                        "${entry.expectedSizeBytes / (1024 * 1024)} MiB • ${entry.architecture} • ${entry.license}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = Elvyn.Mono),
+                        "${sizeText(entry.expectedSizeBytes)} • ${entry.license}",
+                        style = MaterialTheme.typography.labelMedium,
                         color = Elvyn.Dim,
                     )
                     Text(entry.licenseNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
@@ -167,10 +168,10 @@ fun OnboardingScreen(
         item(key = "actions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (state.installedModels.isEmpty()) {
-                    QuietAction("Import local .gguf", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
-                    QuietAction("Browse full catalog in Library", onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
+                    QuietAction("I have a model file on this phone", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
+                    QuietAction("See all models", onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
                     Text(
-                        "Skip for now and explore offline",
+                        "Look around first",
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .minimumInteractiveComponentSize()

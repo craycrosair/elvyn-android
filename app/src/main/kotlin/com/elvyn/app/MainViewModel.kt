@@ -29,9 +29,8 @@ import com.elvyn.core.common.MemoryLayer
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRevision
 import com.elvyn.core.common.MemoryStatus
-import com.elvyn.core.common.MessageHit
-import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.MessageAttachment
+import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
@@ -39,6 +38,7 @@ import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.ModelVerificationState
 import com.elvyn.core.common.NetworkAuditEntry
+import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.PerformanceProfile
 import com.elvyn.core.common.PersonaMood
 import com.elvyn.core.common.PhoneMemory
@@ -49,12 +49,13 @@ import com.elvyn.core.common.SkillManifest
 import com.elvyn.core.common.ToolCallRequest
 import com.elvyn.core.common.ToolDefinition
 import com.elvyn.core.common.WorkMode
+import com.elvyn.core.common.sizeText
 import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.EngineLoadConfig
 import com.elvyn.core.inference.InferenceState
-import com.elvyn.core.inference.SpeedReport
 import com.elvyn.core.inference.LifecycleTransitionEvent
 import com.elvyn.core.inference.LoadedModelRuntimeInfo
+import com.elvyn.core.inference.SpeedReport
 import com.elvyn.core.memory.ForgetMatch
 import com.elvyn.core.memory.ForgetMatcher
 import com.elvyn.core.memory.ForgetRequestOutcome
@@ -64,6 +65,8 @@ import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.WorkModes
 import com.elvyn.core.security.ExportCrypto
+import java.io.IOException
+import java.net.URL
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
@@ -87,8 +90,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.IOException
-import java.net.URL
 
 data class ElvynUiState(
     val isInitializing: Boolean = true,
@@ -563,7 +564,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             val res = c.repository.integrityCheck().getOrNull() ?: "error"
-            _state.update { it.copy(dbIntegrity = res, statusBanner = "SQLCipher integrity check: $res") }
+            _state.update { it.copy(dbIntegrity = res, statusBanner = "Check of the encrypted storage: $res") }
             refreshDiagnostics()
         }
     }
@@ -605,7 +606,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             activeProjectId = proj.id,
                             activeConversationId = null,
                             activeMode = null,
-                            statusBanner = "Created project '${proj.name}'.",
+                            statusBanner = "The project '${proj.name}' is ready.",
                         )
                     }
                     refreshAll()
@@ -620,7 +621,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.repository.updateProjectInstructions(projectId, instructions)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "Saved instructions (rev ${res.value.revision}).") }
+                    _state.update { it.copy(statusBanner = "The instructions are saved.") }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -798,7 +799,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update {
                 it.copy(
                     messages = c.repository.getActiveBranchMessages(convId),
-                    statusBanner = "Branched active thread at selected message.",
+                    statusBanner = "The chat goes on from that message.",
                 )
             }
         }
@@ -1156,9 +1157,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 statusBanner = if (forgetNotice != null) {
                     forgetNotice
                 } else if (memOutcome.pendingReviewCount > 0) {
-                    "${memOutcome.pendingReviewCount} memory candidate(s) queued for review in Memory."
+                    "Coco wants to remember something. Open Memory to say yes or no."
                 } else if (memOutcome.receipts.isNotEmpty()) {
-                    "Saved ${memOutcome.receipts.size} memory receipt(s) locally."
+                    "Coco will remember that."
                 } else null,
             )
         }
@@ -1190,7 +1191,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         if (activeModel == null) {
             _state.update {
-                it.copy(errorBanner = listOfNotNull(forgetNotice, "Your message was saved locally, but no GGUF model is loaded. Import or select a model in Library to generate replies.").joinToString(" "))
+                it.copy(errorBanner = listOfNotNull(forgetNotice, "Your message was saved, but no model is loaded. Choose one in Library to get a reply.").joinToString(" "))
             }
             refreshAll()
             return
@@ -1217,7 +1218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun describeForget(outcome: ForgetRequestOutcome): String = when {
         outcome.failed -> "Your Forget request could not be stored. Nothing was deleted."
         outcome.matchCount == 0 -> "No saved memory matches \"${outcome.text.take(60)}\". Nothing was deleted."
-        else -> "${outcome.matchCount} saved memory record(s) may match. Open Memory to choose what to forget."
+        else -> "${outcome.matchCount} saved ${if (outcome.matchCount == 1) "memory" else "memories"} may match. Open Memory to choose what to forget."
     }
 
     fun stopGeneration() {
@@ -1232,7 +1233,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.memoryEngine.approvePending(memoryId)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "Memory approved (rev ${res.value.revision}).", mood = PersonaMood.CONTENT) }
+                    _state.update { it.copy(statusBanner = "Coco will remember that.", mood = PersonaMood.CONTENT) }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -1245,7 +1246,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.memoryEngine.confirmForget(requestId, memoryIds)) {
                 is ElvynResult.Ok -> _state.update {
-                    it.copy(statusBanner = "Deleted ${res.value.size} memory record(s). Your chats keep their text.")
+                    it.copy(statusBanner = "Deleted ${res.value.size} ${if (res.value.size == 1) "memory" else "memories"}. Your chats keep their text.")
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
             }
@@ -1257,7 +1258,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             when (val res = c.memoryEngine.keepForgetRequestAsMemory(requestId)) {
-                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Kept as a memory (rev ${res.value.revision}).") }
+                is ElvynResult.Ok -> _state.update { it.copy(statusBanner = "Kept as a memory.") }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
             }
             refreshAll()
@@ -1277,7 +1278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             when (val res = c.memoryEngine.editMemory(memoryId, content, pinned)) {
                 is ElvynResult.Ok -> {
-                    _state.update { it.copy(statusBanner = "Updated memory (rev ${res.value.revision}).") }
+                    _state.update { it.copy(statusBanner = "The memory is changed.") }
                     refreshAll()
                 }
                 is ElvynResult.Err -> _state.update { it.copy(errorBanner = res.error.message) }
@@ -1304,7 +1305,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             if (!done(c.repository.deleteMemoryHard(memoryId))) return@launchIo
             c.dropSavedChats()
-            _state.update { it.copy(statusBanner = "Memory deleted (logical deletion; see privacy notes on flash wear-leveling).") }
+            _state.update { it.copy(statusBanner = "The memory is deleted.") }
             refreshAll()
         }
     }
@@ -1348,7 +1349,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             openInput = { cr.openInputStream(uri) },
                         )
                         c.recordAudit("SECURITY", "ENCRYPTED_EXPORT", "INFO", "Exported ${enc.value.size} encrypted bytes.")
-                        _state.update { it.copy(statusBanner = "Encrypted memory backup exported (${enc.value.size} bytes).") }
+                        _state.update { it.copy(statusBanner = "Encrypted memory backup exported (${sizeText(enc.value.size.toLong())}).") }
                     } catch (e: Exception) {
                         _state.update { it.copy(statusBanner = null, errorBanner = "Export failed: ${e.message}") }
                     }
@@ -1424,11 +1425,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val parsed = try {
             URL(normalized)
         } catch (e: Exception) {
-            _state.update { it.copy(errorBanner = "Invalid model URL: ${e.message}") }
+            _state.update { it.copy(errorBanner = "This link does not work: ${e.message}") }
             return
         }
         if (!parsed.protocol.equals("https", ignoreCase = true)) {
-            _state.update { it.copy(errorBanner = "Only HTTPS URLs are permitted.") }
+            _state.update { it.copy(errorBanner = "The link has to start with https://.") }
             return
         }
         val fileName = c.modelStorage.sanitizeFileName(parsed.path.substringAfterLast('/').ifBlank { "custom_model" }).dropLast(".gguf".length)
@@ -1517,8 +1518,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val clean = c.inferenceCoordinator.unloadModel("Explicit user unload.")
             c.repository.setActiveModel(null)
             _state.update {
-                if (clean) it.copy(statusBanner = "Model unloaded and native memory released. Memories and chats remain intact.")
-                else it.copy(errorBanner = "Native runtime did not confirm full model release.")
+                if (clean) it.copy(statusBanner = "The model is out of memory. Your chats and memories stay.")
+                else it.copy(errorBanner = "The model may still take up memory. Close the app to be sure.")
             }
             refreshAll()
         }
@@ -1560,7 +1561,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!done(c.repository.deleteInstalledModel(model.id))) return@launchIo
             c.deleteUnusedPhotoReaders()
             c.dropSavedChats() // they fit no other model
-            _state.update { it.copy(statusBanner = "Removed '${model.displayName}'. All conversations and memories are retained.") }
+            _state.update { it.copy(statusBanner = "Removed '${model.displayName}'. Your chats and memories stay.") }
             refreshAll()
         }
     }
@@ -1588,7 +1589,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Everything on screen is gone, the open project and chat included. Keeping them would aim new chats at them.
             _state.value = ElvynUiState(
                 lastResetReport = report,
-                statusBanner = if (report.allClean) "All data of the app was wiped." else "Factory reset completed with warnings; review report.",
+                statusBanner = if (report.allClean) "Everything in the app was deleted." else "Not everything could be deleted. The report says what is left.",
                 errorBanner = if (report.allClean) null else "Some items of the app could not be deleted.",
             )
             // Also after a reset with warnings: the old container has no database and no key any more.
@@ -1624,7 +1625,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val msg = if (parsed.record.parseStatus.name in setOf("OK", "PARTIAL")) {
                 "Indexed '$name': ${parsed.record.parseMessage}"
             } else {
-                "Import warning for '$name' (${parsed.record.parseStatus}): ${parsed.record.parseMessage}"
+                "'$name' could not be read well: ${parsed.record.parseMessage}"
             }
             _state.update {
                 if (parsed.record.parseStatus.name in setOf("OK", "PARTIAL")) it.copy(statusBanner = msg)
@@ -1740,9 +1741,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val finalTask = c.agentTaskRunner.runOrResume(taskId, planned)
             _state.update {
                 if (finalTask.state == AgentTaskState.COMPLETED) {
-                    it.copy(statusBanner = "Completed offline workspace task (${finalTask.currentStepIndex}/4 steps).")
+                    it.copy(statusBanner = "The check of this workspace is done, all ${finalTask.currentStepIndex} steps.")
                 } else {
-                    it.copy(errorBanner = finalTask.errorMessage ?: "Task ended in state ${finalTask.state}")
+                    it.copy(errorBanner = finalTask.errorMessage ?: "The task ended early: ${taskState(finalTask.state)}")
                 }
             }
             refreshAll()
@@ -1770,7 +1771,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             saveDefaultSettingsSync(c, updated)
             _state.update {
-                it.copy(statusBanner = "Profile set to ${profile.label}. Reload active model to apply engine parameters.")
+                it.copy(statusBanner = "${profile.label} is chosen. It works from the next time the model is loaded.")
             }
         }
     }
@@ -1779,7 +1780,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             saveDefaultSettingsSync(c, settings)
-            _state.update { it.copy(statusBanner = "Saved default generation settings.") }
+            _state.update { it.copy(statusBanner = "The settings are saved.") }
         }
     }
 

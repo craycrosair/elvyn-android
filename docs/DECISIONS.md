@@ -181,6 +181,14 @@
 - **Safety:** Another app can read only the one file, and only after the user picked that app. Models are not secret; chats and memories lie in other folders, which are never lent.
 - **Rejected:** A transfer of our own over Wi-Fi or Bluetooth (permissions, and Android has a good one).
 
+### ADR-044 — Plain Words First, Technical Facts One Tap Away
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; not seen on a phone).
+- **Decision:** The screens say what a thing does for the reader ("Reading your message", "Free the memory"). Facts for people who build or test, such as the engine, the cache type and the SHA-256, stay in the app under "Show details" on the same card. Nothing was taken out.
+- **Sizes:** In GB and MB of 1000, as Android's settings show them, so that "2.7 GB" here and there mean the same.
+- **Honesty:** Limits are still said: a model that nobody could check says so, and a deleted memory comes with the note about the storage chip.
+- **Kept:** Labels that go to a model or into the database are as before, so prompts, saved chats and backups do not change.
+- **Check:** `scripts/plain_words.py` fails when a technical word comes back on a screen.
+
 ### ADR-042 — Questions For The Night
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
 - **Decision:** "Answer tonight" in the + menu stores a question instead of answering it. While the phone is on its charger and nobody uses it, the model that the user picked answers, the biggest one that fits being offered first. On request it first reads every document of the project, part by part, and answers from its notes. A notification says that the answer is there, without a word of it.

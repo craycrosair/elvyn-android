@@ -116,7 +116,7 @@ class ModelTransfers(
     fun startImport(name: String, work: suspend ((TransferProgress) -> Unit) -> ElvynResult<InstalledModel>): Boolean = synchronized(lock) {
         if (_state.value != null) return false
         begin(ModelTransfer(name, isDownload = false, ModelTransfer.Phase.RUNNING)) {
-            end(work(::show), "Imported '%s'. Run Load & test to activate.")
+            end(work(::show), "'%s' is on this phone now. Load it in Library to use it.")
         }
         true
     }
@@ -149,7 +149,7 @@ class ModelTransfers(
             when {
                 was == null -> "Import cancelled. Nothing was kept."
                 was.sha256 != null -> "Download cancelled. Start it again to continue where it stopped."
-                else -> "Download cancelled. Start it again with the same link; it continues if the server can prove the file is unchanged."
+                else -> "Download cancelled. Start it again with the same link to continue where it stopped, if the site allows that."
             }
         }
         keeper.release()
@@ -262,8 +262,8 @@ class ModelTransfers(
                         when {
                             wanted.extraFile == ModelCatalog.MEANING.id -> "Search now also finds what you mean. It reads your old chats while the phone is idle."
                             wanted.extraFile != null -> "'%s' can see photos now."
-                            wanted.sha256 != null -> "Downloaded '%s' (SHA-256 verified). Tap Load to run."
-                            else -> "Downloaded '%s'. Run Load & test to activate."
+                            wanted.sha256 != null -> "'%s' is on this phone now, and the file is the original. Load it in Library to use it."
+                            else -> "'%s' is on this phone now. Load it in Library to use it."
                         },
                     )
                 }

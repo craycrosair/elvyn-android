@@ -26,7 +26,7 @@ object ModelSharing {
         |By ${entry.publisher}. From huggingface.co/${entry.sourceRepo}
         |SHA-256: ${entry.expectedSha256}
         |
-        |To use it, install Coco Pocket AI, open Library, tap Import .gguf and pick the .gguf file. The app checks that it is the original.
+        |To use it, install Coco Pocket AI, open Library, tap Open a model file and pick the .gguf file. The app checks that it is the original.
         |
         |The model is under the Apache License 2.0:
         |
