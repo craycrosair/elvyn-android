@@ -228,9 +228,14 @@ class SelfTestActivity : ComponentActivity() {
 
     private suspend fun replies() {
         step("a long reply appears while it is being written") {
-            send("Write a long story about a lighthouse keeper. Use many paragraphs.")
             val lengths = mutableSetOf<Int>()
-            await(300) { lengths += vm.peekStreamingFrame().first.length; !it.isGenerating }
+            // The small model sometimes says in one line that it cannot write stories. That is not about the app.
+            for (question in listOf("Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse.", "Explain in ten paragraphs how a lighthouse and its keeper work.")) {
+                send(question)
+                lengths.clear()
+                await(300) { lengths += vm.peekStreamingFrame().first.length; !it.isGenerating }
+                if ((lastReply().tokenStats?.decodeTokens ?: 0) > 70) break
+            }
             val reply = lastReply()
             check(lengths.size > 10) { "only ${lengths.size} updates were visible" }
             check(reply.status == MessageStatus.COMPLETE || reply.status == MessageStatus.INCOMPLETE) { "${reply.status}: ${reply.content}" }
