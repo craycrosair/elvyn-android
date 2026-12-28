@@ -229,6 +229,14 @@ class SelfTestActivity : ComponentActivity() {
             check(lastReply().status == MessageStatus.ERROR) { lastReply().status.name }
             state.errorBanner.orEmpty()
         }
+        step("this chat may now give a reply that outlasts leaving the app") {
+            // The script asks for it on the screen. 300 tokens were written before it had pressed Home.
+            withContext(Dispatchers.IO) {
+                val chat = checkNotNull(container.repository.getConversation(checkNotNull(state.activeConversationId)))
+                check(container.repository.upsertConversation(chat.copy(generationSettings = chat.generationSettings.copy(maxNewTokens = 1200))).isOk)
+            }
+            "ok"
+        }
     }
 
     private suspend fun afterProcessDeath() {
