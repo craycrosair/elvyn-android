@@ -103,6 +103,26 @@ constexpr uint32_t kPackedMagic = 0x31434c45; // "ELC1"
 
 } // namespace
 
+void PromptCache::settle(llama_context *ctx) {
+    llama_memory_t mem = llama_get_memory(ctx);
+    if (!interrupted_ || mem == nullptr || tokens_.empty()) return;
+    if (!cannot_drop_the_end(ctx)) {
+        if (llama_memory_seq_pos_max(mem, 0) >= interrupted_at_ - 1 && llama_memory_seq_rm(mem, 0, interrupted_at_, -1)) interrupted_ = false;
+        return;
+    }
+    // Back to the newest snapshot. With a photo in the chat its position is not known here, and the chat is read again.
+    const bool counted = static_cast<size_t>(interrupted_at_) == tokens_.size();
+    if (!counted || snapshots_.empty() || snapshots_.back().n_tokens > tokens_.size()) return;
+    const Snapshot &s = snapshots_.back();
+    if (llama_state_seq_set_data_ext(ctx, s.state.data(), s.state.size(), 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) == s.state.size() &&
+        llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(s.n_tokens), -1)) {
+        tokens_.resize(s.n_tokens);
+        interrupted_ = false;
+    } else {
+        clear(ctx);
+    }
+}
+
 size_t PromptCache::packed_size(llama_context *ctx, size_t least) const {
     if (interrupted_ || tokens_.empty() || tokens_.size() < least) return 0;
     const size_t state = llama_state_seq_get_size(ctx, 0);

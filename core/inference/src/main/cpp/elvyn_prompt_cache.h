@@ -35,11 +35,16 @@ public:
         interrupted_ = false;
     }
 
-    // Call when the context was stopped while reading. `tokens` is what it had read completely before that.
-    void set_interrupted(std::vector<llama_token> tokens) {
+    // Call when the context was stopped while reading. `tokens` is what it had read completely before that, and `end`
+    // the position of what comes next.
+    void set_interrupted(std::vector<llama_token> tokens, llama_pos end) {
         tokens_ = std::move(tokens);
         interrupted_ = true;
+        interrupted_at_ = end;
     }
+
+    // After an interruption: takes back what may be half read, so that the rest can be packed.
+    void settle(llama_context *ctx);
 
     // Forgets everything, in the context too when one is given.
     void clear(llama_context *ctx);
@@ -62,6 +67,7 @@ private:
     };
     std::vector<llama_token> tokens_;
     bool interrupted_ = false; // the newest part of the context may be half written
+    llama_pos interrupted_at_ = 0;
     std::vector<Snapshot> snapshots_; // oldest first, never more than kMaxSnapshots
 };
 
