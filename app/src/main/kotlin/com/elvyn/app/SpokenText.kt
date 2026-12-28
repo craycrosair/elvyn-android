@@ -105,8 +105,8 @@ object SpokenText {
 }
 
 /** Hands out the sentences of a reply once each, while it is still being written. */
-class SentenceFeed {
-    private var spoken = 0
+class SentenceFeed(known: String = "") {
+    private var spoken = known.length
 
     /** What is new and complete in [reply], as plain text. The rest comes with [ended]. */
     fun next(reply: String, ended: Boolean): String {

@@ -977,7 +977,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reads the reply sentence by sentence as they are finished, so the voice starts long before the text ends. */
     private suspend fun readWhileWritten(c: ElvynContainer, id: String) {
-        val feed = SentenceFeed()
+        // A reply that goes on was read up to here before.
+        val feed = SentenceFeed(known = _state.value.messages.find { it.id == id }?.content.orEmpty())
         var text = ""
         readAloud.start(id, "", more = true)
         while (readAloud.speaking.value == id && c.generationController.state.value.let { it.isGenerating && it.placeholderMessageId == id }) {
