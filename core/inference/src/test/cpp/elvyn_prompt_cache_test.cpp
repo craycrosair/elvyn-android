@@ -207,6 +207,34 @@ void test_model(const std::string &arch, bool hybrid) {
     }
     check(right && stops >= 4, arch + ": stop while reading", std::to_string(stops) + " stops");
 
+    // The chat is put away, another one is answered, and it comes back into a new context, as after a restart.
+    chat.read(history, history.size());
+    std::vector<uint8_t> kept(chat.cache.packed_size(chat.ctx.get(), 1));
+    check(!kept.empty() && chat.cache.pack(chat.ctx.get(), kept.data(), kept.size()), arch + ": a chat can be put away", std::to_string(kept.size()) + " bytes");
+    check(chat.cache.packed_size(chat.ctx.get(), history.size() + 1) == 0, arch + ": a short chat is not worth it");
+    chat.read(random_tokens(70, 21), 40);
+    check(chat.cache.unpack(chat.ctx.get(), kept.data(), kept.size()), arch + ": and comes back");
+    right = same(chat.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - chat.reused == 26, arch + ": a chat that came back is not read again", "read " + std::to_string(followed.size() - chat.reused));
+    Chat restarted{new_context(model.get()), {}, 0};
+    check(restarted.cache.unpack(restarted.ctx.get(), kept.data(), kept.size()), arch + ": also after a restart");
+    right = same(restarted.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - restarted.reused == 26, arch + ": with the same answer");
+
+    // Damaged or foreign bytes must leave an empty context that still answers.
+    right = true;
+    for (const size_t cut : {size_t{0}, size_t{7}, size_t{40}, kept.size() / 2, kept.size() - 1}) {
+        right = right && !chat.cache.unpack(chat.ctx.get(), kept.data(), cut);
+        right = right && same(chat.read(changed, 50), fresh(changed)) && chat.reused == 0;
+    }
+    std::vector<uint8_t> wrong = kept;
+    wrong[4] ^= 0xff; // the number of tokens
+    right = right && !chat.cache.unpack(chat.ctx.get(), wrong.data(), wrong.size());
+    const llama_model_ptr foreign = tiny_model(hybrid ? "llama" : "qwen35");
+    Chat stranger{new_context(foreign.get()), {}, 0};
+    right = right && !stranger.cache.unpack(stranger.ctx.get(), kept.data(), kept.size());
+    check(right, arch + ": damaged or foreign bytes change nothing");
+
     // Another chat shares nothing, and nothing of the old one may leak into it.
     const Tokens other = random_tokens(90, 9);
     right = same(chat.read(other, 50), fresh(other));

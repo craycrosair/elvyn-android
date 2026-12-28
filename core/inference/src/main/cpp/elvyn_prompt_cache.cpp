@@ -1,6 +1,7 @@
 #include "elvyn_prompt_cache.h"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace elvyn {
@@ -87,6 +88,60 @@ void PromptCache::clear(llama_context *ctx) {
     snapshots_.clear();
     if (ctx == nullptr) return;
     if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, false);
+}
+
+namespace {
+
+struct PackedHead {
+    uint32_t magic;
+    uint32_t n_tokens;
+    uint64_t snapshot_tokens; // of the newest snapshot, or 0
+    uint64_t snapshot_bytes;
+    uint64_t state_bytes;
+};
+constexpr uint32_t kPackedMagic = 0x31434c45; // "ELC1"
+
+} // namespace
+
+size_t PromptCache::packed_size(llama_context *ctx, size_t least) const {
+    if (interrupted_ || tokens_.empty() || tokens_.size() < least) return 0;
+    const size_t state = llama_state_seq_get_size(ctx, 0);
+    if (state == 0) return 0;
+    return sizeof(PackedHead) + tokens_.size() * sizeof(llama_token) + (snapshots_.empty() ? 0 : snapshots_.back().state.size()) + state;
+}
+
+bool PromptCache::pack(llama_context *ctx, uint8_t *out, size_t size) const {
+    const size_t before = sizeof(PackedHead) + tokens_.size() * sizeof(llama_token);
+    const Snapshot *newest = snapshots_.empty() ? nullptr : &snapshots_.back();
+    const size_t snapshot = newest ? newest->state.size() : 0;
+    if (size <= before + snapshot) return false;
+    PackedHead head{kPackedMagic, static_cast<uint32_t>(tokens_.size()), newest ? newest->n_tokens : 0, snapshot, size - before - snapshot};
+    std::memcpy(out, &head, sizeof(head));
+    std::memcpy(out + sizeof(head), tokens_.data(), tokens_.size() * sizeof(llama_token));
+    if (newest) std::memcpy(out + before, newest->state.data(), snapshot);
+    return llama_state_seq_get_data(ctx, out + before + snapshot, head.state_bytes, 0) == head.state_bytes;
+}
+
+bool PromptCache::unpack(llama_context *ctx, const uint8_t *data, size_t size) {
+    clear(ctx);
+    PackedHead head{};
+    if (size < sizeof(head)) return false;
+    std::memcpy(&head, data, sizeof(head));
+    size_t left = size - sizeof(head);
+    if (head.magic != kPackedMagic || head.n_tokens == 0 || head.n_tokens > left / sizeof(llama_token)) return false;
+    left -= head.n_tokens * sizeof(llama_token);
+    if (head.snapshot_bytes > left || head.state_bytes != left - head.snapshot_bytes || head.snapshot_tokens > head.n_tokens) return false;
+    const uint8_t *at = data + sizeof(head);
+    std::vector<llama_token> tokens(head.n_tokens);
+    std::memcpy(tokens.data(), at, tokens.size() * sizeof(llama_token));
+    at += tokens.size() * sizeof(llama_token);
+    if (llama_state_seq_set_data(ctx, at + head.snapshot_bytes, head.state_bytes, 0) != head.state_bytes) {
+        clear(ctx);
+        return false;
+    }
+    tokens_ = std::move(tokens);
+    if (head.snapshot_bytes > 0) snapshots_.push_back({head.snapshot_tokens, {at, at + head.snapshot_bytes}});
+    return true;
 }
 
 size_t PromptCache::snapshot_bytes() const {

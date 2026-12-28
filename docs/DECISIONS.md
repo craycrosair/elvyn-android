@@ -174,6 +174,15 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-038 — Old Chats Go On At Once
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
+- **Decision:** What the model has read of a chat is written to an encrypted file when another chat is answered, when the model is unloaded and when the app leaves the screen. When that chat goes on with the same model, the file is read back and the model reads only the new words. Before, returning to a chat, or opening the app again, made it read everything again. A phone that reads 40 tokens a second needs 50 seconds for 2,000 tokens.
+- **Safety:** The file holds the chat's text, so it gets a key of its own from a key in the encrypted database, a random salt and the chat's id (`SealedFile`: AES-GCM in numbered pieces). A changed, incomplete or foreign file is thrown away and the chat is read as before. The file names say nothing.
+- **Deleting:** A deleted chat takes its file with it. Deleting a memory, a document, a project or a model deletes all of them, because their words can be in any.
+- **Limits:** Only chats of at least 400 tokens, 600 MB in all, one file for each chat, the ones used longest ago go first, and none when less than 1.5 GB of storage would stay free. Not written after every message, because that would wear the storage. The files of an older version of the app are not used.
+- **Consequences:** Changing to another chat costs the time to write one file and read another. Files are tens of megabytes for each thousand tokens, depending on the model. When the older part of a long chat has moved out of the prompt meanwhile, the file does not help.
+- **Rejected:** Keeping several chats in memory (a phone has too little), and storing the state in the database (Android reads rows of two megabytes at most).
+
 ### ADR-037 — Easier To Use, Asked From Anywhere, And Locked
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested in part; emulator in CI; phone pending).
 - **Decision:** (1) Every button can be hit on 48 dp, as Android asks for, though it looks the same. Screen readers hear when a reply is finished and what it says, hear errors at once, and hear what each switch is for. (2) "Share" and "Ask ELVYN" on selected text in other apps put text, photos or a document into ELVYN. (3) A lock asks for the fingerprint or the phone's screen lock at the start and after a minute away.

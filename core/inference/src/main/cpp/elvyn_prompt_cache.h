@@ -46,6 +46,15 @@ public:
 
     size_t snapshot_bytes() const;
 
+    // Everything that was read of a chat as bytes, so that it can be stored and put back into a context of the same
+    // model later, even after other chats or a restart. The bytes hold the chat's text as tokens: encrypt them.
+    // 0 when there is nothing whole to keep, or fewer than `least` tokens, which are quicker to read again.
+    size_t packed_size(llama_context *ctx, size_t least) const;
+    bool pack(llama_context *ctx, uint8_t *out, size_t size) const;
+
+    // Replaces what the context holds. False, with an empty context, when the bytes do not fit it.
+    bool unpack(llama_context *ctx, const uint8_t *data, size_t size);
+
 private:
     struct Snapshot {
         size_t n_tokens;

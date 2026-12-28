@@ -151,6 +151,13 @@ interface InferenceEngine {
      */
     fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit = {}
 
+    /** What the model has read, if it is at least [leastTokens] long and fits into [mostBytes]. It holds the chat's text. */
+    fun packChat(leastTokens: Int, mostBytes: Long): NativeBytes? = null
+    fun allocate(bytes: Long): NativeBytes? = null
+
+    /** Puts back what [packChat] gave. When it does not fit the loaded model, the model has read nothing afterwards. */
+    fun unpackChat(bytes: NativeBytes): Boolean = false
+
     fun generateMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -900,6 +901,58 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeReadPhoto(
     } catch (const std::exception &e) {
         s.set_last_error(std::string("The photo could not be read: ") + e.what());
         return STATUS_DECODE_FAILED;
+    }
+}
+
+// What was read of the current chat, in memory of its own that nativeFree gives back. Java's own memory is too small for
+// it. Null when it is not worth keeping or larger than `most` bytes.
+JNIEXPORT jobject JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativePackChat(JNIEnv *env, jobject, jint least_tokens, jlong most) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.ctx) return nullptr;
+    const size_t size = s.prompt_cache.packed_size(s.ctx, static_cast<size_t>(std::max(1, least_tokens)));
+    if (size == 0 || most < 0 || size > static_cast<size_t>(most)) return nullptr;
+    auto *bytes = static_cast<uint8_t *>(std::malloc(size));
+    if (bytes == nullptr) return nullptr;
+    jobject buffer = nullptr;
+    try {
+        if (s.prompt_cache.pack(s.ctx, bytes, size)) buffer = env->NewDirectByteBuffer(bytes, static_cast<jlong>(size));
+    } catch (const std::exception &) {
+        // the chat is then read again, as before
+    }
+    if (buffer == nullptr) std::free(bytes);
+    return buffer;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeAllocate(JNIEnv *env, jobject, jlong size) {
+    if (size <= 0) return nullptr;
+    void *bytes = std::malloc(static_cast<size_t>(size));
+    if (bytes == nullptr) return nullptr;
+    jobject buffer = env->NewDirectByteBuffer(bytes, size);
+    if (buffer == nullptr) std::free(bytes);
+    return buffer;
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeFree(JNIEnv *env, jobject, jobject buffer) {
+    if (buffer != nullptr) std::free(env->GetDirectBufferAddress(buffer));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeUnpackChat(JNIEnv *env, jobject, jobject buffer) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.ctx || buffer == nullptr) return JNI_FALSE;
+    const auto *bytes = static_cast<const uint8_t *>(env->GetDirectBufferAddress(buffer));
+    const jlong size = env->GetDirectBufferCapacity(buffer);
+    if (bytes == nullptr || size <= 0) return JNI_FALSE;
+    try {
+        return s.prompt_cache.unpack(s.ctx, bytes, static_cast<size_t>(size)) ? JNI_TRUE : JNI_FALSE;
+    } catch (const std::exception &) {
+        s.clear_kv_cache_locked();
+        return JNI_FALSE;
     }
 }
 

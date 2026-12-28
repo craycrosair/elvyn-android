@@ -623,6 +623,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val chats = c.repository.countChatsByProject()[projectId] ?: 0
             val openChat = _state.value.activeConversationId?.let { c.repository.getConversation(it) }
             if (!done(c.repository.deleteProject(projectId, deleteChats))) return@launchIo
+            c.dropSavedChats()
             val many = if (chats == 1) "1 chat" else "$chats chats"
             _state.update {
                 val openChatGone = deleteChats && openChat?.projectId == projectId && it.activeConversationId == openChat.id
@@ -787,6 +788,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             if (_state.value.streamingConversationId == conversationId) c.generationController.cancelAndAwait()
             if (!done(c.repository.deleteConversation(conversationId, deleteLinkedMemories))) return@launchIo
+            c.dropSavedChats(conversationId.takeUnless { deleteLinkedMemories })
             if (_state.value.activeConversationId == conversationId) {
                 _state.update { it.copy(activeConversationId = null, messages = emptyList(), activeMode = null) }
             }
@@ -1259,6 +1261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             if (!done(c.repository.deleteMemoryHard(memoryId))) return@launchIo
+            c.dropSavedChats()
             _state.update { it.copy(statusBanner = "Memory deleted (logical deletion; see privacy notes on flash wear-leveling).") }
             refreshAll()
         }
@@ -1526,6 +1529,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (!done(c.repository.deleteInstalledModel(model.id))) return@launchIo
             c.deleteUnusedPhotoReaders()
+            c.dropSavedChats() // they fit no other model
             _state.update { it.copy(statusBanner = "Removed '${model.displayName}'. All conversations and memories are retained.") }
             refreshAll()
         }
@@ -1603,6 +1607,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val c = containerRef ?: return
         launchIo {
             if (!done(c.repository.deleteDocument(docId))) return@launchIo
+            c.dropSavedChats()
             refreshAll()
         }
     }

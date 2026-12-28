@@ -215,6 +215,17 @@ class SelfTestActivity : ComponentActivity() {
             check(stats.promptTokens - stats.prefixReusedTokens < 40) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
             "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens, first word after ${stats.ttftMs} ms"
         }
+        step("an old chat goes on without being read again") {
+            val old = checkNotNull(state.activeConversationId)
+            await(60) { !container.generationController.isBusyNow }
+            ui { vm.newConversation() }
+            await(10) { it.activeConversationId != old && it.messages.isEmpty() }
+            send("Say yes.")
+            await(120) { !it.isGenerating }
+            ui { vm.selectConversation(old) }
+            await(10) { it.activeConversationId == old && it.messages.isNotEmpty() }
+            onlyTheNewWords("Where does the keeper sleep? Answer in one sentence.")
+        }
         step("Stop ends a reply that is being written and keeps its text") {
             send("Write a long poem about the sea with at least forty lines.")
             await(120) { vm.peekStreamingFrame().first.length > 20 }
@@ -293,6 +304,7 @@ class SelfTestActivity : ComponentActivity() {
             ui { vm.restoreEvictedModel() }
             await(300) { it.loadedModel != null || it.errorBanner != null }.let { check(it.loadedModel != null) { it.errorBanner!! } }
         }
+        step("after a restart the chat goes on where it was") { onlyTheNewWords("Thank you. Say goodbye.") }
         step("factory reset leaves nothing and the app starts fresh") {
             send("Write a very long story about a train.")
             ui { vm.factoryResetAllData() }
@@ -337,6 +349,15 @@ class SelfTestActivity : ComponentActivity() {
 
     private fun lastReply(): ChatMessage = state.messages.last { it.role == MessageRole.ASSISTANT }
     private fun questions() = state.messages.count { it.role == MessageRole.USER }
+
+    /** Fails when the model reads the chat again instead of only what is new. */
+    private suspend fun onlyTheNewWords(question: String): String {
+        send(question)
+        await(300) { !it.isGenerating }
+        val stats = checkNotNull(lastReply().tokenStats) { lastReply().content }
+        check(stats.prefixReusedTokens > 300) { "reused ${stats.prefixReusedTokens} of ${stats.promptTokens}" }
+        return "reused ${stats.prefixReusedTokens} of ${stats.promptTokens} tokens, first word after ${stats.ttftMs} ms"
+    }
 
     private suspend fun send(text: String, starts: Boolean = true) {
         ui { vm.clearBanners(); vm.sendMessage(text) }

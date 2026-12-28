@@ -63,6 +63,10 @@ internal object LlamaNativeBridge {
         copyWeights: Boolean,
     ): Int
     external fun nativeStopThrough(replyNumber: Long)
+    external fun nativePackChat(leastTokens: Int, mostBytes: Long): java.nio.ByteBuffer?
+    external fun nativeUnpackChat(bytes: java.nio.ByteBuffer): Boolean
+    external fun nativeAllocate(bytes: Long): java.nio.ByteBuffer?
+    external fun nativeFree(bytes: java.nio.ByteBuffer)
     external fun nativeKnowsPhoto(id: String): Boolean
     external fun nativeReadPhoto(id: String, reader: String, rgb: ByteArray, width: Int, height: Int): Int
     external fun nativeGenerateMessages(
@@ -291,6 +295,14 @@ class LlamaCppEngine(private val photos: PhotoSource? = null) : InferenceEngine 
     internal fun replyStream(settings: GenerationSettings, native: NativeReply): Flow<GenerationEvent> =
         nativeReplyStream(replyNumbers.next(), replyNumbers, settings, native)
 
+    override fun packChat(leastTokens: Int, mostBytes: Long): NativeBytes? =
+        if (!ensureNativeInit()) null else LlamaNativeBridge.nativePackChat(leastTokens, mostBytes)?.let { NativeBytes(it, LlamaNativeBridge::nativeFree) }
+
+    override fun allocate(bytes: Long): NativeBytes? =
+        if (!ensureNativeInit()) null else LlamaNativeBridge.nativeAllocate(bytes)?.let { NativeBytes(it, LlamaNativeBridge::nativeFree) }
+
+    override fun unpackChat(bytes: NativeBytes): Boolean = LlamaNativeBridge.nativeUnpackChat(bytes.buffer)
+
     override fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit {
         val number = replyNumbers.next()
         return {
@@ -434,11 +446,16 @@ class InferenceCoordinator(
     private val processInstanceId: String = java.util.UUID.randomUUID().toString(),
     private val phoneMemory: () -> PhoneMemory? = { null },
     private val onResidencyChanged: ((ModelResidencyRecord) -> Unit)? = null,
+    /** Null keeps a chat's place in memory only, until another chat is answered. */
+    chatStorage: ChatStorage? = null,
+    /** Changes whenever this version of the app could store a chat differently from another. */
+    private val chatStampPrefix: String = "",
 ) {
     private val nativeExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "elvyn-native-inference").apply { isDaemon = true }
     }
     private val dispatcher = nativeExecutor.asCoroutineDispatcher()
+    private val chats = chatStorage?.let { ChatKeeper(engine, it) { phoneMemory()?.available } }
     private val mutex = Mutex()
 
     private val _state = MutableStateFlow(InferenceState.UNLOADED)
@@ -567,6 +584,7 @@ class InferenceCoordinator(
 
                 // Unload existing model strictly BEFORE loading next model to avoid double-peak RAM.
                 if (_loadedModel.value != null) {
+                    putChatAway()
                     engine.unloadModel()
                     _loadedModel.value = null
                 }
@@ -642,6 +660,7 @@ class InferenceCoordinator(
                 if (_loadedModel.value != null || _state.value != InferenceState.UNLOADED) {
                     transitionTo(InferenceState.UNLOADING, currentId, reason)
                 }
+                putChatAway()
                 engine.unloadModel()
                 val stillLoaded = engine.isModelLoaded()
                 if (stillLoaded) {
@@ -659,6 +678,24 @@ class InferenceCoordinator(
             }
         }
     }
+
+    /** Says whether something that was put away still fits. Everything that changes the shape of the model's memory is in it. */
+    private fun stamp(model: LoadedModelRuntimeInfo): String =
+        listOf(chatStampPrefix, model.modelId, File(model.modelPath).length(), model.kvCacheType, model.flashAttentionEnabled).joinToString("|")
+
+    private fun putChatAway() {
+        _loadedModel.value?.let { chats?.putAway(stamp(it)) }
+        chats?.forget()
+    }
+
+    /** While nobody waits, because Android may close the app: keeps the current chat's place. Waits for a running reply. */
+    suspend fun keepChat() = mutex.withLock {
+        val model = _loadedModel.value ?: return@withLock
+        withContext(dispatcher) { chats?.putAway(stamp(model)) }
+    }
+
+    /** After a chat or a memory was deleted: what the model has read of it is not put away any more. */
+    suspend fun forgetChat() = mutex.withLock { chats?.forget() }
 
     /** Without this record the next start would say that Android had reclaimed a model that was never left loaded. */
     private fun recordNothingResident(reason: String) {
@@ -715,7 +752,8 @@ class InferenceCoordinator(
     fun generateStreamMessages(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
-    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings))
+        chat: String? = null,
+    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings), chat)
 
     /**
      * Reads the chat up to the next message while nobody waits, so the reply to that message starts sooner. Nothing is
@@ -727,13 +765,16 @@ class InferenceCoordinator(
         val work = engine.readAhead(turns, settings)
         return {
             mutex.withLock {
-                if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) { work() }
+                if (_loadedModel.value?.modelId == activeId) withContext(dispatcher) {
+                    work()
+                    chats?.worked()
+                }
             }
         }
     }
 
     /** [source] is made by the caller, not here, because a reply can be stopped from the moment its stream exists. */
-    private fun runSerializedStream(source: Flow<GenerationEvent>): Flow<GenerationEvent> = flow {
+    private fun runSerializedStream(source: Flow<GenerationEvent>, chat: String? = null): Flow<GenerationEvent> = flow {
         val activeId = _loadedModel.value?.modelId
         if (activeId == null) {
             emit(GenerationEvent.Failed(ElvynError.Validation("No model loaded. Import or select a GGUF model in Library.")))
@@ -744,6 +785,7 @@ class InferenceCoordinator(
                 emit(GenerationEvent.Failed(ElvynError.Validation("The model was switched before this reply could start. Send the message again.")))
                 return@withLock
             }
+            _loadedModel.value?.let { model -> if (chats != null) withContext(dispatcher) { chats.switchTo(chat, stamp(model)) } }
             try {
                 // Only the producer runs on the native thread. It blocks inside JNI for the whole reply, so
                 // collecting on the same single thread would deadlock once the channel buffer fills (AUD-001).
@@ -769,6 +811,8 @@ class InferenceCoordinator(
                     transitionTo(settledResidentState(), activeId, "Generation cancelled; model remains resident.")
                 }
                 throw ce
+            } finally {
+                chats?.worked()
             }
         }
     }
