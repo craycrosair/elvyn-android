@@ -446,7 +446,13 @@ class SelfTestActivity : ComponentActivity() {
     }
 
     private suspend fun startImport() = step("a large import starts") {
-        SelfTestFiles.large = java.io.File(await(20) { it.installedModels.isNotEmpty() }.installedModels.first().filePath)
+        // The app does not keep a second copy of a model, so the first one moves out of its reach. A copy would need 2 GB more.
+        val model = await(20) { it.installedModels.isNotEmpty() }.installedModels.first()
+        val file = java.io.File(filesDir, SelfTestFiles.LARGE)
+        check(java.io.File(model.filePath).renameTo(file))
+        SelfTestFiles.large = file
+        ui { vm.removeModel(model) }
+        await(20) { it.installedModels.isEmpty() }
         ui { vm.importGgufFromUri(SelfTestFiles.uri(this, SelfTestFiles.LARGE)) }
         await(20) { it.transfer?.isDownload == false }
         "ok"
