@@ -449,6 +449,8 @@ data class GgufMetadata(
     val tokenizerModel: String? = null,
     val chatTemplate: String? = null,
     val license: String? = null,
+    /** The part of the file that the engine reads from storage word by word, so it does not have to fit in memory. */
+    val fromStorageBytes: Long = 0L,
 )
 
 @Serializable
@@ -468,11 +470,16 @@ data class ModelCatalogEntry(
     val recommendedContextLength: Int,
     val license: String,
     val licenseNote: String,
-    val roleLabel: String, // CANDIDATE_PRIMARY, CANDIDATE_BASELINE, LIGHTWEIGHT_STARTER, CODING_SPECIALIST, LESS_RESTRICTIVE, OPTIONAL_EXPERIMENT, FAST_LARGE
+    val roleLabel: String, // CANDIDATE_PRIMARY, CANDIDATE_BASELINE, LIGHTWEIGHT_STARTER, CODING_SPECIALIST, LESS_RESTRICTIVE, OPTIONAL_EXPERIMENT, FAST_LARGE, SMALL_PHONE
     val supportsThinkingTags: Boolean = false,
     val category: ModelCategory = ModelCategory.EVERYDAY,
     val verificationNote: String = "Upstream Hugging Face LFS SHA-256 catalog digest verified; load test required on device.",
-)
+    /** See [GgufMetadata.fromStorageBytes]. The model check compares it with the real file. */
+    val fromStorageBytes: Long = 0L,
+) {
+    /** What has to fit in memory. */
+    val memoryBytes: Long get() = expectedSizeBytes - fromStorageBytes
+}
 
 @Serializable
 data class InstalledModel(
@@ -492,7 +499,10 @@ data class InstalledModel(
     val installedAtMs: Long,
     val lastUsedAtMs: Long? = null,
     val isActive: Boolean = false,
-)
+) {
+    /** What has to fit in memory. */
+    val memoryBytes: Long get() = fileSizeBytes - (metadata?.fromStorageBytes ?: 0L).coerceIn(0L, fileSizeBytes)
+}
 
 // --- Agent, Tools & Skills ---
 

@@ -64,15 +64,18 @@ sealed interface ModelFit {
         /** Android slows an app down from 90 percent of its limit on. */
         private const val MOST_OF_LIMIT = 0.9
 
-        /** An estimate of what [fileBytes] of weights and a chat of [contextLength] tokens take, in bytes. */
-        fun needed(fileBytes: Long, contextLength: Int): Long = fileBytes + besidesWeights(contextLength)
+        /**
+         * An estimate of what a model and a chat of [contextLength] tokens take, in bytes. [weights] is the size of the file
+         * without the part that is only read from storage (`GgufMetadata.fromStorageBytes`).
+         */
+        fun needed(weights: Long, contextLength: Int): Long = weights + besidesWeights(contextLength)
 
         private fun besidesWeights(contextLength: Int): Long = BASE + contextLength / 1024 * PER_1024_TOKENS
 
         /** Whether the model can be loaded right now. [freed] is what unloading the current model gives back. */
-        fun check(fileBytes: Long, contextLength: Int, memory: PhoneMemory, freed: Long = 0): ModelFit {
-            if (fileBytes <= 0 || memory.total <= 0) return Copy
-            val needed = needed(fileBytes, contextLength)
+        fun check(weights: Long, contextLength: Int, memory: PhoneMemory, freed: Long = 0): ModelFit {
+            if (weights <= 0 || memory.total <= 0) return Copy
+            val needed = needed(weights, contextLength)
             val available = (memory.available + freed).coerceAtMost(memory.total)
             // Android closes other apps to make room, but only an eighth of what they use is counted on: a phone that
             // has to clear more than that for one app gets slow and closes it as soon as it is left.
@@ -90,8 +93,8 @@ sealed interface ModelFit {
          * Whether the model suits this phone at all, whatever is open at the moment. A model that is not [TooBig] here is
          * never refused by [check]. The other way round, a phone that happens to be nearly empty can load a little more.
          */
-        fun onThisPhone(fileBytes: Long, contextLength: Int, memory: PhoneMemory): ModelFit =
-            check(fileBytes, contextLength, memory.copy(available = (memory.total * USUALLY_FREE).toLong()))
+        fun onThisPhone(weights: Long, contextLength: Int, memory: PhoneMemory): ModelFit =
+            check(weights, contextLength, memory.copy(available = (memory.total * USUALLY_FREE).toLong()))
 
         private fun gib(bytes: Long): String = "%.1f".format(Locale.US, bytes / (1024.0 * MIB))
     }

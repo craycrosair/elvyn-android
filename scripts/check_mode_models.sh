@@ -36,6 +36,11 @@ for id in "${IDS[@]}"; do
     actual="$(stat -c %s "$file")"
     [[ "$actual" == "$size" ]] || { echo "FAIL: size is $actual, catalog says $size" >&2; exit 1; }
     sha256sum -c - <<< "$sha  $file"
-    "$BUILD/elvyn_model_check" "$file" 2> "$BUILD/$id.log" || { tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+    "$BUILD/elvyn_model_check" "$file" 2> "$BUILD/$id.log" > "$BUILD/$id.txt" || { cat "$BUILD/$id.txt"; tail -n 30 "$BUILD/$id.log" >&2; exit 1; }
+    cat "$BUILD/$id.txt"
+    storage="$(field fromStorageBytes | tr -d '_L')"
+    for fact in "architecture: $(field architecture)" "read from storage: ${storage:-0}"; do
+        grep -qxF "$fact" "$BUILD/$id.txt" || { echo "FAIL: the catalog says '$fact'" >&2; exit 1; }
+    done
     rm -f "$file"
 done

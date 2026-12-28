@@ -61,7 +61,7 @@ fun OnboardingScreen(
     val starterModels = remember(state.catalog, recommended, state.phoneMemory) {
         state.catalog.filter { entry ->
             entry.id in STARTERS && entry.id != recommended.id &&
-                state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength) !is ModelFit.TooBig
+                state.fitOf(entry.memoryBytes, entry.recommendedContextLength) !is ModelFit.TooBig
         }
     }
 
@@ -134,7 +134,7 @@ fun OnboardingScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
-                    downloadWarning(recommended, state.fitOf(recommended.expectedSizeBytes, recommended.recommendedContextLength))?.let {
+                    downloadWarning(recommended, state.fitOf(recommended.memoryBytes, recommended.recommendedContextLength))?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Warning)
                     }
                     PrimaryAction("Download ${recommended.displayName}", onClick = { consentEntry = recommended }, modifier = Modifier.fillMaxWidth())
@@ -188,7 +188,7 @@ fun OnboardingScreen(
     consentEntry?.let { entry ->
         ModelDownloadDialog(
             entry = entry,
-            fit = state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength),
+            fit = state.fitOf(entry.memoryBytes, entry.recommendedContextLength),
             onConfirm = {
                 onDownloadCatalog(entry)
                 consentEntry = null
@@ -200,7 +200,7 @@ fun OnboardingScreen(
     }
 }
 
-private val STARTERS = setOf("qwen3-06b-q4km", "llama32-1b-q4km", "dolphin3-llama32-1b-q4km", "qwen35-2b-q4km")
+private val STARTERS = setOf("gemma4-e2b-q4km", "qwen3-06b-q4km", "llama32-1b-q4km", "dolphin3-llama32-1b-q4km", "qwen35-2b-q4km")
 
 @Composable
 private fun OnboardingPromiseRow(glyph: Glyph, title: String, detail: String) {

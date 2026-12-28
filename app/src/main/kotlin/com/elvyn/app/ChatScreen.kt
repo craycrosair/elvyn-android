@@ -312,7 +312,7 @@ fun ChatScreen(
                         activeProjectName = activeProject?.name,
                         mode = state.activeMode,
                         modeModel = state.activeMode?.let(state::modelFor),
-                        fitOf = { state.fitOf(it.expectedSizeBytes, it.recommendedContextLength) },
+                        fitOf = { state.fitOf(it.memoryBytes, it.recommendedContextLength) },
                         onChooseMode = onChooseMode,
                         downloadRunning = state.transfer != null,
                         onDownloadCatalog = onDownloadCatalog,
@@ -726,7 +726,7 @@ fun ChatScreen(
     state.modeDownloadRequest?.let { entry ->
         ModelDownloadDialog(
             entry = entry,
-            fit = state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength),
+            fit = state.fitOf(entry.memoryBytes, entry.recommendedContextLength),
             reason = "This chat's mode needs a model that isn't on this phone yet. Your message is kept.",
             onConfirm = { onDownloadCatalog(entry); onDismissModeDownload() },
             onDismiss = onDismissModeDownload,

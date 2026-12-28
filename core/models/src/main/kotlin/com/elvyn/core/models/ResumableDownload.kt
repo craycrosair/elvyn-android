@@ -12,6 +12,7 @@ import kotlin.coroutines.coroutineContext
 
 /**
  * Downloads one file into [part] and continues there after an interruption.
+ * [refuse] looks at the first megabyte and can end a download that would be useless.
  *
  * A half file may only be continued when the result can be trusted: either its digest is checked afterwards, or the
  * server confirms with the same strong ETag that the file has not changed. [marker] holds what proved it. Without
@@ -23,6 +24,7 @@ internal class ResumableDownload(
     private val freeBytes: () -> Long,
     private val headroomBytes: Long,
     private val maxBytes: Long,
+    private val refuse: (beginning: File) -> ElvynError? = { null },
 ) {
     private val marker = markerOf(part)
 
@@ -104,6 +106,7 @@ internal class ResumableDownload(
                 val buffer = ByteArray(BUFFER_BYTES)
                 var reportedAt = 0L
                 var reported = from
+                var looked = false
                 onProgress(written, maxOf(total, written))
                 while (true) {
                     coroutineContext.ensureActive()
@@ -114,6 +117,13 @@ internal class ResumableDownload(
                     if (written > maxBytes) {
                         discard()
                         return ElvynResult.Err(tooLarge())
+                    }
+                    if (!looked && written >= BEGINNING_BYTES) {
+                        looked = true
+                        refuse(part)?.let {
+                            discard()
+                            return ElvynResult.Err(it)
+                        }
                     }
                     val now = System.currentTimeMillis()
                     if (now - reportedAt >= 120L || written - reported >= 1024L * 1024L) {
@@ -145,6 +155,7 @@ internal class ResumableDownload(
     companion object {
         private const val BUFFER_BYTES = 256 * 1024
         private const val MAX_REDIRECTS = 5
+        private const val BEGINNING_BYTES = 1024 * 1024
         private const val MIB = 1024L * 1024L
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 

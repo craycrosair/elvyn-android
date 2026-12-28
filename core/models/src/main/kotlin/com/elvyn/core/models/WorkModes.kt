@@ -37,7 +37,7 @@ object WorkModes {
 
     /** Smaller models for the same work, best first, for phones that cannot load [defaultModel]. */
     fun standIns(mode: WorkMode): List<ModelCatalogEntry> = when (mode) {
-        WorkMode.EVERYDAY -> listOf("qwen35-2b-q4km", "qwen3-06b-q4km")
+        WorkMode.EVERYDAY -> listOf("gemma4-e2b-q4km", "qwen35-2b-q4km", "bonsai2-2b-q20", "qwen3-06b-q4km")
         WorkMode.CODING -> listOf("qwen25-coder-15b-q4km")
         WorkMode.PENTEST -> listOf("qwen3-17b-abliterated-q4km", "dolphin3-llama32-1b-q4km")
     }.map(::entry)
@@ -54,7 +54,7 @@ object WorkModes {
     }
 
     fun fit(entry: ModelCatalogEntry, memory: PhoneMemory): ModelFit =
-        ModelFit.onThisPhone(entry.expectedSizeBytes, entry.recommendedContextLength, memory)
+        ModelFit.onThisPhone(entry.memoryBytes, entry.recommendedContextLength, memory)
 
     private fun entry(id: String): ModelCatalogEntry =
         checkNotNull(ModelCatalog.findById(id)) { "Catalog entry $id for a work mode is missing" }

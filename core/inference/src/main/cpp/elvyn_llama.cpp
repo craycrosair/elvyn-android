@@ -867,6 +867,8 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeLoadModel(
         mparams.n_gpu_layers = 0; // CPU backend baseline; Vulkan disabled pending device benchmark.
         mparams.load_mode = (use_mmap == JNI_TRUE) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE; // Never blind mlock on mobile.
         // The copy is in a faster layout, but it stays in memory. Without it Android may drop parts of the file and read them again.
+        // Gemma 4 keeps a table with a row per word. Only the rows of the words in the chat are read, straight from storage.
+        mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
         mparams.use_extra_bufts = copy_weights == JNI_TRUE;
 
         llama_model *model = llama_model_load_from_file(path_str.c_str(), mparams);

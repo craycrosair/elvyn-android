@@ -152,8 +152,8 @@ data class ElvynUiState(
     fun modelFor(mode: WorkMode): ModeModel =
         WorkModes.resolve(mode, chosenModeModels[mode], installedModels, loadedModel?.modelId, phoneMemory)
 
-    /** Whether this phone can load a model file of this size, or null while that is not known. */
-    fun fitOf(fileBytes: Long, contextLength: Int): ModelFit? = phoneMemory?.let { ModelFit.onThisPhone(fileBytes, contextLength, it) }
+    /** Whether this phone can load a model with this much in memory, or null while that is not known. */
+    fun fitOf(weights: Long, contextLength: Int): ModelFit? = phoneMemory?.let { ModelFit.onThisPhone(weights, contextLength, it) }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -1220,7 +1220,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runSmokeTest: Boolean,
         isRestore: Boolean,
     ): Boolean {
-        val loadConfig = EngineLoadConfig.fromSettings(settings).copy(copyWeights = c.mayCopyWeights(model.id))
+        val loadConfig = EngineLoadConfig.fromSettings(settings).copy(
+            copyWeights = c.mayCopyWeights(model.id),
+            fromStorageBytes = model.metadata?.fromStorageBytes ?: 0L,
+        )
         val res = c.inferenceCoordinator.loadOrSwitchModel(
             modelId = model.id,
             filePath = model.filePath,
