@@ -25,6 +25,43 @@ object ModelCatalog {
         expectedSha256 = "15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07",
     )
 
+    private const val PAINTER_AT = "https://huggingface.co/lox9973/MiniT2I-B-16-MF-compact/resolve/c7defbaeaace9cf68095b12a0cf046ffc16de3f7"
+
+    /**
+     * Makes pictures from words (ADR-050): MiniT2I B/16 with four steps and a small text encoder, MIT by its page, and a
+     * model that looks at every finished picture, Apache-2.0. The phone turns them into files of its own, half as large.
+     */
+    val PICTURES = PictureParts(
+        words = ExtraFile(
+            id = "pictures-words",
+            sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
+            downloadUrl = "$PAINTER_AT/text_encoder/model.safetensors",
+            expectedSizeBytes = 108_448_000L,
+            expectedSha256 = "f7d82fb15e844ddb14880fdb4bb39112cd2891003e797bdcead1faf8ca38e8d2",
+        ),
+        letters = ExtraFile(
+            id = "pictures-letters",
+            sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
+            downloadUrl = "$PAINTER_AT/tokenizer/tokenizer.json",
+            expectedSizeBytes = 2_424_069L,
+            expectedSha256 = "TOKENIZER_SHA",
+        ),
+        painter = ExtraFile(
+            id = "pictures-painter",
+            sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
+            downloadUrl = "$PAINTER_AT/transformer/diffusion_pytorch_model.safetensors",
+            expectedSizeBytes = 521_840_072L,
+            expectedSha256 = "dc04b9aeb308a05a570a90cfe627aa997b0551319846bde40239bdd319a9a4c0",
+        ),
+        checker = ExtraFile(
+            id = "pictures-checker",
+            sourceRepo = "Marqo/nsfw-image-detection-384",
+            downloadUrl = "https://huggingface.co/Marqo/nsfw-image-detection-384/resolve/0c26ec22111b83f106d72a55f611ec35962bcb65/model.safetensors",
+            expectedSizeBytes = 22_404_720L,
+            expectedSha256 = "6bf2e0f64a1d20169736c2836e3a787b12379fdc08ba87f7d94a7a3d58eeefce",
+        ),
+    )
+
     /** Also fits the uncensored version, which has the same parts for seeing. */
     private val QWEN35_4B_EYES = ExtraFile(
         id = "qwen35-4b",
