@@ -246,4 +246,52 @@ class GenerationSessionControllerTest {
         assertTrue(controller.start(slot).isErr)
         assertTrue("Nothing may be written once the database is about to close", saved.isEmpty())
     }
+
+    @Test
+    fun whoeverWaitsInTheBackgroundLearnsHowTheReplyEnded() = runBlocking {
+        val hold = CompletableDeferred<Unit>()
+        val controller = controller(flow { hold.await(); emitAll(done("hello")) })
+        val slot = controller.claimTurn()!!
+        val end = async(Dispatchers.Default) { controller.awaitEndOfTurn() }
+        delay(50)
+        assertTrue("the model may still be loading", end.isActive && controller.isBusyNow)
+        controller.start(slot)
+        hold.complete(Unit)
+        assertEquals(MessageStatus.COMPLETE, withTimeout(5_000) { end.await() }?.endedAs)
+        assertEquals("Your reply is ready", replyNotice(controller.state.value)?.first)
+    }
+
+    @Test
+    fun aMessageThatGetsNoReplyIsNotAnnouncedAsTheLastOne() = runBlocking {
+        val controller = controller(done("hello"))
+        controller.run()
+        val slot = controller.claimTurn()!!
+        val end = async(Dispatchers.Default) { controller.awaitEndOfTurn() }
+        delay(50)
+        controller.releaseTurn(slot)
+        assertNull(withTimeout(5_000) { end.await() })
+        assertEquals("Your message got no reply", replyNotice(null)?.first)
+    }
+
+    @Test
+    fun stopAlsoTakesBackAMessageThatWaitsForItsModel() {
+        val controller = controller(done("hello"))
+        val slot = controller.claimTurn()!!
+        controller.stopTurn()
+        assertTrue(controller.start(slot).isErr)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun noticesNeverContainTheReplyAndAStopNeedsNone() {
+        fun notice(status: MessageStatus, error: String? = null) = replyNotice(ActiveGenerationSnapshot(endedAs = status, errorMessage = error))
+        assertNull(notice(MessageStatus.CANCELLED))
+        assertEquals("A reply stopped early", notice(MessageStatus.INCOMPLETE, "Response incomplete: generation timed out.")?.first)
+        assertEquals("A reply stopped early", notice(MessageStatus.COMPLETE, "The reply could not be saved: disk full")?.first)
+        val broken = controller(flowOf(GenerationEvent.Failed(ElvynError.DatabaseError("secret words")))).run {
+            run()
+            replyNotice(state.value)
+        }
+        assertTrue(broken.toString(), broken != null && "secret" !in broken.toString())
+    }
 }

@@ -273,4 +273,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Trials | Five small models on GitHub's ARM server | 0 | Table in ADR-034. |
 | Change | Two catalog models, lazy reading, more kinds of models, early refusal | - | ADR-034, BUG-057. |
 | Tests | Unit tests outside the Android build | 0 | 152, all pass. |
+
+## 2026-12-28 — Replies That Finish When You Leave (BUG-056)
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `ReplyService`, `GenerationSessionController`, `MainActivity`, manifest | - | ADR-033. |
+| Tests | Unit tests outside the Android build | 0 | All pass, 4 of them new. |
 | Device | `adb` not available | - | No phone run. |

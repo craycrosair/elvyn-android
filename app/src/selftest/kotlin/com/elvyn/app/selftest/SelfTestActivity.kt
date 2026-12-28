@@ -156,9 +156,14 @@ class SelfTestActivity : ComponentActivity() {
 
     private suspend fun replies() {
         step("a long reply appears while it is being written") {
-            send("Write a long story about a lighthouse keeper. Use many paragraphs.")
             val lengths = mutableSetOf<Int>()
-            await(300) { lengths += vm.peekStreamingFrame().first.length; !it.isGenerating }
+            // The small model sometimes says in one line that it cannot write stories. That is not about the app.
+            for (question in listOf("Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse.", "Explain in ten paragraphs how a lighthouse and its keeper work.")) {
+                send(question)
+                lengths.clear()
+                await(300) { lengths += vm.peekStreamingFrame().first.length; !it.isGenerating }
+                if ((lastReply().tokenStats?.decodeTokens ?: 0) > 70) break
+            }
             val reply = lastReply()
             check(lengths.size > 10) { "only ${lengths.size} updates were visible" }
             check(reply.status == MessageStatus.COMPLETE || reply.status == MessageStatus.INCOMPLETE) { "${reply.status}: ${reply.content}" }
@@ -228,6 +233,14 @@ class SelfTestActivity : ComponentActivity() {
             await(120) { !it.isGenerating && it.errorBanner != null }
             check(lastReply().status == MessageStatus.ERROR) { lastReply().status.name }
             state.errorBanner.orEmpty()
+        }
+        step("this chat may now give a reply that outlasts leaving the app") {
+            // The script asks for it on the screen. 300 tokens were written before it had pressed Home.
+            withContext(Dispatchers.IO) {
+                val chat = checkNotNull(container.repository.getConversation(checkNotNull(state.activeConversationId)))
+                check(container.repository.upsertConversation(chat.copy(generationSettings = chat.generationSettings.copy(maxNewTokens = 1200))).isOk)
+            }
+            "ok"
         }
     }
 

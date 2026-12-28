@@ -63,6 +63,18 @@ PY
     sleep 2
 }
 
+type_text() { # name for the screen, text without quotes. Word by word, because a slow emulator loses letters of a long text.
+    local word try
+    adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A; adb shell input keyevent KEYCODE_DEL # what an earlier try left
+    for word in $2; do adb shell input text "${word}%s"; done
+    for try in 1 2 3 4 5 6; do
+        sleep 1; screen "$1"
+        if grep -qF "$2" "$OUT/$1.xml"; then return 0; fi
+    done
+    echo "-- after $try looks the message field held: $(grep -oE 'text="[^"]*" [^>]*class="android.widget.EditText"' "$OUT/$1.xml" | head -1 | cut -c1-200)"
+    return 1
+}
+
 expect() { # what is checked, screen, text that must be there
     if grep -qF "$3" "$OUT/$2.xml"; then echo "PASS $1"; else echo "FAIL $1: '$3' is not on the screen"; return 1; fi
 }
@@ -75,7 +87,7 @@ ui_checks() {
     expect "Back returns to the chat" back "Message for Elvyn" || failed=1
 
     tap back "Message for Elvyn" || failed=1
-    adb shell input text "Count%sfrom%s1%sto%s200,%sone%snumber%son%seach%sline."
+    adb shell input text "Count%sfrom%s1%sto%s900,%sone%snumber%son%seach%sline."
     sleep 1; screen typed
     tap typed "Send message" || failed=1
     sleep 12
@@ -84,13 +96,69 @@ ui_checks() {
     adb exec-out screencap -p > "$OUT/reply-later.png"
     if cmp -s "$OUT/reply-early.png" "$OUT/reply-later.png"; then echo "FAIL a reply moves on screen while it is written"; failed=1
     else echo "PASS a reply moves on screen while it is written"; fi
-    adb shell input keyevent KEYCODE_BACK # closes the keyboard
+    leaves_while_replying || failed=1
+    return $failed
+}
+
+service_runs() { adb shell dumpsys activity services "$PKG" | grep -A25 "ReplyService" | grep "isForeground=true" > /dev/null; }
+notified() { adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 | grep -F "$1" > /dev/null; }
+
+# Android 14 stops an app about ten seconds after it left the screen. The reply must end all the same (T-059).
+# The small model may answer in a few words, and then there is nothing to go on. In a new chat it writes stories of
+# hundreds of words; after a short reply it keeps to short ones. So each attempt starts a new chat.
+leaves_while_replying() {
+    local waited=0 failed=1 attempt questions=(
+        "" "Write a long story about a lighthouse keeper. Use many paragraphs."
+        "Tell me a long tale about a keeper of a lighthouse. Use many paragraphs."
+        "Explain in ten paragraphs how a lighthouse and its keeper work."
+        "Write a long story about a ship that looks for a lighthouse. Use many paragraphs."
+    )
+    for attempt in 1 2 3 4; do
+        adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
+        adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 2
+        screen "ask-$attempt"
+        if grep -qF "Stop generation" "$OUT/ask-$attempt.xml"; then tap "ask-$attempt" "Stop generation" || true; screen "ask-$attempt"; fi
+        tap "ask-$attempt" "New conversation" || return 1
+        screen "ask-$attempt"
+        tap "ask-$attempt" "Message for Elvyn" || return 1
+        type_text "asked-$attempt" "${questions[$attempt]}" || continue
+        tap "asked-$attempt" "Send message" || return 1
+        sleep 2
+        adb logcat -c
+        adb shell input keyevent KEYCODE_HOME; sleep 3
+        if ! { service_runs && notified "Elvyn is writing your reply"; }; then
+            echo "-- attempt $attempt: nothing was running 5 s after the question"
+            adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" | head -10 || true
+            adb logcat -d | grep -E "ReplyService|ForegroundService|ElvynLlama" | tail -12 | cut -c1-240 || true
+            continue
+        fi
+        adb shell input keyevent KEYCODE_SLEEP
+        waited=0
+        until notified "Your reply is ready" || notified "A reply stopped early"; do
+            sleep 5; waited=$((waited + 5))
+            if [ "$waited" -ge 400 ]; then echo "FAIL the reply did not end in the background ($waited s)"; break 2; fi
+        done
+        if [ "$waited" -ge 15 ]; then failed=0; break; fi
+        echo "-- attempt $attempt: the reply was too short to tell ($waited s)"
+    done
+    if [ "$failed" = 0 ]; then echo "PASS a reply goes on after the app was left, and a notification says that it ended after $waited s with the screen off"
+    else echo "FAIL a reply goes on after the app was left"; fi
+    if service_runs; then echo "FAIL nothing keeps running after the reply"; failed=1; else echo "PASS nothing keeps running after the reply"; fi
+    adb shell dumpsys activity services "$PKG" > "$OUT/services.txt"
+    adb shell dumpsys notification --noredact | grep -F "pkg=$PKG" -A40 > "$OUT/notifications.txt" || true
+    adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 1
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 3
+    screen returned
+    if notified "Your reply is ready"; then echo "FAIL opening the app clears the notification"; failed=1
+    else echo "PASS opening the app clears the notification"; fi
+    expect "the chat is there again" returned "Message for Elvyn" || failed=1
     return $failed
 }
 
 echo "== App, first start"
 adb uninstall "$PKG" > /dev/null 2>&1 || true
 adb install "$APK" > /dev/null
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
 run_phase first 2400 || result=1
 
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null

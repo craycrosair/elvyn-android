@@ -1,0 +1,152 @@
+package com.elvyn.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import com.elvyn.core.common.MessageStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Lets a reply finish after the user has left the app or locked the phone (ADR-033).
+ *
+ * Android 14 and later stop an app about ten seconds after it left the screen, and with the screen off the processor
+ * sleeps too. The service starts when the app leaves the screen while a message is being answered, and ends with the
+ * reply or when the app is opened again. It never starts work of its own.
+ */
+class ReplyService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var watching: Job? = null
+    private val wakeLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "elvyn:reply").apply { setReferenceCounted(false) }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val notes = ReplyNotifications(this)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(ReplyNotifications.RUNNING_ID, notes.running(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(ReplyNotifications.RUNNING_ID, notes.running())
+            }
+        } catch (e: RuntimeException) {
+            Log.w("ReplyService", "Android does not let the reply go on: ${e.message}")
+            // The reply still goes on for as long as Android lets the app run, and what is written is kept.
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val replies = elvyn.container?.generationController
+        watching?.cancel()
+        watching = scope.launch {
+            if (replies != null) {
+                wakeLock.acquire(WAKE_LIMIT_MS)
+                elvyn.announceReply(replies.awaitEndOfTurn())
+            }
+            stopSelf(startId)
+        }
+        return START_NOT_STICKY // a reply does not survive its process, so there would be nothing to finish
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        wakeLock.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        /** No reply takes this long. It only keeps a mistake from draining the battery. */
+        private const val WAKE_LIMIT_MS = 20 * 60 * 1000L
+
+        /** Only while the app leaves the screen: Android 12 and later refuse it a few seconds later. */
+        fun start(context: Context) {
+            try {
+                context.startForegroundService(Intent(context, ReplyService::class.java))
+            } catch (e: RuntimeException) {
+                Log.w("ReplyService", "Android does not let the reply go on: ${e.message}")
+                // Then the reply has the time that Android gives every app that was just left.
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, ReplyService::class.java))
+        }
+    }
+}
+
+/** The Stop button of the notification. What was written stays in the chat. */
+class StopReplyReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        ReplyService.stop(context) // first, so that nobody is told about an end they asked for
+        (context.applicationContext as ElvynApplication).container?.generationController?.stopTurn()
+    }
+}
+
+/** What to say about a reply that ended while nobody looked, or null when the user stopped it. [reply] is null when none was written. */
+internal fun replyNotice(reply: ActiveGenerationSnapshot?): Pair<String, String>? = when {
+    reply == null -> "Your message got no reply" to "Open Elvyn to see why."
+    reply.endedAs == MessageStatus.CANCELLED -> null
+    reply.endedAs == MessageStatus.COMPLETE && reply.errorMessage == null -> "Your reply is ready" to "Tap to read it."
+    else -> "A reply stopped early" to "What was written is in the chat."
+}
+
+/** Neither a question nor a reply is ever part of a notification, because other apps can be allowed to read those. */
+class ReplyNotifications(private val context: Context) {
+    private val manager = context.getSystemService(NotificationManager::class.java).apply {
+        createNotificationChannel(NotificationChannel(WRITING, "Replies being written", NotificationManager.IMPORTANCE_LOW))
+        createNotificationChannel(NotificationChannel(READY, "Finished replies", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    fun running(): Notification = Notification.Builder(context, WRITING)
+        .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setContentTitle("Elvyn is writing your reply")
+        .setProgress(0, 0, true)
+        .setOngoing(true)
+        .setContentIntent(context.openApp())
+        .addAction(Notification.Action.Builder(null, "Stop", stopIntent()).build())
+        .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
+        .build()
+
+    fun ended(notice: Pair<String, String>) {
+        if (!context.mayNotify()) return
+        manager.notify(
+            ENDED_ID,
+            Notification.Builder(context, READY)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(notice.first)
+                .setContentText(notice.second)
+                .setContentIntent(context.openApp())
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    /** The reply is on screen now. */
+    fun clear() = manager.cancel(ENDED_ID)
+
+    private fun stopIntent() = PendingIntent.getBroadcast(
+        context, 0, Intent(context, StopReplyReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    companion object {
+        const val RUNNING_ID = 3
+        const val ENDED_ID = 4
+        private const val WRITING = "replies_running"
+        private const val READY = "replies_finished"
+    }
+}

@@ -11,10 +11,11 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 3. **Small phone (T-058):** on a phone with 4 GB, the introduction recommends a model that then loads, and each mode answers with its smaller model.
 4. **Work modes (T-033, T-034):** download the three models and send a message in each mode.
 5. **Forget (ADR-018)** and a document that contains `<|im_end|>` (AUD-003).
-6. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe ELVYN away. Done when it finishes and the notification showed it.
-7. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
-8. **Keys (AUD-005):** reboot and open the app again.
-9. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
+6. **Leaving during a reply (T-059):** ask for a long reply, lock the phone. Done when the notification says that the reply is ready and the whole text is in the chat.
+7. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe ELVYN away. Done when it finishes and the notification showed it.
+8. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
+9. **Keys (AUD-005):** reboot and open the app again.
+10. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
 
 ## 2. Offline packet capture
 

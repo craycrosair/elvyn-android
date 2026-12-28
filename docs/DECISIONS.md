@@ -191,3 +191,11 @@
   A sum with prices was right in all of them except Qwen3.5 0.8B. These are a few questions and not a benchmark, and none of the numbers is from a phone. Reading the table from storage saves 1.5 GB of cached file and costs no speed on the server's disk; a slow phone may differ.
 - **Rejected:** Qwen3.5 0.8B: larger than Qwen3 0.6B and not better here.
 - **Also:** The list of model kinds that a download accepts now follows llama.cpp's own (`native_host_tests.sh` compares them), and a file of a kind the engine cannot run is refused after its first megabyte instead of after the whole download.
+
+### ADR-033 — A Reply Finishes When The User Leaves
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending). Changes ADR-031, which allowed no service for anything but transfers.
+- **Decision:** `ReplyService`, a foreground service of the type `specialUse`, starts when the app leaves the screen while a message is prepared or answered. It holds the processor awake, shows "Elvyn is writing your reply" with Stop, and ends with the reply or when the app is opened. A second notification says that the reply is ready or stopped early. While a reply is written and the app is on screen, the screen stays on.
+- **Why:** Replies on a phone take from ten seconds to minutes. Android 14 and later stop an app about ten seconds after it left the screen, so the reply stood still until the app was opened again, and was lost when Android closed the app meanwhile.
+- **Privacy:** Neither the question nor the reply is in a notification, because other apps can be allowed to read those. The service opens no connection.
+- **Consequences:** One more permission, `FOREGROUND_SERVICE_SPECIAL_USE`, which gives access to nothing. Google Play asks for a reason for this type; it is in the manifest. Without the permission for notifications the reply goes on just the same, but nothing says that it is ready. Nothing runs when no reply is due, so an idle model in the background costs no more than before.
+- **Rejected:** `shortService` (ends after three minutes, and slow phones need longer), `dataSync` (made for transfers and limited to six hours a day), and starting the service with every message (a notification for each reply that the user is watching).

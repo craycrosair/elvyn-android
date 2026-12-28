@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +99,14 @@ class MainActivity : ComponentActivity() {
                     if (downloading && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                     ) askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+
+                // A dark screen would slow the reply down, and nobody touches the phone while reading along.
+                val view = LocalView.current
+                val replying = state.isGenerating || state.loadingMode != null
+                DisposableEffect(view, replying) {
+                    view.keepScreenOn = replying
+                    onDispose { view.keepScreenOn = false }
                 }
 
                 LaunchedEffect(route) {
