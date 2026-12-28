@@ -65,7 +65,8 @@ ask() { # name for the screens, text without quotes: asks for a picture by the m
     adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 4
     screen "$1"
     tap "$1" "Attach a photo or document" && screen "$1-menu" && tap "$1-menu" "Make a picture" && screen "$1-mode" || return 1
-    shows "the message field asks what the picture should show" "$1-mode" "What should the picture show?"
+    # The question inside the empty field lies under the field itself, where a screen reader does not see it.
+    shows "the screen says that the next message is for a picture" "$1-mode" "Write a message instead"
     tap "$1-mode" "Message for Coco" || return 1
     for word in $2; do adb shell input text "${word}%s"; done
     sleep 2; screen "$1-typed"
