@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        commit: ['b300015', 'ccff859']
+        commit: ['0f67b82']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,18 +65,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 'b300015', android: '34;default', try: 1 }
-          - { commit: 'b300015', android: '34;default', try: 2 }
-          - { commit: 'b300015', android: '36;google_apis', try: 1 }
-          - { commit: 'ccff859', android: '34;default', try: 1 }
-          - { commit: 'ccff859', android: '34;default', try: 2 }
-          - { commit: 'ccff859', android: '34;default', try: 3 }
-          - { commit: 'ccff859', android: '34;default', try: 4 }
-          - { commit: 'ccff859', android: '34;default', try: 5 }
-          - { commit: 'ccff859', android: '36;google_apis', try: 1 }
-          - { commit: 'ccff859', android: '36;google_apis', try: 2 }
+          - { commit: '0f67b82', android: '34;default', try: 1 }
+          - { commit: '0f67b82', android: '34;default', try: 2 }
+          - { commit: '0f67b82', android: '34;default', try: 3 }
+          - { commit: '0f67b82', android: '34;default', try: 4 }
+          - { commit: '0f67b82', android: '34;default', try: 5 }
+          - { commit: '0f67b82', android: '34;default', try: 6 }
+          - { commit: '0f67b82', android: '34;default', try: 7 }
+          - { commit: '0f67b82', android: '34;default', try: 8 }
+          - { commit: '0f67b82', android: '34;default', try: 9 }
+          - { commit: '0f67b82', android: '34;default', try: 10 }
+          - { commit: '0f67b82', android: '36;google_apis', try: 1 }
+          - { commit: '0f67b82', android: '36;google_apis', try: 2 }
     env:
-      KILLS: 5
+      KILLS: 2
     name: ${{ matrix.commit }} on ${{ matrix.android }}, try ${{ matrix.try }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
