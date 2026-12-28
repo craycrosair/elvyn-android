@@ -195,6 +195,9 @@ echo "== Screens"
 ui_checks || result=1
 
 echo "== App, after Android closed it"
+# Android closes only apps that nobody looks at. When the app leaves the screen, it keeps what the model has read.
+adb shell input keyevent KEYCODE_HOME
+sleep 10
 adb shell am force-stop "$PKG"
 adb shell cmd thermalservice override-status 1 > /dev/null # the app must notice
 run_phase second 900 || result=1
