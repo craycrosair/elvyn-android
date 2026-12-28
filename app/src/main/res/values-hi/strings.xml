@@ -602,7 +602,7 @@
         <item quantity="other">%1$s यादें मिटाई गईं। आपकी चैट का टेक्स्ट बना हुआ है।</item>
     </plurals>
     <plurals name="what_about_its_chats">
-        <item quantity="one">इसकी चैट का क्या करें?</item>
+        <item quantity="one">इसकी %1$s चैट का क्या करें?</item>
         <item quantity="other">इसकी %1$s चैट का क्या करें?</item>
     </plurals>
     <plurals name="delete_memories">
@@ -622,7 +622,7 @@
         <item quantity="other">%1$s यादें वापस आईं।</item>
     </plurals>
     <plurals name="read_documents_first">
-        <item quantity="one">पहले पूरा दस्तावेज़ पढ़ें</item>
+        <item quantity="one">पहले %1$s दस्तावेज़ पूरा पढ़ें</item>
         <item quantity="other">पहले सभी %1$s दस्तावेज़ पूरे पढ़ें</item>
     </plurals>
 </resources>
