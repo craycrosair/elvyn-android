@@ -326,7 +326,9 @@
   |---|---|---|---|
   | Gemma 4 E2B | 45 / 73 / 180 MiB | 97 tokens a second at every size | 36 / 30 / 21 tokens a second |
   | Ling 3.0 Tiny | 66 / 81 / 111 MiB | 86 at every size | 22 / 15 / 9 |
+  | Qwen3.5 4B | 149 / 205 / 343 MiB | 33 at every size | 10 / 9 / 7 |
   | Granite 4.1 3B | 186 / 357 / 698 MiB | 38 at every size | 7 / 5 / 3 |
+  | Qwen3 1.7B | 250 / 489 / 967 MiB | 84 at every size | 16 / 10 / 6 |
 
   So a bigger room does not slow down the first answer. Only what is written into it does.
 - **Rejected:** Leaving the limits and only explaining them; searching a pasted text like a document (it answers questions about one place, and "sum this up" needs all of it); moving the chat's memory along inside the engine (Qwen3.5 cannot do that).

@@ -30,9 +30,10 @@ object ChatRoom {
         val sizes = SIZES.filter { it <= most }.ifEmpty { return most.coerceAtLeast(512) }
         if (memory.total <= 0) return sizes.first { it <= ENOUGH }
         return sizes.firstOrNull {
-            // Fastest keeps the chat unpacked, which takes twice the memory that ModelFit counts.
-            val more = if (profile.quantizeKvCache) 0 else ModelFit.chatMemory(it)
-            it > ENOUGH && ModelFit.chatMemory(it) + more <= memory.total / SHARE_OF_PHONE && ModelFit.check(weights + more, it, memory, freed) == ModelFit.Copy
+            val counted = ModelFit.chatMemory(it)
+            // Fastest keeps the chat unpacked, which takes twice the memory. Some models take half as much again.
+            val size = if (profile.quantizeKvCache) counted else counted * 2
+            it > ENOUGH && size <= memory.total / SHARE_OF_PHONE && ModelFit.check(weights + size * 3 / 2 - counted, it, memory, freed) == ModelFit.Copy
         } ?: sizes.filter { it <= ENOUGH }.let { small ->
             small.firstOrNull { ModelFit.check(weights, it, memory, freed) !is ModelFit.TooBig } ?: small.first()
         }
