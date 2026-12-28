@@ -373,20 +373,27 @@ class SelfTestActivity : ComponentActivity() {
         }
         step("a reply that is longer than the model can hold goes on by itself") {
             val size = load(before.withLimits(context = 512, reply = 1500))
-            var longest = 0
-            for (question in listOf("Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse. Use many paragraphs.", "Explain in ten paragraphs how a lighthouse and its keeper work.")) {
+            // The prompt and the reply share the room, so together they are longer than it only when the reply went on in a
+            // second prompt. The long question leaves little room, because this small model ends most replies early.
+            val start = "The story begins like this: On a cold evening the old keeper climbed the narrow stairs with a lamp in one hand and a letter in the other. " +
+                "The letter came from his daughter, whom he had not seen for eleven years. Outside, a small boat without lights was drifting towards the rocks."
+            var used = 0
+            var tokens = 0
+            for (question in listOf("Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse, with at least ten paragraphs.", "Tell this story to its end, slowly and in many paragraphs.")) {
                 ui { vm.newConversation() }
                 await(10) { it.messages.isEmpty() }
-                send(question)
+                send("$question $start")
                 await(600) { !it.isGenerating }
-                longest = lastReply().tokenStats?.decodeTokens ?: 0
+                val stats = lastReply().tokenStats
+                tokens = stats?.decodeTokens ?: 0
+                used = tokens + (stats?.promptTokens ?: 0)
                 check(lastReply().status == MessageStatus.COMPLETE || lastReply().status == MessageStatus.INCOMPLETE) { "${lastReply().status}: ${lastReply().content}" }
-                if (longest > size) break
+                if (used > size) break
             }
-            check(longest > size) { "$longest tokens with room for $size: ${state.errorBanner} ${lastReply().content}" }
+            check(used > size) { "$tokens tokens, $used with the prompt, room for $size: ${state.errorBanner} ${lastReply().content}" }
             check(state.messages.size == 2) { "${state.messages.size} messages" }
             Log.i(TAG, "LONG REPLY ${lastReply().content.replace('\n', ' ').takeLast(1500)}")
-            "$longest tokens with room for $size, ${lastReply().status} ${lastReply().generationDiagnostics?.finishReason}"
+            "$tokens tokens, $used with the prompts, room for $size, ${lastReply().status} ${lastReply().generationDiagnostics?.finishReason}"
         }
         step("the model sums up a chat that got too long for it") {
             val id = checkNotNull(state.activeConversationId)
