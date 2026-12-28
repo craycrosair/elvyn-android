@@ -29,4 +29,9 @@ check_absent "no tracked file over 1 MB" \
 
 python3 scripts/plain_words.py || fail=1
 
+# start_test_version.sh runs only for a test version, so nothing else would notice that it taps a button of another name.
+check_absent "start_test_version.sh knows the words on the screens" \
+    "$(sed -nE 's/^(screen|tap) [a-z-]+ "([^"$]+)"$/\2/p' scripts/start_test_version.sh | sort -u \
+        | while read -r words; do grep -qF ">$words<" app/src/main/res/values/strings.xml || echo "$words"; done)"
+
 exit $fail

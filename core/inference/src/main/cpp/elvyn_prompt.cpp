@@ -90,6 +90,13 @@ bool opens_thinking(const common_chat_prompt &prompt) {
     return last != std::string::npos && std::string_view(end).substr(0, last + 1).ends_with("<think>");
 }
 
+std::string take_begun_reply(std::vector<common_chat_msg> &messages) {
+    if (messages.size() < 2 || messages.back().role != "assistant") return {};
+    std::string text = std::move(messages.back().content);
+    messages.pop_back();
+    return text;
+}
+
 const PhotoSpan *Prompt::photo_at(size_t index) const {
     for (const auto &span : photos) {
         if (index >= span.begin && index < span.end) return &span;
@@ -110,6 +117,13 @@ void Prompt::cut(size_t size) {
     tokens.resize(size);
     pos.resize(size + 1);
     while (!photos.empty() && photos.back().begin >= size) photos.pop_back();
+}
+
+void Prompt::add_text(const llama_vocab *vocab, const std::string &text) {
+    for (const llama_token token : common_tokenize(vocab, text, /* add_special */ false, /* parse_special */ false)) {
+        tokens.push_back(token);
+        pos.push_back(pos.back() + 1);
+    }
 }
 
 std::string new_photo_mark() {

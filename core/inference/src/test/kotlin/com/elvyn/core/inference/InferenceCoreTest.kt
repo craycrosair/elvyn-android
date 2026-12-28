@@ -389,4 +389,27 @@ class InferenceCoreTest {
             coord.close()
         }
     }
+
+    @Test
+    fun aChatThatDoesNotFitIntoMemoryIsLoadedSmallerButNotSmallerThanAllowed() = runTest {
+        val tried = mutableListOf<Int>()
+        val engine = object : InferenceEngine by FakeEngine() {
+            override suspend fun loadModelConfigured(modelId: String, filePath: String, config: EngineLoadConfig): ElvynResult<LoadedModelRuntimeInfo> {
+                tried += config.contextLength
+                return if (config.contextLength > 4096) ElvynResult.Err(ElvynError.OutOfMemory("no room"))
+                else ElvynResult.Ok(LoadedModelRuntimeInfo(modelId, filePath, config.contextLength, 4, 1L, 1L, "fake"))
+            }
+        }
+        val coord = InferenceCoordinator(engine)
+        try {
+            val automatic = coord.loadOrSwitchModel("m", "/m.gguf", 16384, 4, configOverride = EngineLoadConfig(contextLength = 16384, leastContextLength = 2048))
+            assertEquals(4096, (automatic as ElvynResult.Ok).value.contextLength)
+            assertEquals(listOf(16384, 8192, 4096), tried)
+            tried.clear()
+            assertFalse("a size that the user chose is not changed", coord.loadOrSwitchModel("m", "/m.gguf", 16384, 4).isOk)
+            assertEquals(listOf(16384), tried)
+        } finally {
+            coord.close()
+        }
+    }
 }

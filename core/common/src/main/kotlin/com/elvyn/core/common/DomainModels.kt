@@ -25,7 +25,10 @@ enum class MessageStatus { COMPLETE, INCOMPLETE, STREAMING, CANCELLED, ERROR }
 
 @Serializable
 enum class GenerationFinishReason {
-    MODEL_END_TOKEN, MAX_OUTPUT_TOKENS, CONTEXT_LIMIT, STOP_SEQUENCE, CANCELLED, TIMEOUT, TOO_HOT, NATIVE_ERROR
+    MODEL_END_TOKEN, MAX_OUTPUT_TOKENS, CONTEXT_LIMIT, STOP_SEQUENCE, CANCELLED, TIMEOUT, TOO_HOT, NATIVE_ERROR,
+
+    /** The model wrote the same words over and over. */
+    REPEATING,
 }
 
 @Serializable
@@ -52,6 +55,18 @@ data class TokenStats(
 ) {
     val promptTokPerSec: Double get() = if (promptEvalMs > 0) (promptTokens - prefixReusedTokens).coerceAtLeast(0) * 1000.0 / promptEvalMs else 0.0
     val decodeTokPerSec: Double get() = if (decodeMs > 0) decodeTokens * 1000.0 / decodeMs else 0.0
+
+    /** For a reply that was written in several goes. The first one is when the user saw the first word. */
+    operator fun plus(next: TokenStats): TokenStats = if (this == TokenStats()) next else TokenStats(
+        promptTokens = promptTokens + next.promptTokens,
+        decodeTokens = decodeTokens + next.decodeTokens,
+        loadTimeMs = maxOf(loadTimeMs, next.loadTimeMs),
+        ttftMs = ttftMs,
+        promptEvalMs = promptEvalMs + next.promptEvalMs,
+        decodeMs = decodeMs + next.decodeMs,
+        peakRssMb = maxOf(peakRssMb, next.peakRssMb),
+        prefixReusedTokens = prefixReusedTokens + next.prefixReusedTokens,
+    )
 }
 
 @Serializable
@@ -62,6 +77,7 @@ enum class PerformanceProfile(
     val batchSize: Int,
     val ubatchSize: Int,
     val quantizeKvCache: Boolean,
+    /** The most that `ChatRoom` picks by itself, in tokens. */
     val maxAutoContext: Int,
 ) {
     PERFORMANCE(
@@ -71,7 +87,7 @@ enum class PerformanceProfile(
         batchSize = 512,
         ubatchSize = 256,
         quantizeKvCache = false,
-        maxAutoContext = 8192,
+        maxAutoContext = 16384,
     ),
     BALANCED(
         label = "Balanced",
@@ -80,7 +96,7 @@ enum class PerformanceProfile(
         batchSize = 256,
         ubatchSize = 128,
         quantizeKvCache = true,
-        maxAutoContext = 4096,
+        maxAutoContext = 16384,
     ),
     EFFICIENCY(
         label = "Save battery",
@@ -89,7 +105,7 @@ enum class PerformanceProfile(
         batchSize = 128,
         ubatchSize = 64,
         quantizeKvCache = true,
-        maxAutoContext = 2048,
+        maxAutoContext = 4096,
     ),
 }
 
@@ -157,6 +173,12 @@ enum class WorkMode(val label: String, val summary: String) {
     PENTEST("Pentest", "Authorised security testing, labs and CTFs; uncensored model"),
 }
 
+// What earlier versions filled in by themselves. They also stored it when the user had only changed something else.
+// Not in a companion object: a private one hides the serializer from modules without the compiler plugin.
+private const val OLD_CONTEXT = 4096
+private const val OLD_SAVE_BATTERY = 2048
+private const val OLD_REPLY = 1024
+
 @Serializable
 data class GenerationSettings(
     val temperature: Float = 0.6f,
@@ -176,7 +198,25 @@ data class GenerationSettings(
     val enablePrefixCache: Boolean = true,
     /** Set per chat, never in the saved defaults. Null means the chat uses whichever model is loaded. */
     val workMode: WorkMode? = null,
-)
+    /** Whether the user typed [contextLength] or [maxNewTokens]. Versions before 2026-12-28 stored them without saying. */
+    val choseContext: Boolean = false,
+    val choseReplyLength: Boolean = false,
+) {
+    /** The size the user wants for the chat, or null when the app picks it with [ChatRoom]. */
+    val ownContextLength: Int?
+        get() = contextLength.takeIf { choseContext || (it != OLD_CONTEXT && !(it == OLD_SAVE_BATTERY && performanceProfile == PerformanceProfile.EFFICIENCY)) }
+
+    /** The longest reply the user wants, or null when a reply may use the room there is. */
+    val ownReplyLength: Int? get() = maxNewTokens.takeIf { choseReplyLength || it != OLD_REPLY }
+
+    /** Null means automatic. The numbers stay valid ones, so that nothing can load a model with a size of 0. */
+    fun withLimits(context: Int?, reply: Int?): GenerationSettings = copy(
+        contextLength = (context ?: OLD_CONTEXT).coerceIn(512, ChatRoom.LARGEST),
+        choseContext = context != null,
+        maxNewTokens = (reply ?: OLD_REPLY).coerceIn(32, ChatRoom.LARGEST),
+        choseReplyLength = reply != null,
+    )
+}
 
 @Serializable
 data class MessageAttachment(
@@ -188,6 +228,12 @@ data class MessageAttachment(
 ) {
     companion object {
         const val PHOTO = "PHOTO"
+
+        /**
+         * What the model wrote down while it read a message that was too long to read at once ([preview]). [displayName]
+         * holds how many parts it read and how many there are, as in "24/40".
+         */
+        const val NOTES = "NOTES"
     }
 }
 

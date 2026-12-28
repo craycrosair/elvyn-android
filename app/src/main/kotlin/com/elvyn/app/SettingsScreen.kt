@@ -3,6 +3,7 @@ package com.elvyn.app
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.PerformanceProfile
@@ -66,9 +69,9 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit,
     onOpenLicenses: () -> Unit,
 ) {
-    var ctxStr by remember(state.defaultSettings.contextLength) { mutableStateOf(state.defaultSettings.contextLength.toString()) }
+    var ctxStr by remember(state.defaultSettings) { mutableStateOf(state.defaultSettings.ownContextLength?.toString().orEmpty()) }
     var threadsStr by remember(state.defaultSettings.threads) { mutableStateOf(state.defaultSettings.threads.toString()) }
-    var maxTokStr by remember(state.defaultSettings.maxNewTokens) { mutableStateOf(state.defaultSettings.maxNewTokens.toString()) }
+    var maxTokStr by remember(state.defaultSettings) { mutableStateOf(state.defaultSettings.ownReplyLength?.toString().orEmpty()) }
     var tempStr by remember(state.defaultSettings.temperature) { mutableStateOf(state.defaultSettings.temperature.toString()) }
     var enableThinking by remember(state.defaultSettings.enableThinking) { mutableStateOf(state.defaultSettings.enableThinking) }
     var enablePrefixCache by remember(state.defaultSettings.enablePrefixCache) { mutableStateOf(state.defaultSettings.enablePrefixCache) }
@@ -218,17 +221,17 @@ fun SettingsScreen(
             SectionLabel(say(R.string.how_replies_are_written))
             Panel {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text(say(R.string.memory_of_the_chat_tokens)) }, modifier = Modifier.weight(1f), singleLine = true)
+                    SizeField(ctxStr, { ctxStr = it }, say(R.string.memory_of_the_chat_tokens))
                     OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text(say(R.string.most_processor_cores)) }, modifier = Modifier.weight(1f), singleLine = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text(say(R.string.longest_reply_tokens)) }, modifier = Modifier.weight(1f), singleLine = true)
+                    SizeField(maxTokStr, { maxTokStr = it }, say(R.string.longest_reply_tokens))
                     OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text(say(R.string.creativity_0_to_2)) }, modifier = Modifier.weight(1f), singleLine = true)
                 }
                 SettingSwitch(say(R.string.start_faster_by_keeping_what_was_read), enablePrefixCache, { enablePrefixCache = it }, MaterialTheme.typography.bodyMedium)
                 SettingSwitch(say(R.string.let_the_model_think_before_it_answers), enableThinking, { enableThinking = it }, MaterialTheme.typography.bodyMedium)
-                val parsedCtx = ctxStr.toIntOrNull() ?: 4096
-                if (parsedCtx > 4096) {
+                Text(say(R.string.leave_these_empty_and_coco_picks), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
+                if ((ctxStr.toIntOrNull() ?: 0) > 4096) {
                     Text(say(R.string.more_than_4096_needs_more_memory_and), style = MaterialTheme.typography.labelMedium, color = Elvyn.Warning)
                 }
                 PrimaryAction(
@@ -236,13 +239,11 @@ fun SettingsScreen(
                     onClick = {
                         onUpdateDefaults(
                             state.defaultSettings.copy(
-                                contextLength = parsedCtx.coerceIn(512, 32768),
                                 threads = (threadsStr.toIntOrNull() ?: state.defaultSettings.threads).coerceIn(1, 8),
-                                maxNewTokens = (maxTokStr.toIntOrNull() ?: 1024).coerceIn(32, 2048),
                                 temperature = (tempStr.toFloatOrNull() ?: 0.6f).coerceIn(0f, 2f),
                                 enableThinking = enableThinking,
                                 enablePrefixCache = enablePrefixCache,
-                            ),
+                            ).withLimits(context = ctxStr.toIntOrNull(), reply = maxTokStr.toIntOrNull()),
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -451,4 +452,18 @@ internal fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) 
         Text(label, style = style, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null)
     }
+}
+
+/** For a number that the app picks by itself as long as nothing is typed. */
+@Composable
+internal fun RowScope.SizeField(value: String, onChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        placeholder = { Text(say(R.string.automatic)) },
+        modifier = Modifier.weight(1f),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
 }

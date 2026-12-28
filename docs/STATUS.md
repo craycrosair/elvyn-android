@@ -23,6 +23,7 @@
 - **Database:** schema version 7 (ADR-022, ADR-035, BUG-058, ADR-039, ADR-042). Upgrading is tested with real SQLCipher files on the emulator.
 - **Downloads:** go on when the app is left, closed or killed (ADR-031, T-057). The owner found the defect in the first run on the phone (BUG-054); the fix has not run there.
 - **Any phone:** one memory rule (`ModelFit`) decides what is offered, what a mode uses and what is loaded (ADR-032, BUG-055). Not run on a phone.
+- **Limits:** none that a normal user meets: the room for a chat follows the phone and the model, replies go on by themselves, long messages are read in parts (ADR-049, BUG-062). Not run on a phone.
 - **Small phones:** Everyday uses Gemma 4 E2B, which loads from about 4 GB on (ADR-046). Ternary Bonsai 2 2B and others stand in on smaller phones (ADR-034). Tested on an ARM server only.
 
 - **Replies:** finish after the app was left or the phone locked, with a notification (ADR-033, BUG-056). Not run on a phone.

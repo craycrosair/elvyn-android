@@ -11,7 +11,7 @@ internal fun cocoMood(state: ElvynUiState, answerStarted: Boolean): PersonaMood 
     state.hearing != null -> PersonaMood.LISTENING
     state.spokenMessageId != null -> PersonaMood.SPEAKING
     state.inferenceState == InferenceState.ERROR -> PersonaMood.SORRY
-    state.inferenceState == InferenceState.PREFILLING -> PersonaMood.THINKING
+    state.inferenceState == InferenceState.PREFILLING || state.reading != null -> PersonaMood.THINKING
     state.inferenceState == InferenceState.GENERATING -> if (answerStarted) PersonaMood.FOCUSED else PersonaMood.THINKING
     state.inferenceState == InferenceState.LOADING || state.inferenceState == InferenceState.RESTORING -> PersonaMood.CURIOUS
     state.errorBanner != null -> PersonaMood.WORRIED

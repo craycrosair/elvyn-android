@@ -52,4 +52,12 @@ class SpokenTextTest {
         assertNull(SpokenText.language("Plain English, 100%"))
         assertNull(SpokenText.language("12 + 3"))
     }
+
+    @Test
+    fun aReplyThatGoesOnIsNotReadFromTheBeginning() {
+        val old = "One sentence. Another one."
+        val feed = SentenceFeed(known = old)
+        assertEquals("", feed.next(old, ended = false))
+        assertEquals("And the rest.", feed.next("$old And the rest.", ended = true).trim())
+    }
 }

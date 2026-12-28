@@ -495,10 +495,10 @@
     <string name="the_file_could_not_be_read_back">ഫയൽ ശരിയായി തിരികെ വായിക്കാനായില്ല. അതിനെ ആശ്രയിക്കരുത്; മറ്റൊരു സ്ഥലം തിരഞ്ഞെടുക്കുക</string>
     <string name="this_reply_was_cancelled_before_it_started">തുടങ്ങുംമുമ്പ് ഈ മറുപടി റദ്ദാക്കി.</string>
     <string name="the_reply_could_not_be_stored">മറുപടി സൂക്ഷിക്കാനായില്ല: %1$s</string>
-    <string name="the_reply_stopped_because_this_chat_is">ഈ ചാറ്റ് നിറഞ്ഞതിനാൽ മറുപടി നിന്നു. തുടരാൻ പുതിയ ചാറ്റ് തുടങ്ങുക.</string>
+    <string name="the_reply_stopped_because_this_chat_is">മോഡലിന് ഒറ്റയടിക്ക് സൂക്ഷിക്കാവുന്നതിലും നീളമുള്ളതാണ് മറുപടി. ബാക്കിക്കായി “തുടരുക” ടാപ്പ് ചെയ്യുക.</string>
     <string name="the_reply_stopped_because_it_took_too">ഏറെ സമയമെടുത്തതിനാൽ മറുപടി നിന്നു.</string>
     <string name="the_reply_stopped_because_the_phone_is">ഫോൺ വല്ലാതെ ചൂടായതിനാൽ മറുപടി നിന്നു. തണുത്തശേഷം ബാക്കി ചോദിക്കുക.</string>
-    <string name="the_reply_reached_its_longest_length_ask">മറുപടി പരമാവധി നീളത്തിലെത്തി. അടുത്ത ഭാഗം ചോദിക്കുക.</string>
+    <string name="the_reply_reached_its_longest_length_ask">മറുപടി പരമാവധി നീളത്തിലെത്തി. ബാക്കിക്കായി “തുടരുക” ടാപ്പ് ചെയ്യുക.</string>
     <string name="unexpected_generation_error">എഴുതുമ്പോൾ അപ്രതീക്ഷിത പിശക്.</string>
     <string name="the_model_returned_an_empty_reply_tap">മോഡൽ ശൂന്യമായ മറുപടി നൽകി. വീണ്ടും എഴുതിക്കാനുള്ള ബട്ടൺ അമർത്തുക.</string>
     <string name="the_reply_reached_its_limit_while_the">മോഡൽ ചിന്തിച്ചുകൊണ്ടിരിക്കെ മറുപടി അതിന്റെ പരിധിയിലെത്തി. ക്രമീകരണത്തിൽ ഏറ്റവും നീണ്ട മറുപടി കൂട്ടുക, അല്ലെങ്കിൽ വീണ്ടും എഴുതിക്കുക.</string>
@@ -544,7 +544,7 @@
     <string name="failed">നടന്നില്ല</string>
     <string name="cancelled">റദ്ദാക്കി</string>
     <string name="reached_its_longest_length">പരമാവധി നീളത്തിലെത്തി</string>
-    <string name="stopped_because_the_chat_is_full">ചാറ്റ് നിറഞ്ഞതിനാൽ നിന്നു</string>
+    <string name="stopped_because_the_chat_is_full">വളരെ നീണ്ടുപോയതിനാൽ നിർത്തി</string>
     <string name="you_stopped_this_reply">നിങ്ങൾ ഈ മറുപടി നിർത്തി</string>
     <string name="stopped_because_it_took_too_long">ഏറെ സമയമെടുത്തതിനാൽ നിന്നു</string>
     <string name="stopped_because_the_phone_was_too_hot">ഫോൺ വല്ലാതെ ചൂടായതിനാൽ നിന്നു</string>
@@ -596,6 +596,14 @@
     <string name="note_bonsai2_2b_q20">0.6B-യുടെ സ്ഥലത്ത് ഒരു 2B മോഡൽ, 2 അല്ലെങ്കിൽ 3 GB ഉള്ള ഫോണുകൾക്ക്. നീണ്ട സന്ദേശങ്ങൾ പതുക്കെ വായിക്കും, ഇംഗ്ലീഷിൽ മാത്രമേ നന്നാകൂ.</string>
     <string name="lock_coco_pocket_ai">Coco Pocket AI പൂട്ടുക</string>
     <string name="unlock_coco_pocket_ai">Coco Pocket AI തുറക്കുക</string>
+    <string name="go_on">തുടരുക</string>
+    <string name="automatic">സ്വയം</string>
+    <string name="leave_these_empty_and_coco_picks">“ചാറ്റിന്റെ ഓർമ്മശേഷി”യും “ഏറ്റവും നീണ്ട മറുപടി”യും ഒഴിച്ചിട്ടാൽ ഈ ഫോണിനും മോഡലിനും ചേരുന്നത് Coco തിരഞ്ഞെടുക്കും.</string>
+    <string name="reading_your_long_message_part">നിങ്ങളുടെ സന്ദേശം നീണ്ടതാണ്, അതിനാൽ Coco ഭാഗങ്ങളായി വായിക്കുന്നു: %2$s-ൽ %1$s.</string>
+    <string name="coco_read_this_in_parts">ഒറ്റയടിക്ക് വായിക്കാൻ കഴിയാത്തത്ര നീളമുള്ളതിനാൽ Coco ഇത് %1$s ഭാഗങ്ങളായി വായിച്ചു; കുറിപ്പുകളിൽ നിന്നാണ് മറുപടി.</string>
+    <string name="coco_read_only_the_first_parts">വളരെ നീണ്ടത്: %2$s ഭാഗങ്ങളിൽ ആദ്യത്തെ %1$s മാത്രമേ Coco വായിച്ചുള്ളൂ. ബാക്കിയെക്കുറിച്ച് ചോദിക്കാൻ ഇത് രേഖയായി ചേർക്കുക.</string>
+    <string name="the_long_message_was_not_read_to_its_end">നിങ്ങളുടെ നീണ്ട സന്ദേശം അവസാനം വരെ വായിക്കാനായില്ല. വീണ്ടും ശ്രമിക്കാൻ വട്ടത്തിലുള്ള അമ്പടയാളം ടാപ്പ് ചെയ്യുക.</string>
+    <string name="stopped_because_it_began_to_repeat_itself">ആവർത്തിക്കാൻ തുടങ്ങിയതിനാൽ നിർത്തി</string>
     <plurals name="project_removed_with_chats">
         <item quantity="one">“%2$s” എന്ന പ്രോജക്ടും അതിന്റെ ചാറ്റും നീക്കി.</item>
         <item quantity="other">“%2$s” എന്ന പ്രോജക്ടും അതിന്റെ %1$s ചാറ്റുകളും നീക്കി.</item>

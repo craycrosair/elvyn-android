@@ -43,11 +43,11 @@ adb shell dumpsys package "$PKG" | grep -E "versionName|primaryCpuAbi"
 adb logcat -c
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity"
 screen first-start "Meet Coco"
-for _ in 1 2 3 4; do
-    grep -qF "Skip for now and explore offline" "$OUT/first-start.xml" && break
+for _ in 1 2 3 4 5 6; do
+    grep -qF "Look around first" "$OUT/first-start.xml" && break
     adb shell input swipe 500 1500 500 500 300; sleep 2; dump first-start
 done
-tap first-start "Skip for now and explore offline"
+tap first-start "Look around first"
 screen chat "Message for Coco"
 adb shell am force-stop "$PKG"
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity"

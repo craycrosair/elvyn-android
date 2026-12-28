@@ -113,6 +113,7 @@ fun ChatScreen(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     onRegenerate: () -> Unit,
+    onGoOn: () -> Unit,
     onNewConversation: () -> Unit,
     onSelectConversation: (String) -> Unit,
     onRenameConversation: (String, String) -> Unit,
@@ -403,6 +404,9 @@ fun ChatScreen(
                         onCopy = { copyText(context, msg.content) },
                         onFork = { onForkMessage(msg.id) },
                     )
+                    if (msg.id == visibleMessages.last().id && !state.isBusy && ChatTurnPlanner.canGoOn(msg)) {
+                        QuietAction(say(R.string.go_on), onClick = onGoOn, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
                     if (msg.id in state.nightQuestions) NightNote(onCancel = { onCancelNightQuestion(msg.id) })
                 }
             }
@@ -426,6 +430,19 @@ fun ChatScreen(
                         Pill(say(R.string.loading_model_2), color = Elvyn.Warning)
                         Text(
                             say(R.string.loading_the_model_for_mode_your_reply, modeName(loadingMode)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Elvyn.Dim,
+                        )
+                    }
+                }
+            }
+
+            state.reading?.takeIf { it.conversationId == state.activeConversationId }?.let { reading ->
+                item(key = "reading") {
+                    Panel(fill = Elvyn.Surface) {
+                        Pill(say(R.string.reading), color = Elvyn.Warning)
+                        Text(
+                            say(R.string.reading_your_long_message_part, reading.part, reading.parts),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Elvyn.Dim,
                         )
@@ -550,7 +567,7 @@ fun ChatScreen(
                         value = input,
                         onValueChange = onDraftChanged,
                         maxLines = 5,
-                        enabled = !state.isGenerating && state.loadingMode == null,
+                        enabled = !state.isBusy,
                         textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = Elvyn.Text),
                         cursorBrush = SolidColor(Elvyn.Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -561,7 +578,7 @@ fun ChatScreen(
                     )
                 }
             }
-            if (!state.isGenerating && state.loadingMode == null && state.messages.any { it.role == MessageRole.USER }) {
+            if (!state.isBusy && state.messages.any { it.role == MessageRole.USER }) {
                 Box(
                     Modifier
                         .minimumInteractiveComponentSize()
@@ -575,9 +592,9 @@ fun ChatScreen(
                     GlyphIcon(Glyph.RETRY, Elvyn.Accent, size = 18.dp)
                 }
             }
-            val canSend = (input.isNotBlank() || state.draftPhotos.isNotEmpty()) && !state.isGenerating && state.loadingMode == null
+            val canSend = (input.isNotBlank() || state.draftPhotos.isNotEmpty()) && !state.isBusy
             val listening = state.hearing != null
-            val mayListen = state.voiceInputAvailable && input.isBlank() && !state.isGenerating && state.loadingMode == null
+            val mayListen = state.voiceInputAvailable && input.isBlank() && !state.isBusy
             if (listening || mayListen) {
                 Box(
                     Modifier
@@ -598,6 +615,7 @@ fun ChatScreen(
                     GlyphIcon(if (listening) Glyph.CHECK else Glyph.MIC, if (listening) Elvyn.OnAccent else Elvyn.Accent, size = 18.dp)
                 }
             }
+            val canStop = state.isGenerating || state.reading != null
             if (!listening && (canSend || !mayListen)) {
                 Box(
                     Modifier
@@ -606,22 +624,22 @@ fun ChatScreen(
                         .clip(CircleShape)
                         .background(
                             when {
-                                state.isGenerating -> Elvyn.Danger.copy(alpha = 0.22f)
+                                canStop -> Elvyn.Danger.copy(alpha = 0.22f)
                                 canSend -> Elvyn.Brand
                                 else -> Elvyn.SurfaceHigh
                             },
                         )
-                        .clickable(enabled = state.isGenerating || canSend, role = Role.Button) {
-                            if (state.isGenerating) onStop()
+                        .clickable(enabled = canStop || canSend, role = Role.Button) {
+                            if (canStop) onStop()
                             else onSend(input)
                         }
-                        .semantics { contentDescription = if (state.isGenerating) say(R.string.stop_generation) else say(R.string.send_message) },
+                        .semantics { contentDescription = if (canStop) say(R.string.stop_generation) else say(R.string.send_message) },
                     contentAlignment = Alignment.Center,
                 ) {
                     GlyphIcon(
-                        glyph = if (state.isGenerating) Glyph.STOP else Glyph.SEND,
+                        glyph = if (canStop) Glyph.STOP else Glyph.SEND,
                         color = when {
-                            state.isGenerating -> Elvyn.Danger
+                            canStop -> Elvyn.Danger
                             canSend -> Elvyn.OnAccent
                             else -> Elvyn.Faint
                         },
@@ -1198,6 +1216,7 @@ private fun ChatMessageItem(
             ) {
                 message.photoIds.forEachIndexed { index, id -> MessagePhoto(id, index + 1, loadPhoto) }
                 Text(message.content, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Elvyn.Text)
+                LongText.note(message)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable) }
                 if (message.memoryReceipts.isNotEmpty()) {
                     Text(
                         say(R.string.saved_memory) + message.memoryReceipts.joinToString(", ") { it.status },

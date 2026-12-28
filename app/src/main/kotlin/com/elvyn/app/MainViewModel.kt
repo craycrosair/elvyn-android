@@ -136,6 +136,8 @@ data class ElvynUiState(
     val evictedRecord: ModelResidencyRecord? = null,
     val lifecycleHistory: List<LifecycleTransitionEvent> = emptyList(),
     val isGenerating: Boolean = false,
+    /** Set while a message that is too long to read at once is read in parts, before its reply starts. */
+    val reading: ReadingProgress? = null,
     val streamingConversationId: String? = null,
     val streamingPlaceholderMessageId: String? = null,
     val onboardingCompleted: Boolean? = null,
@@ -196,6 +198,9 @@ data class ElvynUiState(
         get() = Sight.of(Sight.answering(activeMode?.let(::modelFor), installedModels.find { it.id == loadedModel?.modelId }), photoReaders)
 
     /** Whether this phone can load a model with this much in memory, or null while that is not known. */
+    /** Whether a message is being prepared or answered, so that no other can be sent. */
+    val isBusy: Boolean get() = isGenerating || loadingMode != null || reading != null
+
     fun fitOf(weights: Long, contextLength: Int): ModelFit? = phoneMemory?.let { ModelFit.onThisPhone(weights, contextLength, it) }
 }
 
@@ -919,6 +924,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dispatchMessage(question.content, regenerate = true)
     }
 
+    /** Goes on with the last reply where it ended, in the same message. */
+    fun goOnWithLast() {
+        val branch = _state.value.messages
+        val reply = branch.lastOrNull()?.takeIf(ChatTurnPlanner::canGoOn) ?: return
+        val question = ChatTurnPlanner.regenerate(branch)?.question ?: return
+        dispatchMessage(question.content, regenerate = true, begun = reply)
+    }
+
     // --- Lock ---
 
     fun appLeft() {
@@ -964,7 +977,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Reads the reply sentence by sentence as they are finished, so the voice starts long before the text ends. */
     private suspend fun readWhileWritten(c: ElvynContainer, id: String) {
-        val feed = SentenceFeed()
+        // A reply that goes on was read up to here before.
+        val feed = SentenceFeed(known = _state.value.messages.find { it.id == id }?.content.orEmpty())
         var text = ""
         readAloud.start(id, "", more = true)
         while (readAloud.speaking.value == id && c.generationController.state.value.let { it.isGenerating && it.placeholderMessageId == id }) {
@@ -1010,10 +1024,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
-    private fun dispatchMessage(text: String, regenerate: Boolean, photos: List<DraftPhoto> = emptyList()) {
+    private fun dispatchMessage(text: String, regenerate: Boolean, photos: List<DraftPhoto> = emptyList(), begun: ChatMessage? = null) {
         val c = containerRef ?: return
         val before = _state.value
-        if (before.isGenerating || before.loadingMode != null) return
+        if (before.isBusy) return
 
         // A mode answers only with its own model, so ask for the download and keep the draft instead of sending.
         val mode = before.activeMode
@@ -1039,10 +1053,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         launchIo {
             try {
-                answer(c, slot, before, text, regenerate, modelToLoad, photos)
+                answer(c, slot, before, text, regenerate, modelToLoad, photos, begun)
             } finally {
                 c.generationController.releaseTurn(slot)
-                if (modelToLoad != null) _state.update { it.copy(loadingMode = null) }
+                _state.update { it.copy(loadingMode = if (modelToLoad != null) null else it.loadingMode, reading = null) }
             }
         }.invokeOnCompletion {
             // Also covers a start that was cancelled before its first line ran.
@@ -1102,6 +1116,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         regenerate: Boolean,
         modelToLoad: InstalledModel?,
         photos: List<DraftPhoto>,
+        begun: ChatMessage?,
     ) {
         val repo = c.repository
         var activeModel = c.inferenceCoordinator.loadedModel.value
@@ -1131,13 +1146,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             ProcessOutcome(emptyList(), 0, 0, 0)
         }
-        val shown = turn.before + userMsg.copy(memoryReceipts = memOutcome.receipts.ifEmpty { userMsg.memoryReceipts })
+        val shown = turn.before + userMsg.copy(memoryReceipts = memOutcome.receipts.ifEmpty { userMsg.memoryReceipts }) + listOfNotNull(begun)
         val forgetNotice = memOutcome.forgetRequests.firstOrNull()?.let(::describeForget)
         if (memOutcome.receipts.isNotEmpty()) {
             repo.insertMessage(userMsg.copy(memoryReceipts = memOutcome.receipts), updateActiveLeaf = false)
         }
 
-        val action = ActionFinder.find(text, LocalDateTime.now())
+        val action = if (begun == null) ActionFinder.find(text, LocalDateTime.now()) else null
         _state.update {
             // Someone who opened another chat meanwhile stays there.
             val here = it.activeConversationId == before.activeConversationId
@@ -1189,7 +1204,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val prompt = TurnPrompt.of(c, turn, activeModel, appNote = action?.let { ActionWords.forModel(it, LocalDate.now()) }.orEmpty())
+        val read = c.readIfTooLong(userMsg.copy(memoryReceipts = memOutcome.receipts.ifEmpty { userMsg.memoryReceipts }), activeModel, wanted = { c.generationController.isClaimed(slot) }) { part, parts ->
+            _state.update { it.copy(reading = ReadingProgress(convId, part, parts)) }
+        }
+        if (read == null) {
+            if (c.generationController.isClaimed(slot)) showProblem(say(R.string.the_long_message_was_not_read_to_its_end))
+            refreshAll()
+            return
+        }
+        val prompt = TurnPrompt(c, turn.copy(question = read), activeModel, appNote = action?.let { ActionWords.forModel(it, LocalDate.now()) }.orEmpty())
         // The old answer gives way to the new one, also after loading a model has refreshed the list.
         _state.update { if (it.activeConversationId == convId) it.copy(messages = shown) else it }
         val started = c.generationController.startGeneration(
@@ -1202,7 +1225,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settings = prompt.settings,
             citations = prompt.citations,
             memoryReceipts = memOutcome.receipts,
-            nextTurns = prompt.nextTurns,
+            plan = prompt,
+            begun = begun,
         )
         if (!done(started)) refreshAll()
     }
@@ -1215,7 +1239,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopGeneration() {
         readAloud.stop()
-        containerRef?.generationController?.cancelGeneration()
+        containerRef?.generationController?.stopTurn()
     }
 
     // --- Memory controls ---
@@ -1497,7 +1521,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val restoreSettings = _state.value.defaultSettings.copy(
-            contextLength = evicted.contextLength,
             threads = evicted.threads,
             performanceProfile = evicted.performanceProfile,
         )
@@ -1762,7 +1785,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val updated = current.copy(
                 performanceProfile = profile,
                 threads = profile.defaultThreadsCap,
-                contextLength = current.contextLength.coerceAtMost(profile.maxAutoContext).coerceAtLeast(512),
             )
             saveDefaultSettingsSync(c, updated)
             _state.update {

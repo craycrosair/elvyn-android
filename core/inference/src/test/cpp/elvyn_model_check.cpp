@@ -145,6 +145,82 @@ std::string look(llama_model *model, llama_context *ctx, const common_chat_templ
     return answer;
 }
 
+long anonymous_memory_mb() {
+    std::ifstream status("/proc/self/status");
+    for (std::string line; std::getline(status, line);) {
+        if (line.starts_with("RssAnon")) return std::stol(line.substr(line.find(':') + 1)) / 1024;
+    }
+    return 0;
+}
+
+// A reply that was cut off goes on where it stopped, and does not begin again.
+bool goes_on(llama_context *ctx, const common_chat_templates *templates, elvyn::PromptCache &cache) {
+    const llama_vocab *vocab = llama_model_get_vocab(llama_get_model(ctx));
+    std::vector<common_chat_msg> messages(2);
+    messages[0].role = "user";
+    messages[0].content = "Count from 1 to 30. Write only the numbers, with commas between them.";
+    messages[1].role = "assistant";
+    messages[1].content = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,";
+    const std::string begun = elvyn::take_begun_reply(messages);
+    const auto rendered = elvyn::render_prompt(templates, messages, false);
+    elvyn::Prompt prompt = elvyn::tokenize_prompt(vocab, rendered);
+    prompt.add_text(vocab, elvyn::opens_thinking(rendered) ? elvyn::kCloseThinking + begun : begun);
+    std::vector<llama_token> tokens = prompt.tokens;
+    if (read_prompt(ctx, cache, tokens, prompt.question_start) < 0) return false;
+    elvyn::SamplerSettings sampling;
+    sampling.temperature = 0.0f;
+    sampling.repeat_penalty = 1.0f;
+    elvyn::Sampler sampler(vocab, sampling);
+    std::string more;
+    for (int i = 0; i < 24; ++i) {
+        const llama_token token = sampler.next(ctx);
+        if (llama_vocab_is_eog(vocab, token)) break;
+        more += common_token_to_piece(ctx, token);
+        tokens.push_back(token);
+        if (!decode(ctx, tokens, tokens.size() - 1, tokens.size())) return false;
+    }
+    cache.set_tokens(tokens);
+    std::printf("goes on after \"%s\": %s\n", begun.c_str(), more.c_str());
+    return more.find("13") < 4 && more.find("14") != std::string::npos;
+}
+
+// What the bigger sizes of ChatRoom cost: memory, and speed while a long text is read and answered.
+bool measure_sizes(llama_model *model, llama_context_params params) {
+    for (const uint32_t size : {4096u, 16384u}) {
+        if (static_cast<int32_t>(size) > llama_model_n_ctx_train(model)) continue;
+        const long before = anonymous_memory_mb();
+        params.n_ctx = size;
+        llama_context *ctx = llama_init_from_model(model, params);
+        if (ctx == nullptr) return false;
+        cores.attach(ctx, {static_cast<int32_t>(std::thread::hardware_concurrency()), {}}, 6);
+        // The memory is only taken once something is written to it.
+        const size_t fill = std::min<size_t>(size * 3 / 4, 8192); // more would take a server minutes for each model
+        const llama_vocab *vocab = llama_model_get_vocab(model);
+        std::string text;
+        for (int i = 0; text.size() < fill * 6; ++i) text += "Shelf " + std::to_string(i) + " of the archive holds letters, maps and old receipts. ";
+        std::vector<llama_token> tokens = common_tokenize(vocab, text, true, false);
+        tokens.resize(std::min(tokens.size(), fill));
+        const auto seconds = [&](size_t from, size_t to) {
+            const auto start = std::chrono::steady_clock::now();
+            if (!decode(ctx, tokens, from, to)) return -1.0;
+            llama_synchronize(ctx);
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        };
+        const double first = seconds(0, 1024);
+        const double middle = seconds(1024, tokens.size() - 1024);
+        const double last = seconds(tokens.size() - 1024, tokens.size());
+        if (first < 0 || middle < 0 || last < 0) return false;
+        const size_t read = tokens.size();
+        tokens.resize(read + 16, tokens[100]);
+        double writing = 0;
+        for (size_t i = read; i < tokens.size(); ++i) writing += seconds(i, i + 1);
+        std::printf("chat of %u tokens: %ld MiB, reads %.0f tokens a second at first and %.0f after %zu, then writes %.1f\n", size,
+                    anonymous_memory_mb() - before, 1024 / first, 1024 / last, read, 16 / writing);
+        llama_free(ctx);
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -270,6 +346,7 @@ int main(int argc, char **argv) {
         if (const size_t at = raw.find(tag); at != std::string::npos) raw.erase(at, std::string(tag).size());
     }
     if (raw.find("<|") != std::string::npos || raw.find("|>") != std::string::npos) return fail("a control token would be shown as text");
+    if (!goes_on(ctx, templates.get(), cache)) return fail("a begun reply does not go on where it stopped");
     print_memory();
     if (argc == 3) {
         const std::string circle = look(model, ctx, templates.get(), argv[2], true);
@@ -280,6 +357,8 @@ int main(int argc, char **argv) {
         }
         print_memory();
     }
+    llama_free(ctx);
+    if (!measure_sizes(model, params)) return fail("a bigger chat does not load or decode");
     std::printf("PASS\n");
     return 0;
 }
