@@ -147,6 +147,7 @@ object ContextAssembler {
         modeInstructions: String? = null,
         pinnedMemoryBlock: String = "",
         photos: List<String> = emptyList(), // of this message
+        appNote: String = "", // what the app itself did or offers about this message, in its own words
     ): AssembledContext {
         val promptBudget = (contextLimitTokens - reservedOutputTokens - 128).coerceAtLeast(512)
         // Nothing chosen for this one message may go in here: it would make the model read the whole chat again.
@@ -187,6 +188,11 @@ object ContextAssembler {
         }.trim()
 
         val forThisMessage = buildString {
+            if (appNote.isNotBlank()) {
+                appendLine(appNote)
+                appendLine()
+            }
+
             if (activeSkills.isNotEmpty()) {
                 appendLine("Active skill guidance:")
                 for (skill in activeSkills) {

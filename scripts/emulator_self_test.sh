@@ -85,8 +85,27 @@ ui_checks() {
     if cmp -s "$OUT/reply-early.png" "$OUT/reply-later.png"; then echo "FAIL a reply moves on screen while it is written"; failed=1
     else echo "PASS a reply moves on screen while it is written"; fi
     leaves_while_replying || failed=1
+    offered_timer || failed=1
     shared_text || failed=1
     return $failed
+}
+
+# Nothing may be set before the tap, and the tap opens the phone's own clock (T-067).
+offered_timer() {
+    local front
+    screen before-timer
+    tap before-timer "Message for Coco" || return 1
+    adb shell input text "Set%sa%stimer%sfor%s10%sminutes"
+    sleep 1; screen timer-typed
+    tap timer-typed "Send message" || return 1
+    sleep 3; screen offer
+    expect "a timer is offered in the chat" offer "Timer for 10 minutes" || return 1
+    tap offer "Open in clock" || return 1
+    sleep 3
+    front=$(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" || true)
+    adb exec-out screencap -p > "$OUT/clock.png"
+    adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 2
+    if grep -q "clock" <<< "$front"; then echo "PASS a tap opens the phone's clock"; else echo "FAIL a tap opens the phone's clock: $front"; return 1; fi
 }
 
 shared_text() {

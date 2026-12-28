@@ -333,3 +333,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | Texts on every screen, notifications, prompts, scripts and live documents; new CI job `upgrade` | - | ADR-040. Records of the past keep the old name. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 200, all pass, 3 of them new. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Actions That Wait For A Tap
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `ActionFinder`, `OfferedActionCard`, a note to the model, one permission (`SET_ALARM`) | - | ADR-041. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 208, all pass, 8 of them new. |
+| Device | `adb` not available | - | No phone run. |

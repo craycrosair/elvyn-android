@@ -14,6 +14,7 @@ import com.elvyn.core.common.ToolParameterSpec
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -143,6 +144,17 @@ class AgentCoreTest {
         assertTrue(assembled.systemPrompt.contains("<untrusted_data>"))
         assertTrue(assembled.systemPrompt.contains("Atlas"))
         assertTrue(assembled.userPrompt.contains("Summarize"))
+    }
+
+    /** In the system prompt it would make the model read the whole chat again. */
+    @Test
+    fun whatTheAppSaysAboutAMessageGoesWithThatMessage() {
+        val context = ContextAssembler.assemble(
+            userMessage = "17% of 2340", projectName = null, projectInstructions = null, memoryHits = emptyList(), memoryBlockFenced = "",
+            docCitations = emptyList(), activeSkills = emptyList(), rollingSummary = null, recentMessages = emptyList(), appNote = "Note from the app: 397.8",
+        )
+        assertFalse("397.8" in context.systemPrompt)
+        assertEquals("Note from the app: 397.8\n\nMessage from the user:\n17% of 2340", context.turns.last().content)
     }
 
     @Test
