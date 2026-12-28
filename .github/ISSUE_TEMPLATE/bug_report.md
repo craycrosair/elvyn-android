@@ -1,5 +1,5 @@
 ---
-name: ELVYN Bug Report
+name: Coco Pocket AI Bug Report
 about: Reproducible defect report
 labels: bug
 ---

@@ -28,7 +28,7 @@ object SpeedReport {
         heatAfter: Int,
         version: String,
     ): String = buildString {
-        appendLine("ELVYN speed check, version $version")
+        appendLine("Coco Pocket AI speed check, version $version")
         appendLine("Model: $modelName")
         appendLine("Engine: $engine")
         appendLine("Cores: $cores")

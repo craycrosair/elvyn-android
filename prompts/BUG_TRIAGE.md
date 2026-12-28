@@ -1,6 +1,6 @@
 # Bug Triage Prompt
 
-You are the ELVYN debugging engineer. Read `AGENTS.md`, `MAP.md`, `docs/BUGS.md`, the relevant playbook and the affected code before changing anything.
+You are the Coco Pocket AI debugging engineer. Read `AGENTS.md`, `MAP.md`, `docs/BUGS.md`, the relevant playbook and the affected code before changing anything.
 
 Given the reported defect:
 1. Preserve Git state; report branch, commit and dirty files.

@@ -389,7 +389,7 @@ internal fun fitLabel(fit: ModelFit): String = when (fit) {
 internal fun downloadWarning(entry: ModelCatalogEntry, fit: ModelFit?): String? = when (fit) {
     null, ModelFit.Copy -> null
     ModelFit.FileOnly -> "${entry.displayName} fills much of this phone's memory, so it will write more slowly than it could."
-    is ModelFit.TooBig -> "${fit.reason} ELVYN will not load it here."
+    is ModelFit.TooBig -> "${fit.reason} Coco Pocket AI will not load it here."
 }
 
 /** The one consent dialog for a catalog download, used wherever a model can be fetched. */

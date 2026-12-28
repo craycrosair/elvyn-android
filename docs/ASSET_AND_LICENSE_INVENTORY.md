@@ -1,6 +1,6 @@
 # Asset and Licence Inventory
 
-**ELVYN has no project licence. The owner has not made that decision**, so no `LICENSE` file exists and none should be added without them. Until then nobody else has permission to reuse the code.
+**Coco Pocket AI has no project licence. The owner has not made that decision**, so no `LICENSE` file exists and none should be added without them. Until then nobody else has permission to reuse the code.
 
 ## Tracked assets
 

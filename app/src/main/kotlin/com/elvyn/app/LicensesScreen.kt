@@ -55,7 +55,7 @@ fun LicensesScreen(onBack: () -> Unit) {
         item(key = "title") {
             ScreenTitle(
                 title = "Open-source licences",
-                subtitle = "What ELVYN is built with. Tap a name to read its licence. Models have their own, shown before each download.",
+                subtitle = "What Coco Pocket AI is built with. Tap a name to read its licence. Models have their own, shown before each download.",
                 onBack = onBack,
             )
         }

@@ -6,6 +6,7 @@ package com.elvyn.core.database
  * Kept pure Kotlin so schema integrity and invariants can also be unit-tested on host JVM.
  */
 object ElvynSchema {
+    /** From when the app was called ELVYN. Another name would open an empty database beside the old one. */
     const val DATABASE_NAME = "elvyn_encrypted.db"
     const val SCHEMA_VERSION = 6
 

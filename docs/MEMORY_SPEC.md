@@ -1,4 +1,4 @@
-# ELVYN Persistent Memory Specification
+# Coco Pocket AI Persistent Memory Specification
 
 ## Purpose
 

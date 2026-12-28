@@ -42,16 +42,16 @@ adb install "$APK"
 adb shell dumpsys package "$PKG" | grep -E "versionName|primaryCpuAbi"
 adb logcat -c
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity"
-screen first-start "Meet Elvyn"
+screen first-start "Meet Coco"
 for _ in 1 2 3 4; do
     grep -qF "Skip for now and explore offline" "$OUT/first-start.xml" && break
     adb shell input swipe 500 1500 500 500 300; sleep 2; dump first-start
 done
 tap first-start "Skip for now and explore offline"
-screen chat "Message for Elvyn"
+screen chat "Message for Coco"
 adb shell am force-stop "$PKG"
 adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity"
-screen chat-after-restart "Message for Elvyn"
+screen chat-after-restart "Message for Coco"
 adb logcat -d | grep -E "ElvynLlama|UnsatisfiedLink" | cut -c1-240 | tail -20 || true
 if adb logcat -d | grep -qE "FATAL EXCEPTION|UnsatisfiedLinkError"; then echo "FAIL an error in the log"; exit 1; fi
 echo "PASS the phone APK installs, opens and keeps its data after a restart"

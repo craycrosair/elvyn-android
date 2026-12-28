@@ -9,7 +9,7 @@ fail() { echo "FAIL $1"; exit 1; }
 badging=$("$TOOLS/aapt2" dump badging "$APK")
 grep -E "^(package|minSdkVersion|sdkVersion|targetSdkVersion|application-label:|application-debuggable|native-code|uses-permission|launchable-activity)" <<< "$badging" || true
 grep -q "^package: name='com.elvyn.app.test' .*versionName='[^']*-test.$NAME'" <<< "$badging" || fail "package or version"
-grep -q "^application-label:'ELVYN Test'" <<< "$badging" || fail "label"
+grep -q "^application-label:'Coco Pocket AI Test'" <<< "$badging" || fail "label"
 grep -q "^native-code: 'arm64-v8a'$" <<< "$badging" || fail "processor type"
 if grep -q "application-debuggable" <<< "$badging"; then fail "debuggable"; fi
 

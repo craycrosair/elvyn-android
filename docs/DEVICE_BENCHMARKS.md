@@ -1,4 +1,4 @@
-# ELVYN Physical Device Benchmark Record & Test Procedures
+# Coco Pocket AI Physical Device Benchmark Record & Test Procedures
 
 > **Honesty rule:** Measurements in Section 1–4 are reserved strictly for the physical Nothing Phone (2a) Plus (`MT6886c` / Dimensity 7350 Pro, 12 GB RAM, 256 GB storage). No device measurements are fabricated here (`NOT RUN` until physically collected). Host measurements and analytical estimates are isolated in Section 5.
 

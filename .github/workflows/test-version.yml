@@ -39,8 +39,8 @@ jobs:
           name="${GITHUB_SHA:0:7}"
           ./gradlew :app:assembleRelease -Pelvyn.abis=arm64-v8a "-Pelvyn.testVersion=$name" --console=plain
           mkdir -p build/test-version
-          cp app/build/outputs/apk/release/app-release.apk "build/test-version/ELVYN-Test-$name.apk"
-          echo "APK=build/test-version/ELVYN-Test-$name.apk" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/release/app-release.apk "build/test-version/Coco-Pocket-AI-Test-$name.apk"
+          echo "APK=build/test-version/Coco-Pocket-AI-Test-$name.apk" >> "$GITHUB_ENV"
 
       - name: Check the APK
         run: ./scripts/check_test_version.sh "$APK" "${GITHUB_SHA:0:7}"

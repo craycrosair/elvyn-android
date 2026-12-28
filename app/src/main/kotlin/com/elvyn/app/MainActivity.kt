@@ -119,13 +119,13 @@ class MainActivity : ComponentActivity() {
     private fun unlock() {
         val keyguard = getSystemService(KeyguardManager::class.java)
         // Whoever took the phone's own lock away had to know it, and without one ELVYN could never be opened again.
-        if (keyguard.isDeviceSecure) confirmOwner("Unlock ELVYN", viewModel::unlocked) else viewModel.unlocked()
+        if (keyguard.isDeviceSecure) confirmOwner("Unlock Coco Pocket AI", viewModel::unlocked) else viewModel.unlocked()
     }
 
     private fun changeLock(enabled: Boolean) {
         val keyguard = getSystemService(KeyguardManager::class.java)
         when {
-            keyguard.isDeviceSecure -> confirmOwner(if (enabled) "Lock ELVYN from now on" else "Remove the lock") { viewModel.setAppLock(enabled) }
+            keyguard.isDeviceSecure -> confirmOwner(if (enabled) "Lock Coco Pocket AI from now on" else "Remove the lock") { viewModel.setAppLock(enabled) }
             enabled -> viewModel.showProblem("Set a screen lock in Android's settings first.")
             else -> viewModel.setAppLock(false)
         }
@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
                         // Immediate lightweight dark shell rendered before SQLCipher/Keystore finish off-main-thread.
                         Box(Modifier.fillMaxSize().padding(Elvyn.Gutter), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Elvyn", style = MaterialTheme.typography.headlineSmall, color = Elvyn.Text)
+                                Text("Coco Pocket AI", style = MaterialTheme.typography.headlineSmall, color = Elvyn.Text)
                                 Text("Unlocking encrypted local workspace…", style = MaterialTheme.typography.bodyMedium, color = Elvyn.Dim)
                             }
                         }

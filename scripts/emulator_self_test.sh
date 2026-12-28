@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the SQLCipher tests and drives the optimised app from first start to factory reset on a connected emulator.
 # Build first: ./gradlew :app:assembleRelease :core:database:assembleDebugAndroidTest -Pelvyn.abis=x86_64 -Pelvyn.selfTest=true
-# Everything the test app holds is deleted. It installs beside a real ELVYN, never over it.
+# Everything the test app holds is deleted. It installs beside the real app, never over it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -72,9 +72,9 @@ ui_checks() {
     screen chat
     tap chat "Memory" && screen memory && expect "the Memory screen opens" memory "Export encrypted" || failed=1
     adb shell input keyevent KEYCODE_BACK; sleep 2; screen back
-    expect "Back returns to the chat" back "Message for Elvyn" || failed=1
+    expect "Back returns to the chat" back "Message for Coco" || failed=1
 
-    tap back "Message for Elvyn" || failed=1
+    tap back "Message for Coco" || failed=1
     adb shell input text "Count%sfrom%s1%sto%s900,%sone%snumber%son%seach%sline."
     sleep 1; screen typed
     tap typed "Send message" || failed=1
@@ -107,14 +107,14 @@ leaves_while_replying() {
         adb shell am start -W -n "$PKG/com.elvyn.app.MainActivity" > /dev/null; sleep 2
         screen "ask-$attempt"
         if grep -qF "Stop generation" "$OUT/ask-$attempt.xml"; then tap "ask-$attempt" "Stop generation" || true; screen "ask-$attempt"; fi
-        tap "ask-$attempt" "Message for Elvyn" || return 1
+        tap "ask-$attempt" "Message for Coco" || return 1
         adb shell input text "Write%sall%snumbers%sfrom%s1%sto%s900,%seach%son%sa%sline%sof%sits%sown."
         sleep 1; screen "asked-$attempt"
         tap "asked-$attempt" "Send message" || return 1
         sleep 2
         adb logcat -c
         adb shell input keyevent KEYCODE_HOME; sleep 3
-        if ! { service_runs && notified "Elvyn is writing your reply"; }; then
+        if ! { service_runs && notified "Coco is writing your reply"; }; then
             echo "-- attempt $attempt: nothing was running 5 s after the question"
             adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" | head -10 || true
             adb logcat -d | grep -E "ReplyService|ForegroundService|ElvynLlama" | tail -12 | cut -c1-240 || true
@@ -139,7 +139,7 @@ leaves_while_replying() {
     screen returned
     if notified "Your reply is ready"; then echo "FAIL opening the app clears the notification"; failed=1
     else echo "PASS opening the app clears the notification"; fi
-    expect "the chat is there again" returned "Message for Elvyn" || failed=1
+    expect "the chat is there again" returned "Message for Coco" || failed=1
     return $failed
 }
 

@@ -229,10 +229,10 @@ fun ChatScreen(
     LaunchedEffect(state.isGenerating) {
         val reply = state.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content.orEmpty()
         announcement = when {
-            state.isGenerating -> "Elvyn is writing."
+            state.isGenerating -> "Coco is writing."
             announcement.isEmpty() -> ""
-            state.readReplies || reply.isEmpty() -> "Elvyn has finished."
-            else -> "Elvyn says: " + SpokenText.plain(reply)
+            state.readReplies || reply.isEmpty() -> "Coco has finished."
+            else -> "Coco says: " + SpokenText.plain(reply)
         }
     }
 
@@ -258,7 +258,7 @@ fun ChatScreen(
                     animate = animateMascot,
                 )
                 Column {
-                    Text("Elvyn", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text, maxLines = 1)
+                    Text("Coco", style = MaterialTheme.typography.titleLarge, color = Elvyn.Text, maxLines = 1)
                     StatusDot(
                         color = when {
                             state.errorBanner != null || state.inferenceState == InferenceState.ERROR -> Elvyn.Danger
@@ -513,7 +513,7 @@ fun ChatScreen(
                 } else {
                     if (input.isEmpty()) {
                         Text(
-                            if (state.loadedModel != null || state.activeMode != null) "Message Elvyn…" else "Write a note or load a model to chat…",
+                            if (state.loadedModel != null || state.activeMode != null) "Message Coco…" else "Write a note or load a model to chat…",
                             style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                             color = Elvyn.TertiaryReadable,
                             maxLines = 1,
@@ -531,7 +531,7 @@ fun ChatScreen(
                         keyboardActions = KeyboardActions(onSend = {
                             if (input.isNotBlank() || state.draftPhotos.isNotEmpty()) onSend(input)
                         }),
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Elvyn" },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Coco" },
                     )
                 }
             }
@@ -1174,7 +1174,7 @@ private fun ChatMessageItem(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                    Text("Elvyn", style = MaterialTheme.typography.titleMedium, color = Elvyn.Accent)
+                    Text("Coco", style = MaterialTheme.typography.titleMedium, color = Elvyn.Accent)
                     val mName = modelNameLookup(message.modelId)
                     if (mName != null) {
                         Text(mName, style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1269,5 +1269,5 @@ private fun MessageActionIcon(glyph: Glyph, desc: String, onClick: () -> Unit) {
 
 internal fun copyText(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("ELVYN", text))
+    cm.setPrimaryClip(ClipData.newPlainText("Coco Pocket AI", text))
 }

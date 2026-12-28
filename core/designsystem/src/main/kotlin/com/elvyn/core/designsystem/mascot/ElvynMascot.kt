@@ -151,7 +151,7 @@ fun ElvynMascot(
     Canvas(
         modifier
             .size(size)
-            .semantics { contentDescription = "Elvyn, ${moodWord(mood)}" },
+            .semantics { contentDescription = "Coco, ${moodWord(mood)}" },
     ) {
         val s = this.size.minDimension / Geo.V
         withTransform({

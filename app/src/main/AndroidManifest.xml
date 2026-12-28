@@ -21,7 +21,7 @@
         </intent>
     </queries>
 
-    <!-- Only while ELVYN writes a reply that the user is waiting for and the app is not on screen (ADR-033). -->
+    <!-- Only while the app writes a reply that the user is waiting for and the app is not on screen (ADR-033). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Only for adding a model: a download the user started goes on while the app is not on screen (ADR-031). -->
@@ -53,7 +53,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Share and selected text in other apps. It fills the message field and is never sent by itself (ADR-037). -->
-            <intent-filter android:label="@string/ask_elvyn">
+            <intent-filter android:label="@string/ask_coco">
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -73,7 +73,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Lends the camera app one file to write its picture to. ELVYN has no camera permission. -->
+        <!-- Lends the camera app one file to write its picture to. The app has no camera permission. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.camera"

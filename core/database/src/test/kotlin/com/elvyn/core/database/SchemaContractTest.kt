@@ -42,6 +42,7 @@ class SchemaContractTest {
         assertTrue(ddl.contains("idempotency_key TEXT NOT NULL UNIQUE"))
         assertTrue(ddl.contains("'INCOMPLETE'"))
         assertTrue(ddl.contains("generation_diagnostics_json TEXT"))
+        assertTrue("chats from before the new name must still be found", ElvynSchema.DATABASE_NAME == "elvyn_encrypted.db")
         assertTrue(ElvynSchema.SCHEMA_VERSION == 6)
         assertTrue(ElvynSchema.V1_TO_V2_MESSAGES_MIGRATION.any { it.startsWith("INSERT INTO messages_v2(rowid,") })
         assertTrue(ElvynSchema.V1_TO_V2_MESSAGES_MIGRATION.any { it == "DELETE FROM messages_fts" })

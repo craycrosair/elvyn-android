@@ -1,4 +1,4 @@
-# ELVYN Known Limitations and Deferred Work
+# Coco Pocket AI Known Limitations and Deferred Work
 
 | ID | Limitation | Impact | Workaround | Revisit when | Evidence / status |
 |---|---|---|---|---|---|

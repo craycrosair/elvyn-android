@@ -37,9 +37,9 @@ enum class LastExit {
          */
         fun explain(exit: LastExit, model: String, copied: Boolean): String {
             val what = when (exit) {
-                APP_MEMORY_LIMIT -> "Android closed ELVYN because $model took more memory than one app may use."
-                OUT_OF_MEMORY_IN_USE -> "The phone ran out of memory while $model was loaded, so Android closed ELVYN."
-                ORDINARY -> return "Android closed ELVYN in the background, so $model has to be loaded again."
+                APP_MEMORY_LIMIT -> "Android closed Coco Pocket AI because $model took more memory than one app may use."
+                OUT_OF_MEMORY_IN_USE -> "The phone ran out of memory while $model was loaded, so Android closed Coco Pocket AI."
+                ORDINARY -> return "Android closed Coco Pocket AI in the background, so $model has to be loaded again."
             }
             return what + if (copied) " It will load in a way that needs less memory and is a little slower." else " A smaller model would be safer here."
         }

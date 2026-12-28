@@ -174,6 +174,13 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-040 — The App Is Called Coco Pocket AI
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner's words: "Change app name to Coco pocket ai"; host-tested; upgrade on the emulator in CI; phone pending).
+- **Decision:** Everything a person sees or hears says Coco Pocket AI for the app and Coco for the assistant: launcher, onboarding, chat, Settings, dialogs, notifications, errors, screen reader texts, the assistant's own instructions, and the name of a new backup file. "Hey Coco, forget that …" works, and "Hey Elvyn, …" still does.
+- **Unchanged on purpose:** `elvyn_encrypted.db`, the key names in Android's keystore, the folder `elvyn/`, the `.elvx` format with its first four bytes, the package `com.elvyn` and the names in the code. Changing the first four would lose people's chats, models or backups. `OldNameTest` and others hold them in place, and the job `upgrade` in CI installs this version over the one before and looks for the chats, memories, documents, the model and an old backup.
+- **Open for the owner:** the application ID `com.elvyn.app`, which cannot change after the first release in a store without becoming another app, and the name of the GitHub repository.
+- **Limits:** The full name is 14 letters. Many launchers have room for 10 to 12 under an icon and end the rest with dots.
+
 ### ADR-039 — Search By Meaning
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; model on an ARM server and emulator in CI; phone pending).
 - **Decision:** With one more file of 121 MB, which is downloaded on request, search also finds messages that say the same in other words or another language. At most two memories and two parts of documents that were found this way go into a prompt, in place of weaker finds by words, so a prompt stays as long as it was. Without the file everything works as before.

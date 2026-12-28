@@ -36,7 +36,7 @@ WorkManager 2.10.5 (removed from the app on purpose, BUG-031), material-icons-ex
 
 - Kotlin 2.2.10 is bundled with AGP. Newer coroutines or serialization releases pull an incompatible stdlib (BUG-001).
 - AndroidX is held at versions that support compile SDK 36 (BUG-003).
-- Lint reports three `TrustAllX509TrustManager` warnings from Bouncy Castle. ELVYN's own networking uses the platform TLS stack.
+- Lint reports three `TrustAllX509TrustManager` warnings from Bouncy Castle. Coco Pocket AI's own networking uses the platform TLS stack.
 - No vulnerability database scan has been run.
 - The libraries' own licence files are stripped from the APK because they overwrite each other. `app/src/main/assets/licenses.txt` holds the notices instead and Settings shows them (AUD-019). PdfBox-Android also ships the Liberation Sans font (SIL OFL 1.1), Adobe CMaps, font metrics and glyph lists (BSD style) and Unicode data.
 - SQLCipher contains SQLite and LibTomCrypt, both public domain. It does not contain OpenSSL.

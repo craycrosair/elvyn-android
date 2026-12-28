@@ -105,7 +105,7 @@ class ElvynFactoryResetManager(
         val wipeReport = modelStorage.wipeAllOwnedStorage()
         remaining += wipeReport.remainingPaths
         steps += FactoryResetStepResult(
-            "Remove ELVYN-owned models, docs & caches",
+            "Remove the app's own models, docs & caches",
             wipeReport.clean,
             if (wipeReport.clean) "Deleted ${wipeReport.deletedFileCount} file(s)/folder(s)." else "${wipeReport.remainingPaths.size} path(s) could not be deleted.",
         )
