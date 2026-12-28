@@ -93,6 +93,8 @@ add_library(elvyn_llama SHARED
     elvyn_meaning.cpp
     elvyn_photo_reader.cpp
     elvyn_photos.cpp
+    elvyn_picture_files.cpp
+    elvyn_pictures.cpp
     elvyn_prompt.cpp
     elvyn_prompt_cache.cpp
     elvyn_sampler.cpp
@@ -128,6 +130,7 @@ target_include_directories(elvyn_llama PRIVATE
     "${LLAMA_SRC}/include"
     "${LLAMA_SRC}/ggml/include"
     "${LLAMA_SRC}/ggml/src"
+    "${LLAMA_SRC}/vendor"
 )
 
 target_link_libraries(elvyn_llama PRIVATE

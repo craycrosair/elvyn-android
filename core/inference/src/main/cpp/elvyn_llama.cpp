@@ -25,6 +25,8 @@
 #include "elvyn_cpu.h"
 #include "elvyn_meaning.h"
 #include "elvyn_photos.h"
+#include "elvyn_picture_files.h"
+#include "elvyn_pictures.h"
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "elvyn_reply.h"
@@ -959,6 +961,77 @@ JNIEXPORT void JNICALL
 Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMeaningFree(JNIEnv *, jobject) {
     std::lock_guard<std::mutex> lock(meaning_mutex);
     meaning_model.reset();
+}
+
+/** Prepares the downloaded picture model for this phone. Null when both files are there, otherwise what went wrong. */
+JNIEXPORT jstring JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeBuildPictureFiles(
+    JNIEnv *env, jobject, jstring jwords, jstring jletters, jstring jpainter, jstring jchecker, jstring jto_words, jstring jto_painter
+) {
+    std::string why;
+    try {
+        const elvyn::PictureDownload from{
+            jstring_to_utf8_safe(env, jwords), jstring_to_utf8_safe(env, jletters),
+            jstring_to_utf8_safe(env, jpainter), jstring_to_utf8_safe(env, jchecker),
+        };
+        if (elvyn::build_picture_files(from, {jstring_to_utf8_safe(env, jto_words), jstring_to_utf8_safe(env, jto_painter)}, &why)) return nullptr;
+    } catch (const std::exception &e) {
+        why = e.what();
+    }
+    LOGE("The picture model could not be prepared: %s", why.c_str());
+    return utf8_to_jstring_safe(env, why.empty() ? "unknown error" : why);
+}
+
+/**
+ * Makes one picture and puts its points into `jrgb`. Returns an elvyn::PictureEnd; the last error says more about a
+ * failure. A listener that returns false stops it. It must not run beside a reply, because both use all fast cores.
+ */
+JNIEXPORT jint JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeMakePicture(
+    JNIEnv *env, jobject, jstring jwords, jstring jpainter, jstring jtext, jlong seed, jbyteArray jrgb, jobject listener
+) {
+    auto &s = state();
+    s.clear_last_error();
+    const auto failed = [&](const std::string &why) {
+        LOGE("No picture: %s", why.c_str());
+        s.set_last_error(why);
+        return static_cast<jint>(elvyn::PictureEnd::kFailed);
+    };
+    jclass type = listener ? env->GetObjectClass(listener) : nullptr;
+    const jmethodID on_progress = type ? env->GetMethodID(type, "onProgress", "(II)Z") : nullptr;
+    if (!on_progress) return failed("no listener");
+
+    try {
+        bool stopped = false;
+        elvyn::PictureOrder order;
+        order.words_file = jstring_to_utf8_safe(env, jwords);
+        order.painter_file = jstring_to_utf8_safe(env, jpainter);
+        order.text = jstring_to_utf8_safe(env, jtext);
+        order.seed = static_cast<uint64_t>(seed);
+        const CpuTopology topo = detect_cpu_topology();
+        order.cores = {topo.total_cores, topo.perf_core_numbers};
+        order.max_threads = clamp_threads(0, topo);
+        order.stopped = [&] { return stopped; };
+        order.heat = [&] { return s.cores.heat(); };
+        order.progress = [&](int32_t done, int32_t all) {
+            if (stopped) return;
+            stopped = env->CallBooleanMethod(listener, on_progress, done, all) != JNI_TRUE;
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                stopped = true;
+            }
+        };
+        const elvyn::Picture picture = elvyn::make_picture(order);
+        LOGI("Picture: end=%d, %.1f s, %d words, %s", static_cast<int>(picture.end), picture.seconds, picture.text_tokens, picture.setup.c_str());
+        if (picture.end == elvyn::PictureEnd::kFailed) return failed(picture.why);
+        if (picture.end == elvyn::PictureEnd::kDone) {
+            if (env->GetArrayLength(jrgb) != static_cast<jsize>(picture.rgb.size())) return failed("no room for the picture");
+            env->SetByteArrayRegion(jrgb, 0, static_cast<jsize>(picture.rgb.size()), reinterpret_cast<const jbyte *>(picture.rgb.data()));
+        }
+        return static_cast<jint>(picture.end);
+    } catch (const std::exception &e) {
+        return failed(e.what());
+    }
 }
 
 // What was read of the current chat, in memory of its own that nativeFree gives back. Java's own memory is too small for

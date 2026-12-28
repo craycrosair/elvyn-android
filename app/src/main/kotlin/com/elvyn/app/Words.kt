@@ -74,6 +74,7 @@ internal fun taskState(state: AgentTaskState): String = when (state) {
 
 internal fun transferPhase(phase: String): String = when (phase) {
     "VERIFYING_HASH", "PARSING_HEADER" -> say(R.string.checking)
+    "PREPARING" -> say(R.string.preparing)
     else -> phase.replace('_', ' ')
 }
 

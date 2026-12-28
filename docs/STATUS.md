@@ -11,6 +11,7 @@
 - **Old chats:** go on without being read again, also after a restart (ADR-038). Not run on a phone.
 - **Search:** whole words in every script, and Chinese, Japanese and Thai without spaces (BUG-058). Not run on a phone.
 - **Search by meaning:** on request, with a file of 121 MB (ADR-039). Not run on a phone.
+- **Pictures:** Coco makes them from words, on request, with a download of 655 MB (ADR-051, [PICTURES](PICTURES.md)). Real pictures are made on an ARM server and an emulator in CI. Not run on a phone.
 - **Actions:** reminders, alarms, timers, calendar entries and sums from a message, each after a tap (ADR-041). English only. Not run on a phone.
 - **Night:** a question can wait until the phone charges, and all documents are read for it on request (ADR-042). Not run on a phone.
 - **Passing a model on:** by Android's share sheet, for models under Apache 2.0 (ADR-043). Not run between two phones.

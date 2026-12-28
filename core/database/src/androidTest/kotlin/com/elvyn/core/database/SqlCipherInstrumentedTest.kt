@@ -14,6 +14,7 @@ import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
+import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.RiskTier
@@ -332,15 +333,23 @@ class SqlCipherInstrumentedTest {
             "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 9,
             attachments = listOf(MessageAttachment("p1", MessageAttachment.PHOTO, "Photo")),
         )
-        assertTrue(repo.insertQuestion(question, mapOf("p1" to photo)).isOk)
+        assertTrue(repo.insertWithPhotos(question, mapOf("p1" to photo)).isOk)
         assertEquals(listOf("p1"), repo.listMessages("c1").last().photoIds)
         assertTrue(photo.contentEquals(repo.getPhoto("p1")))
         assertTrue("Storing the message again must not drop its photo", repo.insertMessage(question.copy(content = "What was this?")).isOk)
         assertTrue(photo.contentEquals(repo.getPhoto("p1")))
+
+        // A picture that the app made comes into a message that is in the chat already (ADR-051).
+        val making = ChatMessage("m4", "c1", null, "m3", MessageRole.ASSISTANT, "not finished", status = MessageStatus.STREAMING, createdAtMs = 10)
+        assertTrue(repo.insertMessage(making).isOk)
+        val made = making.copy(content = "done", status = MessageStatus.COMPLETE, attachments = listOf(MessageAttachment("p2", MessageAttachment.PHOTO, "Picture")))
+        assertTrue(repo.insertWithPhotos(made, mapOf("p2" to photo), updateActiveLeaf = false).isOk)
+        assertEquals(made, repo.listMessages("c1").last())
+        assertTrue(photo.contentEquals(repo.getPhoto("p2")))
         assertEquals("ok", repo.integrityCheck().getOrNull())
 
         assertTrue(repo.deleteConversation("c1").isOk)
-        assertEquals("A deleted chat leaves no photo behind", null, repo.getPhoto("p1"))
+        assertEquals("A deleted chat leaves no photo behind", null, repo.getPhoto("p1") ?: repo.getPhoto("p2"))
         assertTrue(repo.listNightQuestions().isEmpty())
         repo.forEachMeaning("messages") { _, _ -> throw AssertionError("A deleted chat leaves its meaning behind") }
     }

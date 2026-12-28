@@ -263,6 +263,7 @@ class ModelTransfers(
                         result,
                         when {
                             wanted.extraFile == ModelCatalog.MEANING.id -> R.string.search_by_meaning_added
+                            wanted.extraFile == ModelCatalog.PICTURES_ID -> R.string.pictures_added
                             wanted.extraFile != null -> R.string.model_sees_photos_now
                             wanted.sha256 != null -> R.string.original_model_added
                             else -> R.string.model_added

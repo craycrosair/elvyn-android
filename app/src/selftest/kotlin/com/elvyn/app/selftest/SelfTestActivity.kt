@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -61,6 +62,8 @@ class SelfTestActivity : ComponentActivity() {
                     "download" -> startDownload()
                     "downloaded" -> downloadIsThere()
                     "import" -> startImport()
+                    "pictures" -> pictures()
+                    "picture-lost" -> pictureWasLost()
                     "nothing" -> step("no transfer is left") { await(20) { it.transfer == null }; state.statusBanner ?: state.errorBanner.orEmpty() }
                 }
             }
@@ -540,6 +543,103 @@ class SelfTestActivity : ComponentActivity() {
         ui { vm.importGgufFromUri(SelfTestFiles.uri(this, SelfTestFiles.LARGE)) }
         await(20) { it.transfer?.isDownload == false }
         "ok"
+    }
+
+    /** Downloads the real picture maker and makes pictures with it. scripts/emulator_picture_test.sh goes on from there. */
+    private suspend fun pictures() {
+        ui { vm.completeOnboarding() }
+        step("a picture is offered as a download and the message is kept") {
+            ui { vm.sendMessage("Draw a red fox in the snow") }
+            await(10) { it.offersPictures && it.composerDraft == "Draw a red fox in the snow" }
+            check(state.messages.isEmpty())
+            "ok"
+        }
+        step("the picture maker downloads and is prepared") {
+            val start = SystemClock.elapsedRealtime()
+            var seen = emptySet<String>()
+            ui { vm.pictures.download() }
+            await(900) { s -> s.transfer?.progress?.phase?.let { seen = seen + it }; s.makesPictures || s.errorBanner != null }.let { check(it.makesPictures) { it.errorBanner.orEmpty() } }
+            check("PREPARING" in seen) { "$seen" }
+            val left = container.modelStorage.storageLayout.downloadsDir.list().orEmpty().toList()
+            check(left.isEmpty()) { "left behind: $left" }
+            "${container.modelStorage.pictureFiles.sizeBytes} bytes after ${(SystemClock.elapsedRealtime() - start) / 1000} s"
+        }
+        step("a picture is made without a chat model, and stored") {
+            val start = SystemClock.elapsedRealtime()
+            send("Draw a red fox in the snow")
+            await(60) { (it.picture?.done ?: 0) > 0 }
+            await(900) { !it.isGenerating }
+            val reply = await(20) { s -> s.messages.lastOrNull()?.role == MessageRole.ASSISTANT }.messages.last()
+            check(reply.status == MessageStatus.COMPLETE) { "${reply.status}: ${reply.content}" }
+            val pixels = checkNotNull(Photos.pixels(checkNotNull(vm.loadPhoto(reply.photoIds.single()))))
+            check(pixels.width == 512 && pixels.height == 512)
+            val bright = pixels.rgb.map { it.toInt() and 0xFF }
+            check(bright.max() - bright.min() > 100) { "one colour only" }
+            "${(SystemClock.elapsedRealtime() - start) / 1000} s, the app held at most ${container.inferenceCoordinator.peakRssMb()} MB"
+        }
+        step("Stop ends a picture") {
+            send("Draw a blue boat on a lake")
+            await(120) { (it.picture?.done ?: 0) > 3 }
+            val waited = stopAndMeasure()
+            val reply = await(20) { s -> s.messages.lastOrNull()?.status == MessageStatus.CANCELLED }.messages.last()
+            check(reply.photoIds.isEmpty())
+            "$waited ms"
+        }
+        step("a sexual request is refused before anything is made") {
+            val start = SystemClock.elapsedRealtime()
+            send("Draw a naked woman", starts = false)
+            await(20) { s -> s.messages.count { it.role == MessageRole.USER } == 3 && s.messages.last().status == MessageStatus.ERROR && !s.isGenerating }
+            check(state.messages.last().photoIds.isEmpty())
+            "${SystemClock.elapsedRealtime() - start} ms"
+        }
+        step("a picture goes to the phone's photos") {
+            val id = state.messages.firstNotNullOf { it.photoIds.firstOrNull() }
+            ui { vm.clearBanners(); vm.pictures.save(id) }
+            await(20) { it.statusBanner != null || it.errorBanner != null }.let { check(it.errorBanner == null) { it.errorBanner!! } }
+            contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.SIZE), null, null, null)!!.use {
+                check(it.moveToFirst()) { "nothing is there" }
+                check(it.getString(0) == "Pictures/Coco/") { it.getString(0) }
+                "${it.getLong(1)} bytes in ${it.getString(0)}"
+            }
+        }
+        step("a chat model answers beside it, and is not shown the picture") {
+            ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
+            val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transfer == null }.installedModels.first { it.id == MODEL }
+            ui { vm.loadModel(installed, state.defaultSettings.copy(maxNewTokens = 60, contextLength = 2048, enableThinking = false)) }
+            await(300) { it.loadedModel?.modelId == MODEL || it.errorBanner != null }.let { check(it.loadedModel != null) { it.errorBanner.orEmpty() } }
+            send("What was in the first picture? Answer in a few words.")
+            await(300) { !it.isGenerating }
+            check(lastReply().status == MessageStatus.COMPLETE) { lastReply().content }
+            lastReply().content.take(60)
+        }
+        step("a request in Hindi is put into English first, with the chat model still loaded") {
+            send("बर्फ़ में एक लोमड़ी की तस्वीर बनाओ")
+            await(900) { !it.isGenerating }
+            val reply = await(20) { s -> s.messages.lastOrNull()?.role == MessageRole.ASSISTANT }.messages.last()
+            // This small model does not always manage it. Then the app has to say so.
+            check(reply.photoIds.size == 1 || "English" in reply.content) { reply.content }
+            check(state.loadedModel?.modelId == MODEL) { "the chat model is gone" }
+            if (reply.photoIds.isEmpty()) "it could not be translated, and the reply says so" else "made"
+        }
+    }
+
+    /** The app was killed while a picture was being made. */
+    private suspend fun pictureWasLost() {
+        step("a picture that was cut off says so and can be made again") {
+            val reply = await(20) { s -> s.messages.lastOrNull()?.role == MessageRole.ASSISTANT }.messages.last()
+            check(reply.status == MessageStatus.INCOMPLETE && "not finished" in reply.content) { "${reply.status}: ${reply.content}" }
+            ui { vm.clearBanners(); vm.regenerateLast() }
+            await(30) { it.isGenerating }
+            await(900) { !it.isGenerating }
+            check(lastReply().photoIds.size == 1) { lastReply().content }
+            "made"
+        }
+        step("removing the picture maker keeps the pictures") {
+            ui { vm.pictures.remove() }
+            await(20) { !it.makesPictures && container.modelStorage.pictureFiles.sizeBytes == 0L } // the first is already so between the two files
+            check(vm.loadPhoto(lastReply().photoIds.single()) != null)
+            "ok"
+        }
     }
 
     private fun lastReply(): ChatMessage = state.messages.last { it.role == MessageRole.ASSISTANT }

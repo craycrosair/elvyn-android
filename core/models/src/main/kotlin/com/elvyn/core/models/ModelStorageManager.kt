@@ -12,6 +12,7 @@ import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelVerificationState
 import com.elvyn.core.common.ExtraFile
+import com.elvyn.core.common.PictureParts
 import com.elvyn.core.common.SystemClock
 import com.elvyn.core.common.UuidIdGenerator
 import com.elvyn.core.security.OfflineNetworkGate
@@ -28,7 +29,7 @@ import kotlin.coroutines.coroutineContext
 data class TransferProgress(
     val bytesTransferred: Long,
     val totalBytes: Long,
-    val phase: String, // COPYING, DOWNLOADING, VERIFYING_HASH, PARSING_HEADER
+    val phase: String, // COPYING, DOWNLOADING, VERIFYING_HASH, PARSING_HEADER, PREPARING
 )
 
 /**
@@ -240,6 +241,90 @@ class ModelStorageManager(
     /** Where [file] is once it was downloaded completely. */
     fun extraFile(file: ExtraFile) = File(modelsDir, "${file.id}-$EXTRA_FILE")
 
+    /** Where the files that make pictures are once they were downloaded and prepared. */
+    val pictureFiles: PictureFiles get() = PictureFiles(File(modelsDir, "pictures-words.gguf"), File(modelsDir, "pictures-painter.gguf"))
+
+    /** Not a chat model, so the result must not be listed as one. Goes on with what an earlier try left. */
+    suspend fun downloadPictures(
+        parts: PictureParts,
+        name: String,
+        consentToken: DownloadConsentToken,
+        prepare: PicturePreparer,
+        onProgress: (TransferProgress) -> Unit,
+    ): ElvynResult<InstalledModel> = withContext(Dispatchers.IO) {
+        val files = pictureFiles
+        try {
+            val installer = pictureInstaller(consentToken, prepare)
+            when (val made = installer.install(parts, onProgress)) {
+                is ElvynResult.Err -> made
+                is ElvynResult.Ok -> ElvynResult.Ok(
+                    InstalledModel(
+                        id = ModelCatalog.PICTURES_ID,
+                        catalogId = null,
+                        displayName = name,
+                        publisher = parts.painter.sourceRepo.substringBefore('/'),
+                        sourceLabel = parts.painter.sourceRepo,
+                        filePath = files.painter.absolutePath,
+                        fileSizeBytes = files.sizeBytes,
+                        sha256 = null,
+                        expectedSha256 = null,
+                        license = "MIT",
+                        verificationState = ModelVerificationState.VERIFIED_HASH,
+                        verificationNote = "Made on this phone from the original files, whose fingerprints (SHA-256) match.",
+                        metadata = null,
+                        installedAtMs = clock.nowMs(),
+                    ),
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // the parts stay, so that the download can go on later
+        } catch (e: Exception) {
+            ElvynResult.Err(ElvynError.NetworkError("Download failed: ${e.message}", cause = e))
+        }
+    }
+
+    /** Deletes the picture maker, and what an unfinished download of it left. */
+    fun removePictures(parts: PictureParts) {
+        pictureFiles.delete()
+        pictureInstaller(null) { _, _, _, _, _ -> null }.discard(parts)
+    }
+
+    private fun pictureInstaller(consentToken: DownloadConsentToken?, prepare: PicturePreparer) = PictureInstaller(
+        folder = downloadsDir,
+        into = pictureFiles,
+        freeBytes = ::availableStorageBytes,
+        headroomBytes = safetyHeadroomBytes,
+        fetch = { file, part, onBytes ->
+            val download = resumable(part, file.downloadUrl, requireNotNull(consentToken))
+            val fetched = download.fetch(file.downloadUrl, file.expectedSizeBytes, digestIsChecked = true) { written, _ -> onBytes(written) }
+            if (fetched is ElvynResult.Ok && !computeSha256(part).equals(file.expectedSha256, ignoreCase = true)) {
+                download.discard()
+                ElvynResult.Err(ElvynError.CorruptModel("A file of the picture maker is not the original one. Its fingerprint (SHA-256) is different."))
+            } else {
+                fetched
+            }
+        },
+        prepare = prepare,
+    )
+
+    private fun resumable(part: File, url: String, consentToken: DownloadConsentToken, refuse: (File) -> ElvynError? = { null }): ResumableDownload {
+        val host = URL(url).host
+        return ResumableDownload(
+            part = part,
+            open = { at, redirected, from ->
+                if (redirected) {
+                    networkGate.openRedirectHttpsGet(host, at, consentToken, rangeStartBytes = from)
+                } else {
+                    networkGate.openHttpsGet(at, consentToken, rangeStartBytes = from)
+                }
+            },
+            freeBytes = ::availableStorageBytes,
+            headroomBytes = safetyHeadroomBytes,
+            maxBytes = maxDownloadBytes,
+            refuse = refuse,
+        )
+    }
+
     /**
      * Explicit user-initiated download of a custom HTTPS GGUF URL (for example a Hugging Face resolve URL).
      */
@@ -319,21 +404,7 @@ class ModelStorageManager(
         val safeName = sanitizeFileName(filename)
         val partFile = File(downloadsDir, partName)
         val finalFile = File(modelsDir, "$modelId-$safeName")
-        val origHost = URL(downloadUrl).host
-        val download = ResumableDownload(
-            part = partFile,
-            open = { url, redirected, from ->
-                if (redirected) {
-                    networkGate.openRedirectHttpsGet(origHost, url, consentToken, rangeStartBytes = from)
-                } else {
-                    networkGate.openHttpsGet(url, consentToken, rangeStartBytes = from)
-                }
-            },
-            freeBytes = ::availableStorageBytes,
-            headroomBytes = safetyHeadroomBytes,
-            maxBytes = maxDownloadBytes,
-            refuse = { GgufMetadataParser.refuse(it, accepts) },
-        )
+        val download = resumable(partFile, downloadUrl, consentToken) { GgufMetadataParser.refuse(it, accepts) }
         try {
             val fetched = download.fetch(downloadUrl, expectedSizeBytes, !expectedSha256.isNullOrBlank()) { written, total ->
                 onProgress(TransferProgress(written, total, "DOWNLOADING"))
