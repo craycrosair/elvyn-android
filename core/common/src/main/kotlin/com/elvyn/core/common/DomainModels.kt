@@ -470,7 +470,7 @@ data class ModelCatalogEntry(
     val recommendedContextLength: Int,
     val license: String,
     val licenseNote: String,
-    val roleLabel: String, // CANDIDATE_PRIMARY, CANDIDATE_BASELINE, LIGHTWEIGHT_STARTER, CODING_SPECIALIST, LESS_RESTRICTIVE, OPTIONAL_EXPERIMENT, FAST_LARGE
+    val roleLabel: String, // CANDIDATE_PRIMARY, CANDIDATE_BASELINE, LIGHTWEIGHT_STARTER, CODING_SPECIALIST, LESS_RESTRICTIVE, OPTIONAL_EXPERIMENT, FAST_LARGE, SMALL_PHONE
     val supportsThinkingTags: Boolean = false,
     val category: ModelCategory = ModelCategory.EVERYDAY,
     val verificationNote: String = "Upstream Hugging Face LFS SHA-256 catalog digest verified; load test required on device.",

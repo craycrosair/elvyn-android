@@ -200,7 +200,7 @@ fun OnboardingScreen(
     }
 }
 
-private val STARTERS = setOf("qwen3-06b-q4km", "llama32-1b-q4km", "dolphin3-llama32-1b-q4km", "qwen35-2b-q4km")
+private val STARTERS = setOf("gemma4-e2b-q4km", "qwen3-06b-q4km", "llama32-1b-q4km", "dolphin3-llama32-1b-q4km", "qwen35-2b-q4km")
 
 @Composable
 private fun OnboardingPromiseRow(glyph: Glyph, title: String, detail: String) {

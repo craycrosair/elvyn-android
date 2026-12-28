@@ -15,6 +15,7 @@
 #include "elvyn_prompt.h"
 #include "elvyn_prompt_cache.h"
 #include "elvyn_sampler.h"
+#include "gguf.h"
 
 namespace {
 
@@ -57,6 +58,18 @@ int read_prompt(llama_context *ctx, elvyn::PromptCache &cache, const std::vector
     return static_cast<int>(reused);
 }
 
+// What the catalog says about the file. scripts/check_mode_models.sh compares them.
+void print_facts(const char *path) {
+    gguf_context *file = gguf_init_from_file(path, {/*no_alloc=*/true, /*ctx=*/nullptr});
+    if (file == nullptr) return;
+    const int64_t arch = gguf_find_key(file, "general.architecture");
+    std::printf("architecture: %s\n", arch < 0 ? "?" : gguf_get_val_str(file, arch));
+    const int64_t table = gguf_find_tensor(file, "per_layer_token_embd.weight");
+    const size_t align = gguf_get_alignment(file);
+    std::printf("read from storage: %zu\n", table < 0 ? size_t{0} : (gguf_get_tensor_size(file, table) + align - 1) / align * align);
+    gguf_free(file);
+}
+
 // What Android can take back from the app (file) and what it cannot (anonymous).
 void print_memory() {
     std::ifstream status("/proc/self/status");
@@ -77,6 +90,8 @@ int main(int argc, char **argv) {
     model_params.lazy_mode = LLAMA_LAZY_MODE_ON; // as in the app
     llama_model *model = llama_model_load_from_file(argv[1], model_params);
     if (model == nullptr) return fail("the model does not load");
+
+    print_facts(argv[1]);
 
     // The app's Balanced profile: 4096 tokens of context and a Q8_0 cache.
     llama_context_params params = llama_context_default_params();

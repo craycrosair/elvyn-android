@@ -134,8 +134,11 @@ class WorkModesTest {
     fun aSmallPhoneGetsAStandInThatItCanLoad() {
         val small = phone(3.7)
         val models = WorkMode.entries.map { WorkModes.modelFor(it, small) }
-        assertEquals(listOf("qwen35-2b-q4km", "qwen25-coder-15b-q4km", "qwen3-17b-abliterated-q4km"), models.map { it.id })
+        assertEquals(listOf("gemma4-e2b-q4km", "qwen25-coder-15b-q4km", "qwen3-17b-abliterated-q4km"), models.map { it.id })
         for (entry in models) assertTrue(entry.id, WorkModes.fit(entry, small) !is ModelFit.TooBig)
+
+        assertEquals("three gigabytes", "qwen35-2b-q4km", WorkModes.modelFor(WorkMode.EVERYDAY, phone(2.9)).id)
+        assertEquals("two gigabytes", "bonsai2-2b-q20", WorkModes.modelFor(WorkMode.EVERYDAY, phone(1.9)).id)
 
         // The default is on the phone but cannot be loaded, so the mode must not pick it.
         val tooBig = installed("big", catalogId = WorkModes.defaultModel(WorkMode.EVERYDAY).id)

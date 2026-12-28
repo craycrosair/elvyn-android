@@ -11,7 +11,7 @@ flowchart LR
   S -->|fail| U["unloaded"]
 ```
 
-- **Catalog:** 14 GGUF entries in `ModelCatalog.kt` with size, SHA-256 and licence note. No weights are in the repository or the APK. Licences differ: Apache-2.0, Llama 3.2 Community, and Gemma terms.
+- **Catalog:** 18 GGUF entries in `ModelCatalog.kt` with size, SHA-256 and licence note. No weights are in the repository or the APK. Licences differ: Apache-2.0, Llama 3.2 Community, and Gemma terms.
 - **Download:** `ModelStorageManager` over HTTPS through `OfflineNetworkGate`. Downloads resume with `Range`. Most catalog URLs point at a mutable branch, so the digest is what protects integrity. The mode models are pinned to a revision as well.
 - **Import:** the chosen file is copied into app-private storage and hashed. The original is untouched.
 - **Verification states:** `VERIFIED_HASH` means the file matches. `VERIFIED_HASH_AND_LOAD` and `VERIFIED_LOAD_ONLY` mean it also loaded and produced tokens on this device. Only a real load may set the last two.
