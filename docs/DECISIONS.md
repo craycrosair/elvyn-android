@@ -171,8 +171,26 @@
 - **Android 17:** it can limit the memory of one app, by the size of the phone's memory ("Memory Limiter"). Only memory that cannot be read again from a file counts, which is the engine's fast copy and not the model file. From Android 17 on, the copy is made only while the total stays below 90 percent of the platform's default limit.
 - **After Android closed ELVYN:** the app reads why (`ApplicationExitInfo`, Android 11 and later) and says it. If memory was the reason and the model had its fast copy, that model loads without it for a week.
 - **Why:** The Library assumed 12 GB on every phone, so it called models comfortable that the loader refused after a download of several GB (BUG-055).
-- **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses Qwen3.5 2B, Qwen2.5 Coder 1.5B and Qwen3 1.7B abliterated. The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
+- **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
+
+### ADR-034 — Models For Phones With Little Memory
+- **Date:** 2026-12-28 | **Status:** Accepted for the catalog and as stand-ins (ADR-032). Using one of them on a phone that can load today's mode model is the owner's choice and still open.
+- **Decision:** Add Gemma 4 E2B and Ternary Bonsai 2 2B. Where Qwen3.5 4B does not load, Everyday uses Gemma 4 E2B, then Qwen3.5 2B, then Ternary Bonsai 2 2B, then Qwen3 0.6B, whichever is the first that fits. llama.cpp reads Gemma's per-word table from storage as it goes (`LLAMA_LAZY_MODE_ON`), and `ModelFit` counts only the rest of the file (`fromStorageBytes`).
+- **Why:** Measured on the 4-core ARM server of ADR-029 with the app's maths and settings, 4 threads, 15 prompts. "Kept" is memory that Android cannot take back.
+
+| Model | File | Writes a second | Reads a second | Kept | Hindi and Malayalam questions |
+|---|---:|---:|---:|---:|---|
+| Gemma 4 E2B | 3.1 GB | 23.9 | 163 | 1.5 GB | both right |
+| Gemma 4 E2B without the fast copy | 3.1 GB | 19.2 | 93 | 0.2 GB | same model |
+| Qwen3.5 2B | 1.3 GB | 31.6 | 112 | 1.5 GB | Hindi half right, Malayalam wrong |
+| Ternary Bonsai 2 2B | 0.5 GB | 21.2 | 33 | 0.2 GB | both wrong |
+| Qwen3.5 0.8B | 0.5 GB | 61.5 | 238 | 0.8 GB | both wrong |
+| Qwen3 0.6B | 0.4 GB | 78.7 | 360 | 0.7 GB | both wrong |
+
+  A sum with prices was right in all of them except Qwen3.5 0.8B. These are a few questions and not a benchmark, and none of the numbers is from a phone. Reading the table from storage saves 1.5 GB of cached file and costs no speed on the server's disk; a slow phone may differ.
+- **Rejected:** Qwen3.5 0.8B: larger than Qwen3 0.6B and not better here.
+- **Also:** The list of model kinds that a download accepts now follows llama.cpp's own (`native_host_tests.sh` compares them), and a file of a kind the engine cannot run is refused after its first megabyte instead of after the whole download.
 
 ### ADR-033 — A Reply Finishes When The User Leaves
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending). Changes ADR-031, which allowed no service for anything but transfers.

@@ -18,6 +18,7 @@ class ModelCatalogTest {
             assertTrue("Missing license for ${entry.id}", entry.license.isNotBlank())
             assertTrue("Unsupported arch ${entry.architecture} for ${entry.id}", GgufMetadataParser.isArchitectureSupported(entry.architecture))
             assertTrue("Invalid expected size for ${entry.id}", entry.expectedSizeBytes > 100_000_000L)
+            assertTrue("Impossible size in memory for ${entry.id}", entry.memoryBytes in 100_000_000L..entry.expectedSizeBytes)
             assertTrue("Invalid SHA-256 for ${entry.id}", entry.expectedSha256 != null && shaRegex.matches(entry.expectedSha256!!))
             assertTrue("Invalid download URL for ${entry.id}", entry.downloadUrl.startsWith("https://huggingface.co/"))
         }
