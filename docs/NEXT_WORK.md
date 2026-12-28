@@ -6,7 +6,7 @@ In order. Each item says what must be true to call it done. Finding details are 
 
 The emulator self-test in CI covers first start, documents, backups, chat, Stop, regenerate, restart, factory reset and the SQLCipher tests. Only a phone can show the rest. Use a test install with no real data.
 
-1. **Upgrade:** install the new version over the old one. Done when every chat, project and memory is still there (schema version 4).
+1. **Upgrade:** install the new version over the old one. Done when every chat, project and memory is still there (schema version 5).
 2. **Processor:** Settings shows `KleidiAI=true`. With each mode's model loaded, run **Settings → Speed Check** twice, once cool and once after ten minutes of replies, and copy the results: they show the old way next to every choice of cores.
 3. **Small phone (T-058):** on a phone with 4 GB, the introduction recommends a model that then loads, and each mode answers with its smaller model.
 4. **Work modes (T-033, T-034):** download the three models and send a message in each mode.
@@ -16,9 +16,10 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 8. **Photos (T-061):** in Everyday mode add a photo, agree to the download, then ask about a printed page and about a photo of a thing. Note how long each takes and whether the phone gets hot. Lock and open the app: the photos are still in the chat.
 9. **Voice (T-062):** is there a microphone button beside an empty message field? Speak a message in flight mode, in English and in Malayalam or Hindi. Turn on Settings > Read replies aloud and ask something: the voice starts before the reply ends.
 10. **Share and lock (T-063):** select text in the browser and choose Ask ELVYN; share a photo and a PDF. Turn on Settings > Lock ELVYN, leave for two minutes and come back: nothing of the chat shows before the fingerprint. With TalkBack on, send a message: the reply is spoken.
-11. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
-12. **Keys (AUD-005):** reboot and open the app again.
-13. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
+11. **Old chats (T-064):** have a long chat, answer in another one, go back and ask again: the reply starts about as fast as in a chat that is open. Do the same after swiping the app away. Search for a Hindi or Malayalam word from a chat.
+12. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
+13. **Keys (AUD-005):** reboot and open the app again.
+14. **Factory reset (AUD-015)** while idle, while a reply is written and while a model downloads. Done when nothing is left and onboarding returns.
 
 ## 2. Offline packet capture
 

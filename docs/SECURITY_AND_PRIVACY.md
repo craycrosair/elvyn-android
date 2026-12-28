@@ -21,6 +21,7 @@ Only model downloads that the user starts. There is no analytics, telemetry, clo
 |---|---|
 | Chats, memories, documents, settings | SQLCipher with a random 256-bit key |
 | Photos in chats | In the same database, as small copies without place, time or camera name. ELVYN has no camera or gallery permission (ADR-035) |
+| What a model has read of a chat | Files encrypted with keys from the database, deleted with the chat (ADR-038) |
 | That key | Wrapped by a non-exportable Android Keystore AES-GCM key, stored in private preferences |
 | Exports (`.elvx`) | PBKDF2-HMAC-SHA256 plus AES-256-GCM, passphrase chosen by the user |
 | Models | App-private storage, not encrypted by the app |

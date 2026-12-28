@@ -96,6 +96,7 @@ class StorageLayoutTest {
             File(layout.memoryDir, "export.elvx"),
             File(layout.documentsDir, "cached-note.txt"),
             File(layout.cacheDir, "thumb.bin"),
+            File(layout.savedChatsDir, "chat.bin"),
             File(layout.logsDir, "diag.log"),
             File(layout.temporaryDir, "scratch.tmp"),
             File(layout.backupsDir, "backup.elvx"),

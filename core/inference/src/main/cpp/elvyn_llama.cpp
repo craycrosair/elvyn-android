@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -540,7 +541,7 @@ jint generate_internal(
         // Keeps what was read completely. A photo that was only begun does not count.
         const auto interrupted_at = [&](size_t i) {
             if (const auto *photo = prompt.photo_at(i)) i = photo->begin;
-            s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)});
+            s.prompt_cache.set_interrupted({prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(i)}, prompt.pos[i]);
         };
         for (size_t i = prefill_start, chunk = 0; i < prompt_tokens.size(); i += chunk) {
             if (s.stop_signal.stopped()) {
@@ -689,7 +690,8 @@ jint generate_internal(
             s.clear_kv_cache_locked();
         } else if (exit_code != STATUS_OK) {
             // Stopped or out of time. A Stop can land in the middle of a token, so its half-written part is not kept.
-            s.prompt_cache.set_interrupted(std::move(decoded_history));
+            const auto written = static_cast<llama_pos>(decoded_history.size() - prompt_tokens.size());
+            s.prompt_cache.set_interrupted(std::move(decoded_history), prompt.pos.back() + written);
         } else if (enable_prefix_cache == JNI_TRUE) {
             s.prompt_cache.set_tokens(std::move(decoded_history));
         }
@@ -900,6 +902,59 @@ Java_com_elvyn_core_inference_LlamaNativeBridge_nativeReadPhoto(
     } catch (const std::exception &e) {
         s.set_last_error(std::string("The photo could not be read: ") + e.what());
         return STATUS_DECODE_FAILED;
+    }
+}
+
+// What was read of the current chat, in memory of its own that nativeFree gives back. Java's own memory is too small for
+// it. Null when it is not worth keeping or larger than `most` bytes.
+JNIEXPORT jobject JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativePackChat(JNIEnv *env, jobject, jint least_tokens, jlong most) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.ctx) return nullptr;
+    s.prompt_cache.settle(s.ctx);
+    const size_t size = s.prompt_cache.packed_size(s.ctx, static_cast<size_t>(std::max(1, least_tokens)));
+    if (size == 0 || most < 0 || size > static_cast<size_t>(most)) return nullptr;
+    auto *bytes = static_cast<uint8_t *>(std::malloc(size));
+    if (bytes == nullptr) return nullptr;
+    jobject buffer = nullptr;
+    try {
+        if (s.prompt_cache.pack(s.ctx, bytes, size)) buffer = env->NewDirectByteBuffer(bytes, static_cast<jlong>(size));
+    } catch (const std::exception &) {
+        // the chat is then read again, as before
+    }
+    if (buffer == nullptr) std::free(bytes);
+    return buffer;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeAllocate(JNIEnv *env, jobject, jlong size) {
+    if (size <= 0) return nullptr;
+    void *bytes = std::malloc(static_cast<size_t>(size));
+    if (bytes == nullptr) return nullptr;
+    jobject buffer = env->NewDirectByteBuffer(bytes, size);
+    if (buffer == nullptr) std::free(bytes);
+    return buffer;
+}
+
+JNIEXPORT void JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeFree(JNIEnv *env, jobject, jobject buffer) {
+    if (buffer != nullptr) std::free(env->GetDirectBufferAddress(buffer));
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_elvyn_core_inference_LlamaNativeBridge_nativeUnpackChat(JNIEnv *env, jobject, jobject buffer) {
+    auto &s = state();
+    std::lock_guard<std::mutex> lock(s.mutex);
+    if (!s.ctx || buffer == nullptr) return JNI_FALSE;
+    const auto *bytes = static_cast<const uint8_t *>(env->GetDirectBufferAddress(buffer));
+    const jlong size = env->GetDirectBufferCapacity(buffer);
+    if (bytes == nullptr || size <= 0) return JNI_FALSE;
+    try {
+        return s.prompt_cache.unpack(s.ctx, bytes, static_cast<size_t>(size)) ? JNI_TRUE : JNI_FALSE;
+    } catch (const std::exception &) {
+        s.clear_kv_cache_locked();
+        return JNI_FALSE;
     }
 }
 

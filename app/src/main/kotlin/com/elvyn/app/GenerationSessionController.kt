@@ -174,7 +174,7 @@ class GenerationSessionController(
         if (readingAhead?.let { it.dropLast(1) != turns.dropLast(1) } == true) coordinator.cancelGeneration()
 
         // Made before the Stop button appears: Stop covers replies from the moment their stream exists.
-        val stream = coordinator.generateStreamMessages(turns, settings)
+        val stream = coordinator.generateStreamMessages(turns, settings, chat = conversationId)
         _state.value = ActiveGenerationSnapshot(
             isGenerating = true,
             conversationId = conversationId,

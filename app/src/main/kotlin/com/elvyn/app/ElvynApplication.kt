@@ -95,6 +95,8 @@ class ElvynApplication : Application() {
                 if (becameBackground) {
                     container?.inferenceCoordinator?.onAppForegroundChanged(false)
                     if (container?.generationController?.isBusyNow == true) ReplyService.start(this@ElvynApplication)
+                    // Android may close the app from now on.
+                    container?.let { c -> appScope.launch { c.inferenceCoordinator.keepChat() } }
                 }
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit

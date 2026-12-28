@@ -66,6 +66,26 @@ object TextSafety {
     }
 
     /**
+     * What to look for when [raw] holds writing without spaces between words, such as Chinese or Thai: pairs of
+     * neighbouring letters, because nothing here knows where a word ends, and the other words as they are. Empty for
+     * every other text, which [toSafeFtsQuery] serves better.
+     */
+    fun unspacedPieces(raw: String, maxPieces: Int = 12): List<String> {
+        val words = words(raw)
+        if (words.none { w -> w.any(::isUnspaced) }) return emptyList()
+        return words.flatMap { word ->
+            if (word.none(::isUnspaced) || word.length <= 2) listOf(word) else word.windowed(2).filterNot { it.first().isHighSurrogate() || it.last().isHighSurrogate() }
+        }.filterNot { it in COMMON_WORDS }.distinct().take(maxPieces)
+    }
+
+    private fun isUnspaced(c: Char): Boolean = when (Character.UnicodeScript.of(c.code)) {
+        Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
+        Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR, Character.UnicodeScript.TIBETAN,
+        -> true
+        else -> false
+    }
+
+    /**
      * The words of [text] in lower case, in any script. Vowel signs and joiners belong to their word: without them
      * Malayalam or Hindi falls apart into single letters, and different words look the same.
      */

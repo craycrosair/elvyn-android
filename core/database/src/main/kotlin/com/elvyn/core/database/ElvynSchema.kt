@@ -7,7 +7,7 @@ package com.elvyn.core.database
  */
 object ElvynSchema {
     const val DATABASE_NAME = "elvyn_encrypted.db"
-    const val SCHEMA_VERSION = 4
+    const val SCHEMA_VERSION = 5
 
     val V1_STATEMENTS: List<String> = listOf(
         // 1. App settings (Strict Offline Mode persisted default = true)
@@ -537,6 +537,27 @@ object ElvynSchema {
         "CREATE INDEX IF NOT EXISTS idx_message_photos_message ON message_photos(message_id)",
     )
 
+    /**
+     * The search tables cut words at vowel signs, so in Hindi, Malayalam and many other scripts they stored single
+     * letters and found words that only look alike. Signs now belong to their word, as in [TextSafety.words], and so do
+     * the two invisible joiners at the end of the option. Only the search tables are filled again. What was written is
+     * not touched, and every row keeps its number.
+     */
+    val V4_TO_V5_MIGRATION: List<String> = run {
+        val words = "tokenize=\"porter unicode61 categories 'L* N* Co Mn Mc' tokenchars '\u200C\u200D'\""
+        listOf(
+            "DROP TABLE messages_fts",
+            "CREATE VIRTUAL TABLE messages_fts USING fts5(content, message_id UNINDEXED, conversation_id UNINDEXED, project_id UNINDEXED, $words)",
+            "INSERT INTO messages_fts(rowid, content, message_id, conversation_id, project_id) SELECT rowid, content, id, conversation_id, COALESCE(project_id, '') FROM messages",
+            "DROP TABLE memories_fts",
+            "CREATE VIRTUAL TABLE memories_fts USING fts5(content, entity_key, memory_id UNINDEXED, scope UNINDEXED, project_id UNINDEXED, $words)",
+            "INSERT INTO memories_fts(rowid, content, entity_key, memory_id, scope, project_id) SELECT rowid, content, entity_key, id, scope, COALESCE(project_id, '') FROM memories",
+            "DROP TABLE document_chunks_fts",
+            "CREATE VIRTUAL TABLE document_chunks_fts USING fts5(content, section_title, chunk_id UNINDEXED, document_id UNINDEXED, project_id UNINDEXED, $words)",
+            "INSERT INTO document_chunks_fts(rowid, content, section_title, chunk_id, document_id, project_id) SELECT rowid, content, COALESCE(section_title, ''), id, document_id, COALESCE(project_id, '') FROM document_chunks",
+        )
+    }
+
     /** What a new database needs after [V1_STATEMENTS], which already hold version 2. */
-    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION
+    val AFTER_V2: List<String> = V2_TO_V3_MIGRATION + V3_TO_V4_MIGRATION + V4_TO_V5_MIGRATION
 }

@@ -307,3 +307,13 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | 48 dp targets, live regions, `SharedInput`, `AppLock`, `LockScreen`, manifest | - | ADR-037. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 177, all pass, 3 of them new. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Search In Every Script, And Old Chats That Go On At Once
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Fault | Two Hindi words that differ in a vowel sign, searched in the old tables | - | Both found for either word (BUG-058). |
+| Change | Schema version 5, search without spaces, `PromptCache::pack`, `ChatKeeper`, `SavedChats`, `SealedFile` | - | ADR-038. |
+| Tests | Unit tests outside the Android build; native prompt cache tests; the whole app compiled against Compose outside Android | 0 | 189 unit tests, all pass, 12 of them new; 0 native failures. |
+| Trial | Six small models for search by meaning on GitHub's ARM server | 0 | granite-embedding-107m-multilingual (121 MB, Apache-2.0) found the right note for 8 of 8 questions in English, Hindi and Malayalam, over a mix of languages. |
+| Device | `adb` not available | - | No phone run. |

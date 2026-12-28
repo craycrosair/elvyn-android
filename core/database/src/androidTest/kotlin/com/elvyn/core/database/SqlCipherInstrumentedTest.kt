@@ -295,18 +295,22 @@ class SqlCipherInstrumentedTest {
             v3.execSQL("INSERT INTO conversations(id,title,generation_settings_json,created_at_ms,updated_at_ms) VALUES ('c1','V3 chat','{}',1,1)")
             v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m1','c1','USER','lighthouse one','COMPLETE',1)")
             v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m2','c1','ASSISTANT','lighthouse two','COMPLETE',2)")
+            v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('day','c1','USER','दिन अच्छा था','COMPLETE',3),('poor','c1','USER','दीन लोग','COMPLETE',3),('zh','c1','USER','北京的天气很好','COMPLETE',3)")
             v3.version = 3
         }
 
         helper = ElvynDatabaseHelper(ctx, key.copyOf(), testDbName)
         val repo = ElvynDatabaseRepository(helper!!)
         assertEquals(ElvynSchema.SCHEMA_VERSION, helper!!.writableDatabase.version)
-        assertEquals(listOf("m1", "m2"), repo.listMessages("c1").map { it.id })
+        assertEquals(setOf("m1", "m2", "day", "poor", "zh"), repo.listMessages("c1").map { it.id }.toSet())
         assertEquals(setOf("m1", "m2"), repo.searchMessages("lighthouse", null).map { it.message.id }.toSet())
+        // Version 5 keeps vowel signs with their word and finds text without spaces (BUG-058).
+        assertEquals(listOf("day"), repo.searchMessages("दिन", null).map { it.message.id })
+        assertEquals(listOf("zh"), repo.searchMessages("天气", null).map { it.message.id })
 
         val photo = ByteArray(300_000) { (it * 31).toByte() }
         val question = ChatMessage(
-            "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 3,
+            "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 9,
             attachments = listOf(MessageAttachment("p1", MessageAttachment.PHOTO, "Photo")),
         )
         assertTrue(repo.insertQuestion(question, mapOf("p1" to photo)).isOk)

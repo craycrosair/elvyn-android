@@ -29,6 +29,7 @@ import com.elvyn.core.models.TransferProgress
 import java.io.File
 import java.net.MalformedURLException
 import java.net.URL
+import java.security.SecureRandom
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRelation
@@ -56,6 +57,7 @@ import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
 import com.elvyn.core.security.OfflineNetworkGate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -87,6 +89,33 @@ class ElvynContainer(
     )
     private val networkGate = OfflineNetworkGate(offlinePolicy)
 
+    val modelStorage = ModelStorageManager(appContext, networkGate, clock, idGenerator)
+
+    private val savedChats = SavedChats(
+        folder = modelStorage.storageLayout.savedChatsDir,
+        freeBytes = { modelStorage.storageLayout.savedChatsDir.usableSpace },
+        key = {
+            // Kept in the encrypted database, so it is as safe as the chats and goes with them.
+            val stored = repository.getSetting(KEY_SAVED_CHATS, "")
+            if (stored.length == 64) stored.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            else ByteArray(32).also { fresh ->
+                SecureRandom().nextBytes(fresh)
+                repository.setSetting(KEY_SAVED_CHATS, fresh.joinToString("") { "%02x".format(it) })
+            }
+        },
+    )
+
+    /**
+     * After something was deleted: what a model has read of it goes too. Without [chat] all of them go, because a memory
+     * or a document can be in any. Does not wait, because a reply may be running.
+     */
+    fun dropSavedChats(chat: String? = null) {
+        appScope.launch {
+            inferenceCoordinator.forgetChat()
+            if (chat != null) savedChats.forget(chat) else savedChats.clear()
+        }
+    }
+
     /** A photo reader is of no use without a model that reads with it. */
     fun deleteUnusedPhotoReaders() {
         val used = repository.listInstalledModels().mapNotNull { it.catalogId?.let(ModelCatalog::findById)?.photoReader?.id }
@@ -113,6 +142,8 @@ class ElvynContainer(
     val inferenceCoordinator = InferenceCoordinator(
         phoneMemory = ::phoneMemory,
         engine = LlamaCppEngine(photoSource),
+        chatStorage = savedChats,
+        chatStampPrefix = "1|${BuildConfig.VERSION_CODE}|${BuildConfig.VERSION_NAME}",
         clock = clock,
         processInstanceId = processInstanceId,
         onResidencyChanged = { rec ->
@@ -131,8 +162,6 @@ class ElvynContainer(
         clock = clock,
         ids = idGenerator,
     )
-
-    val modelStorage = ModelStorageManager(appContext, networkGate, clock, idGenerator)
 
     /** The only user of the network. A request is stored until its download is finished or the user cancels it. */
     val transfers = ModelTransfers(
@@ -168,8 +197,8 @@ class ElvynContainer(
             repository.searchMemoriesScoped(query, projectId, includeGlobalIdentity, limit)
         override fun listPinnedIdentity() = repository.listPinnedIdentityMemories()
         override fun listAll(includeDeleted: Boolean) = repository.listMemories(includeDeleted = includeDeleted)
-        override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId)
-        override fun deleteAllHard(memoryIds: List<String>) = repository.deleteMemoriesHard(memoryIds)
+        override fun deleteHard(memoryId: String) = repository.deleteMemoryHard(memoryId).also { if (it is ElvynResult.Ok) dropSavedChats() }
+        override fun deleteAllHard(memoryIds: List<String>) = repository.deleteMemoriesHard(memoryIds).also { if (it is ElvynResult.Ok) dropSavedChats() }
         override fun listQueuedTasks(limit: Int) = repository.listQueuedExtractions(limit)
         override fun markTaskDone(taskId: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.DONE)
         override fun markTaskFailed(taskId: String, error: String) = repository.updateExtractionStatus(taskId, com.elvyn.core.common.ExtractionStatus.FAILED, error)
@@ -509,6 +538,7 @@ class ElvynContainer(
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
         private const val KEY_DOWNLOAD = "download_in_progress"
+        private const val KEY_SAVED_CHATS = "saved_chats_key"
         private const val PHOTO_WORK_BYTES = 200L * 1024 * 1024
         private const val WITHOUT_COPY_MS = 7L * 24 * 60 * 60 * 1000
     }

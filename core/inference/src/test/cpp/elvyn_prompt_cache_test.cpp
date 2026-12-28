@@ -181,7 +181,7 @@ void test_model(const std::string &arch, bool hybrid) {
         }
         stops += done < all.size() ? 1 : 0;
         work_before_stop = -1;
-        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)});
+        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)}, static_cast<llama_pos>(done));
         Tokens next(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done));
         append(next, random_tokens(20, 400));
         right = right && same(chat.read(next, done), fresh(next));
@@ -201,11 +201,67 @@ void test_model(const std::string &arch, bool hybrid) {
         work_before_stop = work;
         stops += decode(chat.ctx.get(), longer, from, std::min(longer.size(), from + 64)) ? 0 : 1;
         work_before_stop = -1;
-        chat.cache.set_interrupted({longer.begin(), longer.begin() + static_cast<std::ptrdiff_t>(from)});
+        chat.cache.set_interrupted({longer.begin(), longer.begin() + static_cast<std::ptrdiff_t>(from)}, static_cast<llama_pos>(from));
         right = right && same(chat.read(longer, changed.size()), fresh(longer));
         right = right && longer.size() - chat.reused <= 64 + 16;
     }
     check(right && stops >= 4, arch + ": stop while reading", std::to_string(stops) + " stops");
+
+    // The chat is put away, another one is answered, and it comes back into a new context, as after a restart.
+    chat.read(history, history.size());
+    std::vector<uint8_t> kept(chat.cache.packed_size(chat.ctx.get(), 1));
+    check(!kept.empty() && chat.cache.pack(chat.ctx.get(), kept.data(), kept.size()), arch + ": a chat can be put away", std::to_string(kept.size()) + " bytes");
+    check(chat.cache.packed_size(chat.ctx.get(), history.size() + 1) == 0, arch + ": a short chat is not worth it");
+    chat.read(random_tokens(70, 21), 40);
+    check(chat.cache.unpack(chat.ctx.get(), kept.data(), kept.size()), arch + ": and comes back");
+    right = same(chat.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - chat.reused == 26, arch + ": a chat that came back is not read again", "read " + std::to_string(followed.size() - chat.reused));
+    Chat restarted{new_context(model.get()), {}, 0};
+    check(restarted.cache.unpack(restarted.ctx.get(), kept.data(), kept.size()), arch + ": also after a restart");
+    right = same(restarted.read(followed, history.size()), fresh(followed));
+    check(right && followed.size() - restarted.reused == 26, arch + ": with the same answer");
+
+    // Another chat is opened while this one is being written or read ahead: it can still be put away.
+    right = true;
+    size_t kept_chats = 0;
+    most_read = 0;
+    for (int work : {0, 2, 7, 13, 25}) {
+        chat.read(changed, changed.size() - 20);
+        Tokens all = changed;
+        append(all, random_tokens(10, 600 + static_cast<unsigned>(work)));
+        size_t done = changed.size();
+        for (; done < all.size(); ++done) {
+            if (done == changed.size() + 5) work_before_stop = work;
+            if (!decode(chat.ctx.get(), all, done, done + 1)) break;
+        }
+        work_before_stop = -1;
+        chat.cache.set_interrupted({all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done)}, static_cast<llama_pos>(done));
+        chat.cache.settle(chat.ctx.get());
+        std::vector<uint8_t> half(chat.cache.packed_size(chat.ctx.get(), 1));
+        kept_chats += !half.empty() && chat.cache.pack(chat.ctx.get(), half.data(), half.size()) ? 1 : 0;
+        chat.read(random_tokens(70, 22), 40);
+        right = right && chat.cache.unpack(chat.ctx.get(), half.data(), half.size());
+        Tokens next(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(done));
+        append(next, random_tokens(20, 601));
+        right = right && same(chat.read(next, done), fresh(next));
+        most_read = std::max(most_read, next.size() - chat.reused);
+    }
+    check(right && kept_chats == 5 && most_read <= 10 + 20 + 16, arch + ": a chat that was stopped can be put away",
+          std::to_string(kept_chats) + " of 5, then read at most " + std::to_string(most_read) + " tokens");
+
+    // Damaged or foreign bytes must leave an empty context that still answers.
+    right = true;
+    for (const size_t cut : {size_t{0}, size_t{7}, size_t{40}, kept.size() / 2, kept.size() - 1}) {
+        right = right && !chat.cache.unpack(chat.ctx.get(), kept.data(), cut);
+        right = right && same(chat.read(changed, 50), fresh(changed)) && chat.reused == 0;
+    }
+    std::vector<uint8_t> wrong = kept;
+    wrong[4] ^= 0xff; // the number of tokens
+    right = right && !chat.cache.unpack(chat.ctx.get(), wrong.data(), wrong.size());
+    const llama_model_ptr foreign = tiny_model(hybrid ? "llama" : "qwen35");
+    Chat stranger{new_context(foreign.get()), {}, 0};
+    right = right && !stranger.cache.unpack(stranger.ctx.get(), kept.data(), kept.size());
+    check(right, arch + ": damaged or foreign bytes change nothing");
 
     // Another chat shares nothing, and nothing of the old one may leak into it.
     const Tokens other = random_tokens(90, 9);
