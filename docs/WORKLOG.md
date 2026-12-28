@@ -291,3 +291,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | Engine (`elvyn_photos`, `elvyn_photo_reader`), schema version 4, reader download, chat screen | - | ADR-035. |
 | Tests | Unit tests outside the Android build, native prompt and cache tests | 0 | 169 unit tests, all pass. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Voice
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | `VoiceInput`, `ReadAloud`, `SpokenText`, chat screen, settings | - | ADR-036. |
+| Tests | Unit tests outside the Android build | 0 | 174, all pass, 5 of them new. |
+| Device | `adb` not available | - | No phone run. |

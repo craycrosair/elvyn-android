@@ -67,6 +67,7 @@ class SelfTestActivity : ComponentActivity() {
         memories()
         projectChats()
         photos()
+        reading()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
             val installed = await(900) { s -> s.installedModels.any { it.id == MODEL } && s.transfer == null }.installedModels.first { it.id == MODEL }
@@ -177,6 +178,20 @@ class SelfTestActivity : ComponentActivity() {
             ui { vm.removeDraftPhoto(photo.id); vm.clearBanners() }
             await(10) { it.draftPhotos.isEmpty() }
             "${photo.jpeg.size} bytes"
+        }
+    }
+
+    /** Whether the emulator has a voice is not known, but one of the two must happen and nothing may hang. */
+    private suspend fun reading() {
+        step("reading aloud speaks to the end or says why it cannot") {
+            val message = ChatMessage("spoken", "none", null, null, MessageRole.ASSISTANT, "**Good morning.** This is a short test.", createdAtMs = 1)
+            ui { vm.clearBanners(); vm.toggleReadAloud(message) }
+            await(30) { it.spokenMessageId == "spoken" || it.errorBanner != null }
+            await(60) { it.spokenMessageId == null }
+            val said = state.errorBanner
+            check(said == null || "voice" in said) { said!! }
+            ui { vm.clearBanners() }
+            said ?: "spoken"
         }
     }
 

@@ -1,5 +1,6 @@
 package com.elvyn.app
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -62,8 +63,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -114,6 +117,10 @@ fun ChatScreen(
     onForkMessage: (String) -> Unit,
     onSearchMessages: (String) -> Unit,
     onImportDocument: (Uri) -> Unit,
+    onStartListening: () -> Unit,
+    onFinishListening: () -> Unit,
+    onMicrophoneRefused: () -> Unit,
+    onToggleReadAloud: (ChatMessage) -> Unit,
     mayAddPhoto: () -> Boolean,
     onAddPhoto: (uri: Uri, fromCamera: Boolean) -> Unit,
     onRemovePhoto: (String) -> Unit,
@@ -141,6 +148,7 @@ fun ChatScreen(
     var liveStreamingThinking by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given -> if (given) onStartListening() else onMicrophoneRefused() }
     var showAttachMenu by remember { mutableStateOf(false) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onAddPhoto(it, false) } }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
@@ -355,6 +363,8 @@ fun ChatScreen(
                             id?.let { mId -> state.installedModels.find { it.id == mId }?.displayName ?: mId }
                         },
                         loadPhoto = loadPhoto,
+                        isSpoken = state.spokenMessageId == msg.id,
+                        onReadAloud = { onToggleReadAloud(msg) },
                         onCopy = { copyText(context, msg.content) },
                         onFork = { onForkMessage(msg.id) },
                     )
@@ -473,28 +483,38 @@ fun ChatScreen(
                 }
             }
             Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(horizontal = 4.dp, vertical = 6.dp)) {
-                if (input.isEmpty()) {
+                val hearing = state.hearing
+                if (hearing != null) {
                     Text(
-                        if (state.loadedModel != null || state.activeMode != null) "Message Elvyn…" else "Write a note or load a model to chat…",
-                        style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
-                        color = Elvyn.TertiaryReadable,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        listOf(input.trim(), hearing.text.ifEmpty { "Listening…" }).filter { it.isNotEmpty() }.joinToString(" ").takeLast(200), // the newest words
+                        style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
+                        color = Elvyn.Accent,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                } else {
+                    if (input.isEmpty()) {
+                        Text(
+                            if (state.loadedModel != null || state.activeMode != null) "Message Elvyn…" else "Write a note or load a model to chat…",
+                            style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+                            color = Elvyn.TertiaryReadable,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = input,
+                        onValueChange = onDraftChanged,
+                        maxLines = 5,
+                        enabled = !state.isGenerating && state.loadingMode == null,
+                        textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = Elvyn.Text),
+                        cursorBrush = SolidColor(Elvyn.Accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = {
+                            if (input.isNotBlank() || state.draftPhotos.isNotEmpty()) onSend(input)
+                        }),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Elvyn" },
                     )
                 }
-                BasicTextField(
-                    value = input,
-                    onValueChange = onDraftChanged,
-                    maxLines = 5,
-                    enabled = !state.isGenerating && state.loadingMode == null,
-                    textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = Elvyn.Text),
-                    cursorBrush = SolidColor(Elvyn.Accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        if (input.isNotBlank() || state.draftPhotos.isNotEmpty()) onSend(input)
-                    }),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Elvyn" },
-                )
             }
             if (!state.isGenerating && state.loadingMode == null && state.messages.any { it.role == MessageRole.USER }) {
                 Box(
@@ -510,33 +530,56 @@ fun ChatScreen(
                 }
             }
             val canSend = (input.isNotBlank() || state.draftPhotos.isNotEmpty()) && !state.isGenerating && state.loadingMode == null
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            state.isGenerating -> Elvyn.Danger.copy(alpha = 0.22f)
-                            canSend -> Elvyn.Brand
-                            else -> Elvyn.SurfaceHigh
+            val listening = state.hearing != null
+            val mayListen = state.voiceInputAvailable && input.isBlank() && !state.isGenerating && state.loadingMode == null
+            if (listening || mayListen) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (listening) Elvyn.Brand else Elvyn.SurfaceHigh)
+                        .clickable(role = Role.Button) {
+                            when {
+                                listening -> onFinishListening()
+                                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> onStartListening()
+                                else -> microphone.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                        .semantics { contentDescription = if (listening) "Stop listening" else "Speak your message" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlyphIcon(if (listening) Glyph.CHECK else Glyph.MIC, if (listening) Elvyn.OnAccent else Elvyn.Accent, size = 18.dp)
+                }
+            }
+            if (!listening && (canSend || !mayListen)) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                state.isGenerating -> Elvyn.Danger.copy(alpha = 0.22f)
+                                canSend -> Elvyn.Brand
+                                else -> Elvyn.SurfaceHigh
+                            },
+                        )
+                        .clickable(enabled = state.isGenerating || canSend, role = Role.Button) {
+                            if (state.isGenerating) onStop()
+                            else onSend(input)
+                        }
+                        .semantics { contentDescription = if (state.isGenerating) "Stop generation" else "Send message" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GlyphIcon(
+                        glyph = if (state.isGenerating) Glyph.STOP else Glyph.SEND,
+                        color = when {
+                            state.isGenerating -> Elvyn.Danger
+                            canSend -> Elvyn.OnAccent
+                            else -> Elvyn.Faint
                         },
+                        size = 18.dp,
                     )
-                    .clickable(enabled = state.isGenerating || canSend, role = Role.Button) {
-                        if (state.isGenerating) onStop()
-                        else onSend(input)
-                    }
-                    .semantics { contentDescription = if (state.isGenerating) "Stop generation" else "Send message" },
-                contentAlignment = Alignment.Center,
-            ) {
-                GlyphIcon(
-                    glyph = if (state.isGenerating) Glyph.STOP else Glyph.SEND,
-                    color = when {
-                        state.isGenerating -> Elvyn.Danger
-                        canSend -> Elvyn.OnAccent
-                        else -> Elvyn.Faint
-                    },
-                    size = 18.dp,
-                )
+                }
             }
         }
     }
@@ -1057,6 +1100,8 @@ private fun ChatMessageItem(
     message: ChatMessage,
     modelNameLookup: (String?) -> String?,
     loadPhoto: suspend (String) -> ByteArray?,
+    isSpoken: Boolean,
+    onReadAloud: () -> Unit,
     onCopy: () -> Unit,
     onFork: () -> Unit,
 ) {
@@ -1107,6 +1152,7 @@ private fun ChatMessageItem(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MessageActionIcon(if (isSpoken) Glyph.STOP else Glyph.SPEAKER, if (isSpoken) "Stop reading aloud" else "Read aloud", onReadAloud)
                     MessageActionIcon(Glyph.COPY, "Copy message", onCopy)
                     MessageActionIcon(Glyph.BRANCH, "Branch conversation here", onFork)
                 }

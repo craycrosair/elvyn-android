@@ -68,10 +68,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -125,6 +128,13 @@ data class ElvynUiState(
     val onboardingIsReplay: Boolean = false,
     val strictOfflineMode: Boolean = true,
     val autoMemoryCapture: Boolean = true,
+    /** Whether every reply is read out while it is written. */
+    val readReplies: Boolean = false,
+    /** The message that a voice reads out now. */
+    val spokenMessageId: String? = null,
+    /** What the microphone heard so far, or null while it is off. */
+    val hearing: Hearing? = null,
+    val voiceInputAvailable: Boolean = false,
     val defaultSettings: GenerationSettings = GenerationSettings(),
     /** The model that is being downloaded or imported, if any. */
     val transfer: ModelTransfer? = null,
@@ -187,10 +197,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(errorBanner = "That did not finish: ${e.message ?: e.javaClass.simpleName}") }
     }
 
+    private val readAloud = ReadAloud(application, onProblem = ::showProblem)
+    private val voiceInput = VoiceInput(
+        application,
+        onText = { heard -> updateComposerDraft(listOf(_state.value.composerDraft.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")) },
+        onProblem = ::showProblem,
+    )
+
+    private fun showProblem(text: String) = _state.update { it.copy(errorBanner = text) }
+
     private fun launchIo(block: suspend CoroutineScope.() -> Unit): Job =
         viewModelScope.launch(Dispatchers.IO + reportFailure, block = block)
 
     init {
+        viewModelScope.launch { readAloud.speaking.collect { id -> _state.update { it.copy(spokenMessageId = id) } } }
+        viewModelScope.launch { voiceInput.hearing.collect { heard -> _state.update { it.copy(hearing = heard) } } }
+        viewModelScope.launch(Dispatchers.Default) {
+            val available = VoiceInput.isAvailable(application)
+            _state.update { it.copy(voiceInputAvailable = available) }
+        }
         viewModelScope.launch {
             app.containerState.collect { initState ->
                 when (initState) {
@@ -288,6 +313,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (finished) refreshAll()
             }
+        }
+        containerObserverJobs += viewModelScope.launch(Dispatchers.Default) {
+            c.generationController.state.map { gen -> gen.placeholderMessageId.takeIf { gen.isGenerating } }.distinctUntilChanged()
+                .collect { id -> if (id != null && _state.value.readReplies) readWhileWritten(c, id) }
         }
         containerObserverJobs += launchIo {
             for (request in refreshRequests) {
@@ -427,6 +456,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 networkAuditEvents = c.offlinePolicy.recentAuditEvents(),
                 strictOfflineMode = c.offlinePolicy.strictOfflineMode,
                 autoMemoryCapture = autoCap,
+                readReplies = repo.getSetting(KEY_READ_REPLIES, "false").toBoolean(),
                 availableStorageBytes = storage,
                 memorySnapshot = memSnap,
                 currentRssMb = memSnap.vmRssMb,
@@ -808,6 +838,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dispatchMessage(question.content, regenerate = true)
     }
 
+    // --- Voice ---
+
+    /** Reads the reply sentence by sentence as they are finished, so the voice starts long before the text ends. */
+    private suspend fun readWhileWritten(c: ElvynContainer, id: String) {
+        val feed = SentenceFeed()
+        var text = ""
+        readAloud.start(id, "", more = true)
+        while (readAloud.speaking.value == id && c.generationController.state.value.let { it.isGenerating && it.placeholderMessageId == id }) {
+            text = c.generationController.peekLiveText().first
+            readAloud.add(id, feed.next(text, ended = false))
+            delay(READ_EVERY_MS)
+        }
+        // The last words may have come after the last look.
+        val stored = withContext(Dispatchers.IO) { _state.value.activeConversationId?.let { c.repository.getActiveBranchMessages(it) } }
+        stored?.find { it.id == id }?.let { if (it.content.startsWith(text)) text = it.content }
+        readAloud.add(id, feed.next(text, ended = true))
+        readAloud.finish(id)
+    }
+
+    /** Reads a message out, or stops when it is being read. */
+    fun toggleReadAloud(message: ChatMessage) {
+        if (readAloud.speaking.value == message.id) readAloud.stop()
+        else viewModelScope.launch(Dispatchers.Default) { readAloud.start(message.id, SpokenText.plain(message.content)) }
+    }
+
+    fun setReadReplies(enabled: Boolean) {
+        val c = containerRef ?: return
+        if (!enabled) readAloud.stop()
+        launchIo {
+            c.repository.setSetting(KEY_READ_REPLIES, enabled.toString())
+            _state.update { it.copy(readReplies = enabled) }
+        }
+    }
+
+    /** Only after the microphone permission was given. */
+    fun startListening() {
+        readAloud.stop() // or it would hear itself
+        voiceInput.start()
+    }
+
+    fun finishListening() = voiceInput.finish()
+
+    fun microphoneRefused() = showProblem("ELVYN needs the microphone permission to hear you. Android's app settings can give it.")
+
+    override fun onCleared() {
+        voiceInput.cancel()
+        readAloud.close()
+        super.onCleared()
+    }
+
     private fun dispatchMessage(text: String, regenerate: Boolean, photos: List<DraftPhoto> = emptyList()) {
         val c = containerRef ?: return
         val before = _state.value
@@ -825,6 +905,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mayAddPhoto()
             return
         }
+        readAloud.stop()
         // Claimed before anything runs, because a second tap can arrive before the first message is stored.
         val slot = c.generationController.claimTurn() ?: return
         val modelToLoad = (modeModel as? ModeModel.Installed)?.takeUnless { it.isLoaded }?.model
@@ -1050,6 +1131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopGeneration() {
+        readAloud.stop()
         containerRef?.generationController?.cancelGeneration()
     }
 
@@ -1637,6 +1719,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     private companion object {
+        const val KEY_READ_REPLIES = "read_replies_aloud"
+        const val READ_EVERY_MS = 300L
         const val NEW_CONVERSATION_TITLE = "New conversation"
 
         /** Far below what one database row can hold. A longer draft stays on screen and is only lost if the app is closed. */

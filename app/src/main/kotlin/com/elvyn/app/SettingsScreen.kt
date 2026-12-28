@@ -43,6 +43,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onToggleStrictOffline: (Boolean) -> Unit,
     onToggleAutoMemory: (Boolean) -> Unit,
+    onToggleReadReplies: (Boolean) -> Unit,
     onSelectPerformanceProfile: (PerformanceProfile) -> Unit,
     onUpdateDefaults: (GenerationSettings) -> Unit,
     onRunIntegrityCheck: () -> Unit,
@@ -179,6 +180,15 @@ fun SettingsScreen(
                     Text("Automatic Tier 0 Memory", style = MaterialTheme.typography.titleMedium)
                     Switch(checked = state.autoMemoryCapture, onCheckedChange = onToggleAutoMemory)
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Read replies aloud", style = MaterialTheme.typography.titleMedium)
+                    Switch(checked = state.readReplies, onCheckedChange = onToggleReadReplies)
+                }
+                Text(
+                    "A voice of this phone reads while the reply is written. Only voices that work offline are used.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Elvyn.TertiaryReadable,
+                )
                 QuietAction("Replay onboarding overview", onClick = onReplayOnboarding, modifier = Modifier.fillMaxWidth())
             }
         }
