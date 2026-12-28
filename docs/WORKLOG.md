@@ -401,3 +401,14 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Tests | Unit tests, whole app compiled and `elvyn_prompt_test` outside the Android build; static checks | 0 | 267 unit tests pass, 35 more than before. |
 | Real models | `check_mode_models.sh` now also goes on with a begun reply and measures chats of 4096, 8192 and 16384 tokens | - | Runs in CI on an ARM server. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — Coco's own voice
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Report | The owner: "Can it generates images and generate voice and things like that", then "Build both" | - | This is the voice. Pictures are a branch of their own. |
+| Trial | Supertonic 3, Kokoro, Kitten and Piper on a cloud computer, rated by UTMOS and written down by Whisper | 0 | Supertonic: near Kokoro, no GPL part, English and Hindi. |
+| Change | `elvyn_voice`, `VoiceEngine`, `NaturalVoice`, download, ten voices in Settings | - | ADR-050. |
+| Tests | New unit tests outside the Android build; `elvyn_voice_check` with the makers' weights on x86; static checks | 0 | All pass. Six steps take about 0.36 s for a second of speech with 2 threads and 0.23 s with 4 on that computer. |
+| Real model | `check_mode_models.sh voice-supertonic-3` compares the file with the makers' and measures the speed | - | Runs in CI on an ARM server. |
+| Device | `adb` not available | - | No phone run. |

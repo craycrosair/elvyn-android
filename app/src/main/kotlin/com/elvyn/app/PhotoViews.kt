@@ -115,6 +115,17 @@ internal fun SearchByMeaningDialog(onConfirm: () -> Unit, onDismiss: () -> Unit)
 )
 
 @Composable
+internal fun NaturalVoiceDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = ExtraFileDialog(
+    title = say(R.string.give_coco_a_natural_voice),
+    why = say(R.string.it_sounds_like_a_person_and_speaks),
+    file = ModelCatalog.VOICE,
+    license = say(R.string.voice_licence_rules, ElvynContainer.VOICE_LICENSE),
+    promise = say(R.string.what_coco_reads_stays_on_this_phone),
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
+
+@Composable
 private fun ExtraFileDialog(title: String, why: String, file: ExtraFile, license: String, promise: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         containerColor = Elvyn.Surface,

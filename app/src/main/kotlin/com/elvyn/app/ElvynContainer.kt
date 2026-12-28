@@ -63,6 +63,7 @@ import com.elvyn.core.inference.LlamaMeaningEngine
 import com.elvyn.core.inference.LoadedModelRuntimeInfo
 import com.elvyn.core.inference.PhotoPixels
 import com.elvyn.core.inference.PhotoSource
+import com.elvyn.core.inference.SupertonicEngine
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
@@ -133,6 +134,17 @@ class ElvynContainer(
             !generationController.state.value.isGenerating &&
                 ((appContext as? ElvynApplication)?.phoneHeat ?: 0) < PowerManager.THERMAL_STATUS_MODERATE &&
                 systemMemory().let { !it.lowMemory && it.availMem > MEANING_MEMORY_BYTES }
+        },
+    )
+
+    /** Coco's own voice, once the user got the file for it. */
+    val naturalVoice = NaturalVoice(
+        engine = SupertonicEngine,
+        speaker = PhoneSpeaker(ReadAloud.SPEECH),
+        file = modelStorage.extraFile(ModelCatalog.VOICE),
+        mayLoad = {
+            ((appContext as? ElvynApplication)?.phoneHeat ?: 0) < PowerManager.THERMAL_STATUS_SEVERE &&
+                systemMemory().let { !it.lowMemory && it.availMem > VOICE_MEMORY_BYTES }
         },
     )
 
@@ -367,6 +379,8 @@ class ElvynContainer(
             val reader = entry?.photoReader?.takeIf { it.id == request.extraFile }
             if (request.extraFile == ModelCatalog.MEANING.id) {
                 modelStorage.downloadExtraFile(ModelCatalog.MEANING, GgufMetadataParser.MEANING, request.name, "IBM", "Apache-2.0", token, onProgress)
+            } else if (request.extraFile == ModelCatalog.VOICE.id) {
+                modelStorage.downloadExtraFile(ModelCatalog.VOICE, GgufMetadataParser.VOICE, request.name, "Supertone", VOICE_LICENSE, token, onProgress)
             } else if (entry != null && reader != null) {
                 modelStorage.downloadExtraFile(reader, GgufMetadataParser.PHOTO_READER, entry.displayName, entry.publisher, entry.license, token, onProgress)
             } else if (request.extraFile != null) {
@@ -435,6 +449,11 @@ class ElvynContainer(
         if (model.id == ModelCatalog.MEANING.id) {
             recordAudit("MODEL", "MEANING_ADDED", "INFO", "Search by meaning can be used (${model.fileSizeBytes} bytes)")
             meanings.catchUp()
+            return ElvynResult.Ok(Unit)
+        }
+        if (model.id == ModelCatalog.VOICE.id) {
+            recordAudit("MODEL", "VOICE_ADDED", "INFO", "Coco has a voice of its own (${model.fileSizeBytes} bytes)")
+            naturalVoice.arrived()
             return ElvynResult.Ok(Unit)
         }
         val same = model.sha256?.let { sha -> repository.listInstalledModels().find { it.sha256.equals(sha, ignoreCase = true) && it.id != model.id } }
@@ -649,6 +668,11 @@ class ElvynContainer(
 
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
+        const val VOICE_LICENSE = "OpenRAIL-M"
+
+        /** The voice takes about 200 MB while it reads (ADR-050). */
+        private const val VOICE_MEMORY_BYTES = 450L * 1024 * 1024
+
         /** The search model needs far less, but nothing here may push out the user's other apps. */
         private const val MEANING_MEMORY_BYTES = 700L * 1024 * 1024
         private const val KEY_DOWNLOAD = "download_in_progress"

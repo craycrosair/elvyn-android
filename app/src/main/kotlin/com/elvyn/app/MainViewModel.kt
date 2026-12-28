@@ -152,6 +152,9 @@ data class ElvynUiState(
     val chatRequests: Int = 0,
     /** Whether every reply is read out while it is written. */
     val readReplies: Boolean = false,
+    /** Whether Coco's own voice is on this phone, and which voice is chosen: one of [NaturalVoice.VOICES] or that of the phone. */
+    val hasNaturalVoice: Boolean = false,
+    val voice: String = NaturalVoice.DEFAULT,
     /** The message that a voice reads out now. */
     val spokenMessageId: String? = null,
     /** What the microphone heard so far, or null while it is off. */
@@ -226,7 +229,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val lock = AppLock(SystemClock::elapsedRealtime)
-    private val readAloud = ReadAloud(application, onProblem = ::showProblem)
+    private val readAloud = ReadAloud(
+        application,
+        natural = {
+            val chosen = _state.value.voice
+            containerRef?.naturalVoice?.takeIf { chosen != NaturalVoice.OF_THE_PHONE }?.let { ReadAloud.Natural(it, chosen) }
+        },
+        onProblem = ::showProblem,
+    )
     private val voiceInput = VoiceInput(
         application,
         onText = { heard -> updateComposerDraft(listOf(_state.value.composerDraft.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")) },
@@ -472,6 +482,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 installedModels = models,
                 photoReaders = c.installedPhotoReaders(),
                 findsMeaning = c.meanings.isReady,
+                hasNaturalVoice = c.naturalVoice.isReady,
+                voice = repo.getSetting(KEY_VOICE, NaturalVoice.DEFAULT),
                 nightQuestions = night,
                 skills = skills,
                 tools = c.toolExecutor.listDefinitions(),
@@ -1005,6 +1017,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         launchIo {
             c.repository.setSetting(KEY_READ_REPLIES, enabled.toString())
             _state.update { it.copy(readReplies = enabled) }
+        }
+    }
+
+    fun getNaturalVoice() = ModelCatalog.VOICE.let {
+        startDownload(DownloadRequest(it.downloadUrl, say(R.string.cocos_natural_voice), null, it.expectedSha256, extraFile = it.id))
+    }
+
+    /** Chooses a voice and lets it say a sentence. */
+    fun chooseVoice(voice: String) {
+        val c = containerRef ?: return
+        readAloud.stop()
+        _state.update { it.copy(voice = voice) }
+        launchIo {
+            c.repository.setSetting(KEY_VOICE, voice)
+            // The own voice does not know every language of the screens.
+            val sample = say(R.string.hi_i_am_coco_this_is_how)
+            readAloud.start(VOICE_SAMPLE, if (voice == NaturalVoice.OF_THE_PHONE || NaturalText.language(sample) != null) sample else "Hi, I'm Coco. This is how I sound.")
+        }
+    }
+
+    fun removeNaturalVoice() {
+        val c = containerRef ?: return
+        readAloud.stop()
+        launchIo {
+            c.naturalVoice.remove()
+            _state.update { it.copy(hasNaturalVoice = c.naturalVoice.isReady, statusBanner = say(R.string.the_voice_of_this_phone_reads_again)) }
         }
     }
 
@@ -1593,6 +1631,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         containerRef = null
         launchIo {
             observers.joinAll()
+            readAloud.stop()
+            c.naturalVoice.close()
             val report = c.factoryResetManager.executeReset(
                 inferenceCoordinator = c.inferenceCoordinator,
                 repository = c.repository,
@@ -1821,6 +1861,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val KEY_APP_LOCK = "app_lock"
         const val KEY_READ_REPLIES = "read_replies_aloud"
+        const val KEY_VOICE = "voice"
+        const val VOICE_SAMPLE = "voice-sample"
         const val READ_EVERY_MS = 300L
         const val MEANING_AFTER_MS = 350L
 

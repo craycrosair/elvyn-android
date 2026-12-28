@@ -76,6 +76,7 @@ class SelfTestActivity : ComponentActivity() {
         projectChats()
         photos()
         reading()
+        naturalVoice()
         meaning()
         step("a model downloads, passes its hash check and loads") {
             ui { vm.downloadCatalogModel(checkNotNull(ModelCatalog.findById(MODEL))) }
@@ -231,6 +232,34 @@ class SelfTestActivity : ComponentActivity() {
             check(said == null || "voice" in said) { said!! }
             ui { vm.clearBanners() }
             said ?: "spoken"
+        }
+    }
+
+    /** Downloads the real file of 200 MB, lets it speak, and removes it again. The emulator is far slower than a phone. */
+    private suspend fun naturalVoice() {
+        step("Coco's own voice downloads and speaks to the end") {
+            ui { vm.clearBanners(); vm.getNaturalVoice() }
+            await(300) { (it.hasNaturalVoice && it.transfer == null) || it.errorBanner != null }.let { check(it.hasNaturalVoice) { it.errorBanner.orEmpty() } }
+            val voice = container.naturalVoice
+            check(voice.languageFor("Good morning") != null && voice.languageFor("സുപ്രഭാതം") == null) { "the wrong languages" }
+            ui { vm.clearBanners(); vm.chooseVoice("M2") }
+            await(60) { it.spokenMessageId != null || it.errorBanner != null }
+            await(300) { it.spokenMessageId == null }
+            check(state.errorBanner == null && state.voice == "M2") { state.errorBanner.orEmpty() }
+            val pace = checkNotNull(voice.pace) { "another voice spoke" }
+            check(voice.languageFor("Good morning") != null) { "the voice gave up" }
+
+            val long = ChatMessage("long", "none", null, null, MessageRole.ASSISTANT, "This is a longer text. ".repeat(40), createdAtMs = 1)
+            ui { vm.toggleReadAloud(long) }
+            await(60) { it.spokenMessageId == "long" }
+            delay(1_000)
+            ui { vm.toggleReadAloud(long) }
+            await(5) { it.spokenMessageId == null }
+
+            ui { vm.removeNaturalVoice() }
+            await(20) { !it.hasNaturalVoice }
+            ui { vm.clearBanners() }
+            "%.1f s for a second of speech".format(pace)
         }
     }
 

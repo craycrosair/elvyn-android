@@ -55,6 +55,9 @@ fun SettingsScreen(
     onToggleReadReplies: (Boolean) -> Unit,
     onGetSearchByMeaning: () -> Unit,
     onRemoveSearchByMeaning: () -> Unit,
+    onGetNaturalVoice: () -> Unit,
+    onChooseVoice: (String) -> Unit,
+    onRemoveNaturalVoice: () -> Unit,
     onToggleAppLock: (Boolean) -> Unit,
     onSelectPerformanceProfile: (PerformanceProfile) -> Unit,
     onUpdateDefaults: (GenerationSettings) -> Unit,
@@ -199,6 +202,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
+                VoiceChoice(state.hasNaturalVoice, state.voice, onGetNaturalVoice, onChooseVoice, onRemoveNaturalVoice)
                 SettingSwitch(say(R.string.lock_coco_pocket_ai), state.appLock, onToggleAppLock)
                 Text(
                     say(R.string.asks_for_your_fingerprint_or_screen_lock),
@@ -452,6 +456,32 @@ internal fun SettingSwitch(label: String, checked: Boolean, onChange: (Boolean) 
         Text(label, style = style, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = null)
     }
+}
+
+/** Coco's own voice: get it, choose one of ten by listening, or go back to the voice of the phone. */
+@Composable
+private fun VoiceChoice(isThere: Boolean, chosen: String, onGet: () -> Unit, onChoose: (String) -> Unit, onRemove: () -> Unit) {
+    var asks by remember { mutableStateOf(false) }
+    if (asks) NaturalVoiceDialog(onConfirm = onGet, onDismiss = { asks = false })
+    Text(say(R.string.cocos_natural_voice), style = MaterialTheme.typography.titleMedium)
+    Text(
+        if (isThere) say(R.string.tap_a_voice_to_hear_it) else say(R.string.sounds_like_a_person_and_works_offline, sizeText(ModelCatalog.VOICE.expectedSizeBytes)),
+        style = MaterialTheme.typography.bodyMedium,
+        color = Elvyn.TertiaryReadable,
+    )
+    if (!isThere) return QuietAction(say(R.string.get_the_natural_voice), onClick = { asks = true }, modifier = Modifier.fillMaxWidth())
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(NaturalVoice.VOICES + NaturalVoice.OF_THE_PHONE, key = { it }) { voice ->
+            FilterChip(selected = voice == chosen, onClick = { onChoose(voice) }, label = { Text(voiceName(voice)) })
+        }
+    }
+    QuietAction(say(R.string.remove_the_natural_voice), onClick = onRemove, modifier = Modifier.fillMaxWidth())
+}
+
+private fun voiceName(voice: String): String = when (voice.first()) {
+    'F' -> say(R.string.woman_number, voice.drop(1).toInt())
+    'M' -> say(R.string.man_number, voice.drop(1).toInt())
+    else -> say(R.string.voice_of_this_phone)
 }
 
 /** For a number that the app picks by itself as long as nothing is typed. */
