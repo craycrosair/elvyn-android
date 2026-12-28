@@ -55,6 +55,7 @@ fun SettingsScreen(
     onToggleReadReplies: (Boolean) -> Unit,
     onGetSearchByMeaning: () -> Unit,
     onRemoveSearchByMeaning: () -> Unit,
+    pictures: PictureActions,
     onToggleAppLock: (Boolean) -> Unit,
     onSelectPerformanceProfile: (PerformanceProfile) -> Unit,
     onUpdateDefaults: (GenerationSettings) -> Unit,
@@ -80,6 +81,8 @@ fun SettingsScreen(
     var showExitConfirm by remember { mutableStateOf(false) }
     var showMeaningDialog by remember { mutableStateOf(false) }
     if (showMeaningDialog) SearchByMeaningDialog(onConfirm = onGetSearchByMeaning, onDismiss = { showMeaningDialog = false })
+    var showPictureDialog by remember { mutableStateOf(false) }
+    if (showPictureDialog) PictureMakerDialog(onConfirm = pictures.download, onDismiss = { showPictureDialog = false })
     val primaryAbi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown" }
 
     LazyColumn(
@@ -213,6 +216,7 @@ fun SettingsScreen(
                 )
                 if (state.findsMeaning) QuietAction(say(R.string.remove_search_by_meaning), onClick = onRemoveSearchByMeaning, modifier = Modifier.fillMaxWidth())
                 else QuietAction(say(R.string.get_search_by_meaning), onClick = { showMeaningDialog = true }, modifier = Modifier.fillMaxWidth())
+                PictureSetting(state.makesPictures, onGet = { showPictureDialog = true }, onRemove = pictures.remove)
                 QuietAction(say(R.string.show_the_welcome_page_again), onClick = onReplayOnboarding, modifier = Modifier.fillMaxWidth())
             }
         }

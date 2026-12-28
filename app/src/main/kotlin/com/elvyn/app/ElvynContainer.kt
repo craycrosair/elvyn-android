@@ -21,6 +21,7 @@ import com.elvyn.core.common.ApprovalStatus
 import com.elvyn.core.common.AuditEvent
 import com.elvyn.core.common.DecisionRecord
 import com.elvyn.core.common.DocumentCitation
+import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.LastExit
@@ -63,14 +64,22 @@ import com.elvyn.core.inference.LlamaMeaningEngine
 import com.elvyn.core.inference.LoadedModelRuntimeInfo
 import com.elvyn.core.inference.PhotoPixels
 import com.elvyn.core.inference.PhotoSource
+import com.elvyn.core.inference.PictureEngine
+import com.elvyn.core.inference.PictureResult
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
+import com.elvyn.core.models.PictureFiles
 import com.elvyn.core.security.OfflineNetworkGate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -188,9 +197,11 @@ class ElvynContainer(
         }
     }
 
+    private val engine = LlamaCppEngine(photoSource)
+
     val inferenceCoordinator = InferenceCoordinator(
         phoneMemory = ::phoneMemory,
-        engine = LlamaCppEngine(photoSource),
+        engine = engine,
         chatStorage = savedChats,
         chatStampPrefix = "1|${BuildConfig.VERSION_CODE}|${BuildConfig.VERSION_NAME}",
         clock = clock,
@@ -207,7 +218,10 @@ class ElvynContainer(
     val generationController = GenerationSessionController(
         appScope = appScope,
         coordinator = inferenceCoordinator,
-        store = repository::insertMessage,
+        store = object : ReplyStore {
+            override fun save(message: ChatMessage, updateActiveLeaf: Boolean) = repository.insertMessage(message, updateActiveLeaf)
+            override fun savePicture(message: ChatMessage, id: String, jpeg: ByteArray) = repository.insertWithPhotos(message, mapOf(id to jpeg), updateActiveLeaf = false)
+        },
         clock = clock,
         ids = idGenerator,
     )
@@ -367,6 +381,8 @@ class ElvynContainer(
             val reader = entry?.photoReader?.takeIf { it.id == request.extraFile }
             if (request.extraFile == ModelCatalog.MEANING.id) {
                 modelStorage.downloadExtraFile(ModelCatalog.MEANING, GgufMetadataParser.MEANING, request.name, "IBM", "Apache-2.0", token, onProgress)
+            } else if (request.extraFile == ModelCatalog.PICTURES_ID) {
+                modelStorage.downloadPictures(ModelCatalog.PICTURES, request.name, token, ::preparePictures, onProgress)
             } else if (entry != null && reader != null) {
                 modelStorage.downloadExtraFile(reader, GgufMetadataParser.PHOTO_READER, entry.displayName, entry.publisher, entry.license, token, onProgress)
             } else if (request.extraFile != null) {
@@ -379,6 +395,53 @@ class ElvynContainer(
         } finally {
             token.revoke()
         }
+    }
+
+    /** Waits for a running reply, and leaves the chat model where it is. */
+    private suspend fun preparePictures(words: File, letters: File, painter: File, checker: File, into: PictureFiles): String? {
+        repeat(PREPARE_TRIES) {
+            val done = inferenceCoordinator.alone(PictureEngine.MEMORY_BYTES, mayUnload = it == PREPARE_TRIES - 1 && !generationController.isBusyNow) {
+                engine.preparePictures(words, letters, painter, checker, into.words, into.painter).orEmpty()
+            }
+            if (done != null) {
+                rememberModelThatMadeRoom()
+                return done.ifEmpty { null }
+            }
+            delay(PREPARE_PAUSE_MS)
+        }
+        return say(R.string.there_is_not_enough_free_memory_for_pictures)
+    }
+
+    /** Makes one picture. The chat model makes room for it when memory is short, and comes back afterwards. */
+    suspend fun makePicture(text: String, seed: Long, onProgress: (Int, Int) -> Boolean): PictureResult {
+        val files = modelStorage.pictureFiles
+        val made = inferenceCoordinator.alone(PictureEngine.MEMORY_BYTES) { engine.makePicture(files.words, files.painter, text, seed, onProgress) }
+        rememberModelThatMadeRoom()
+        return made ?: PictureResult.NoMemory
+    }
+
+    /** The chat model that had to go for a picture. */
+    private val madeRoom = MutableStateFlow<String?>(null)
+    private val bringingBack = Mutex()
+
+    private fun rememberModelThatMadeRoom() {
+        if (inferenceCoordinator.loadedModel.value != null) return
+        val was = repository.listInstalledModels().find { it.isActive } ?: return
+        madeRoom.value = was.id
+        repository.setActiveModel(null)
+        appScope.launch {
+            delay(BEFORE_COMING_BACK_MS) // someone who makes one picture often makes another
+            if (!generationController.isBusyNow) bringModelBack()
+        }
+    }
+
+    /** Loads the chat model that made room for a picture, if one did. A message that needs it waits for this. */
+    suspend fun bringModelBack() = bringingBack.withLock {
+        val id = madeRoom.getAndUpdate { null } ?: return@withLock
+        if (inferenceCoordinator.loadedModel.value != null) return@withLock
+        val model = repository.listInstalledModels().find { it.id == id } ?: return@withLock
+        val settings = try { json.decodeFromString<GenerationSettings>(repository.getSetting("default_gen_settings", "{}")) } catch (_: Exception) { GenerationSettings() }
+        loadModel(model, settings, runSmokeTest = false, isRestore = true)
     }
 
     /** Loads [model] and remembers that it did. Used by the screen and by the work of the night. */
@@ -435,6 +498,10 @@ class ElvynContainer(
         if (model.id == ModelCatalog.MEANING.id) {
             recordAudit("MODEL", "MEANING_ADDED", "INFO", "Search by meaning can be used (${model.fileSizeBytes} bytes)")
             meanings.catchUp()
+            return ElvynResult.Ok(Unit)
+        }
+        if (model.id == ModelCatalog.PICTURES_ID) {
+            recordAudit("MODEL", "PICTURES_ADDED", "INFO", "Coco can make pictures (${model.fileSizeBytes} bytes)")
             return ElvynResult.Ok(Unit)
         }
         val same = model.sha256?.let { sha -> repository.listInstalledModels().find { it.sha256.equals(sha, ignoreCase = true) && it.id != model.id } }
@@ -654,6 +721,9 @@ class ElvynContainer(
         private const val KEY_DOWNLOAD = "download_in_progress"
         private const val KEY_SAVED_CHATS = "saved_chats_key"
         private const val PHOTO_WORK_BYTES = 200L * 1024 * 1024
+        private const val PREPARE_TRIES = 4
+        private const val PREPARE_PAUSE_MS = 5_000L
+        private const val BEFORE_COMING_BACK_MS = 8_000L
         private const val WITHOUT_COPY_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

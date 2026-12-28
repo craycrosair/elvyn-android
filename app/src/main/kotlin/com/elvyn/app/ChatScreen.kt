@@ -138,6 +138,7 @@ fun ChatScreen(
     onCancelNightQuestion: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
     loadPhoto: suspend (String) -> ByteArray?,
+    pictures: PictureActions,
     onDownloadPhotoReader: (Sight.NeedsReader) -> Unit,
     onDismissPhotoReader: () -> Unit,
     onLoadModel: (InstalledModel, GenerationSettings?) -> Unit,
@@ -243,6 +244,7 @@ fun ChatScreen(
     LaunchedEffect(state.isGenerating) {
         val reply = state.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }?.content.orEmpty()
         announcement = when {
+            state.picture != null -> say(R.string.coco_is_making_your_picture)
             state.isGenerating -> say(R.string.coco_is_writing)
             announcement.isEmpty() -> ""
             state.readReplies || reply.isEmpty() -> say(R.string.coco_has_finished)
@@ -276,6 +278,7 @@ fun ChatScreen(
                     Text(say(R.string.coco), style = MaterialTheme.typography.titleLarge, color = Elvyn.Text, maxLines = 1)
                     StatusDot(
                         color = when {
+                            state.picture != null -> Elvyn.Warning
                             state.errorBanner != null || state.inferenceState == InferenceState.ERROR -> Elvyn.Danger
                             state.inferenceState in setOf(
                                 InferenceState.LOADING,
@@ -287,7 +290,7 @@ fun ChatScreen(
                             state.loadedModel != null -> Elvyn.Good
                             else -> Elvyn.Warning
                         },
-                        label = when (state.inferenceState) {
+                        label = if (state.picture != null) say(R.string.making_your_picture) else when (state.inferenceState) {
                             InferenceState.LOADING -> say(R.string.loading_model)
                             InferenceState.RESTORING -> say(R.string.loading_model_again)
                             InferenceState.PREFILLING -> say(R.string.reading_your_message)
@@ -396,9 +399,10 @@ fun ChatScreen(
                     ChatMessageItem(
                         message = msg,
                         modelNameLookup = { id ->
-                            id?.let { mId -> state.installedModels.find { it.id == mId }?.displayName ?: mId }
+                            if (msg.isPicture) say(R.string.picture_maker) else id?.let { mId -> state.installedModels.find { it.id == mId }?.displayName ?: mId }
                         },
                         loadPhoto = loadPhoto,
+                        pictures = pictures,
                         isSpoken = state.spokenMessageId == msg.id,
                         onReadAloud = { onToggleReadAloud(msg) },
                         onCopy = { copyText(context, msg.content) },
@@ -452,7 +456,8 @@ fun ChatScreen(
 
             if (isStreamingHere) {
                 item(key = "streaming", contentType = "streaming") {
-                    Panel(fill = Elvyn.Surface) {
+                    val picture = state.picture
+                    if (picture != null) PictureProgressPanel(picture) else Panel(fill = Elvyn.Surface) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill(
                                 text = if (state.inferenceState == InferenceState.PREFILLING) say(R.string.reading) else say(R.string.writing),
@@ -491,6 +496,7 @@ fun ChatScreen(
             OfferedActionCard(offer.action, onOpened = { onOfferedOpened(offer) }, onNoApp = onNoAppForOffered, onDismiss = onDismissOffered)
         }
         DraftPhotoRow(state.draftPhotos, onRemovePhoto)
+        if (state.pictureMode) PictureModeRow(onEnd = pictures.doNotAsk)
 
         // Clean multi-line ChatGPT/Claude-inspired composer using readable natural typography
         Row(
@@ -532,6 +538,10 @@ fun ChatScreen(
                             }
                         }
                     }
+                    AttachItem(say(R.string.make_a_picture)) {
+                        showAttachMenu = false
+                        pictures.ask()
+                    }
                     if (input.isNotBlank() && state.installedModels.isNotEmpty()) {
                         AttachItem(say(R.string.answer_tonight)) {
                             showAttachMenu = false
@@ -556,7 +566,7 @@ fun ChatScreen(
                 } else {
                     if (input.isEmpty()) {
                         Text(
-                            if (state.loadedModel != null || state.activeMode != null) say(R.string.message_coco) else say(R.string.write_a_note_or_load_a_model),
+                            if (state.pictureMode) say(R.string.describe_the_picture) else if (state.loadedModel != null || state.activeMode != null) say(R.string.message_coco) else say(R.string.write_a_note_or_load_a_model),
                             style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
                             color = Elvyn.TertiaryReadable,
                             maxLines = 1,
@@ -891,6 +901,8 @@ fun ChatScreen(
 
     if (showMeaningDialog) SearchByMeaningDialog(onConfirm = onGetSearchByMeaning, onDismiss = { showMeaningDialog = false })
 
+    if (state.offersPictures) PictureMakerDialog(onConfirm = pictures.download, onDismiss = pictures.dismissOffer)
+
     state.photoReaderRequest?.let { wanted ->
         PhotoReaderDialog(wanted, onConfirm = { onDownloadPhotoReader(wanted) }, onDismiss = onDismissPhotoReader)
     }
@@ -1194,6 +1206,7 @@ private fun ChatMessageItem(
     message: ChatMessage,
     modelNameLookup: (String?) -> String?,
     loadPhoto: suspend (String) -> ByteArray?,
+    pictures: PictureActions,
     isSpoken: Boolean,
     onReadAloud: () -> Unit,
     onCopy: () -> Unit,
@@ -1276,6 +1289,7 @@ private fun ChatMessageItem(
                 }
             }
 
+            if (message.isPicture) message.photoIds.forEach { MadePictureView(it, loadPhoto, pictures) }
             ElvynMarkdownContent(
                 content = message.content,
                 onCopyCode = { code -> copyText(context, code) },

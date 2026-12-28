@@ -10,6 +10,7 @@ import com.elvyn.core.inference.InferenceState
 internal fun cocoMood(state: ElvynUiState, answerStarted: Boolean): PersonaMood = when {
     state.hearing != null -> PersonaMood.LISTENING
     state.spokenMessageId != null -> PersonaMood.SPEAKING
+    state.picture != null -> PersonaMood.FOCUSED
     state.inferenceState == InferenceState.ERROR -> PersonaMood.SORRY
     state.inferenceState == InferenceState.PREFILLING || state.reading != null -> PersonaMood.THINKING
     state.inferenceState == InferenceState.GENERATING -> if (answerStarted) PersonaMood.FOCUSED else PersonaMood.THINKING

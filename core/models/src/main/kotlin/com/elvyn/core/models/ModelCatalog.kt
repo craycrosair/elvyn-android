@@ -1,6 +1,7 @@
 package com.elvyn.core.models
 
 import com.elvyn.core.common.ModelCatalogEntry
+import com.elvyn.core.common.PictureParts
 import com.elvyn.core.common.ModelCategory
 import com.elvyn.core.common.ExtraFile
 
@@ -25,10 +26,12 @@ object ModelCatalog {
         expectedSha256 = "15691dfe830257f569a1e3521977351d16eac18e48e414908dc98ed9b8455e07",
     )
 
+    /** Stands for everything that makes pictures: the download, and the messages that hold a picture. */
+    const val PICTURES_ID = "pictures"
     private const val PAINTER_AT = "https://huggingface.co/lox9973/MiniT2I-B-16-MF-compact/resolve/c7defbaeaace9cf68095b12a0cf046ffc16de3f7"
 
     /**
-     * Makes pictures from words (ADR-050): MiniT2I B/16 with four steps and a small text encoder, MIT by its page, and a
+     * Makes pictures from words (ADR-051): MiniT2I B/16 with four steps and a small text encoder, MIT by its page, and a
      * model that looks at every finished picture, Apache-2.0. The phone turns them into files of its own, half as large.
      */
     val PICTURES = PictureParts(
@@ -44,7 +47,7 @@ object ModelCatalog {
             sourceRepo = "lox9973/MiniT2I-B-16-MF-compact",
             downloadUrl = "$PAINTER_AT/tokenizer/tokenizer.json",
             expectedSizeBytes = 2_424_069L,
-            expectedSha256 = "TOKENIZER_SHA",
+            expectedSha256 = "2432e8aa83414a69884a5cbd54a68f528c042d1f30780affbefcbb85091f022e",
         ),
         painter = ExtraFile(
             id = "pictures-painter",

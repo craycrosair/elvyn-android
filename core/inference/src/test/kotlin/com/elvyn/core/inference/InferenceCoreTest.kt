@@ -412,4 +412,36 @@ class InferenceCoreTest {
             coord.close()
         }
     }
+
+    /** A picture beside a big chat model would be the end of the app on a small phone. */
+    @Test
+    fun aPictureLetsTheChatModelMakeRoomOnlyWhenMemoryIsShort() = runTest {
+        var free = 0L
+        val engine = FakeEngine()
+        val coordinator = InferenceCoordinator(engine, phoneMemory = { PhoneMemory(total = 12L shl 30, available = free) })
+        free = 12L shl 30
+        coordinator.loadOrSwitchModel("m1", "/m1.gguf", 2048, 4)
+        free = 900L
+
+        assertEquals("made", coordinator.alone(needs = 800) { "made" })
+        assertEquals("m1", coordinator.loadedModel.value?.modelId)
+
+        assertNull("Not while someone uses it", coordinator.alone(needs = 1_000, mayUnload = false) { "made" })
+        assertEquals("m1", coordinator.loadedModel.value?.modelId)
+
+        assertNull("Too little even then", coordinator.alone(needs = 1_000) { "made" })
+        assertNull(coordinator.loadedModel.value)
+        assertEquals(InferenceState.UNLOADED, coordinator.state.value)
+        assertFalse(engine.isModelLoaded())
+    }
+
+    @Test
+    fun everyEndOfAPictureIsKnownByItsNumber() {
+        val rgb = ByteArray(3)
+        assertTrue(pictureResult(0, rgb) { "" } is PictureResult.Done)
+        assertEquals(PictureResult.Stopped, pictureResult(1, rgb) { "" })
+        assertEquals("why", (pictureResult(2, rgb) { "why" } as PictureResult.Failed).why)
+        assertEquals(PictureResult.TooHot, pictureResult(3, rgb) { "" })
+        assertEquals(PictureResult.NotFitting, pictureResult(4, rgb) { "" })
+    }
 }

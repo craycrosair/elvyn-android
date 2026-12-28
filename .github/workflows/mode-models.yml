@@ -12,6 +12,10 @@ on:
       - core/inference/src/main/cpp/elvyn_meaning.cpp
       - core/inference/src/test/cpp/elvyn_meaning_check.cpp
       - core/inference/src/main/cpp/elvyn_photo_reader.cpp
+      - core/inference/src/main/cpp/elvyn_picture*
+      - core/inference/src/main/cpp/elvyn_core_pools.h
+      - core/inference/src/test/cpp/elvyn_picture_check*
+      - scripts/check_picture_model.sh
       - core/inference/src/main/cpp/elvyn_cores.cpp
       - core/inference/src/main/cpp/elvyn_cpu.cpp
       - core/inference/src/main/cpp/elvyn_sampler.cpp
@@ -56,3 +60,17 @@ jobs:
 
       - name: Check, load and question each model
         run: ./scripts/check_mode_models.sh ${{ matrix.models }}
+
+  pictures:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned llama.cpp
+        run: ./scripts/bootstrap_native.sh
+
+      - name: Prepare the picture model as the phone does and make a picture
+        run: ./scripts/check_picture_model.sh

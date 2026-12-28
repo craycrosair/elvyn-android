@@ -1,2 +1,3 @@
 -keep class com.elvyn.core.inference.LlamaNativeBridge { *; }
 -keep interface com.elvyn.core.inference.NativeTokenCallback { *; }
+-keep interface com.elvyn.core.inference.NativePictureListener { *; }

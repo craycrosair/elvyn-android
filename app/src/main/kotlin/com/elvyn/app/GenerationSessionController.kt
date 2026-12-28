@@ -9,6 +9,7 @@ import com.elvyn.core.common.GenerationDiagnostics
 import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.IdGenerator
+import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.PersistenceReceipt
@@ -16,6 +17,7 @@ import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.TokenStats
 import com.elvyn.core.inference.GenerationEvent
 import com.elvyn.core.inference.InferenceCoordinator
+import com.elvyn.core.models.ModelCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -39,11 +42,16 @@ data class ActiveGenerationSnapshot(
     /** How the reply ended, or null while it is written. */
     val endedAs: MessageStatus? = null,
     val revision: Long = 0L,
+    /** Set while the reply is a picture that is being made. */
+    val picture: PictureProgress? = null,
 )
 
 /** Where replies are written. Implemented by the database repository. */
 fun interface ReplyStore {
     fun save(message: ChatMessage, updateActiveLeaf: Boolean): ElvynResult<*>
+
+    /** For a reply that is a picture. Both are stored, or nothing. */
+    fun savePicture(message: ChatMessage, id: String, jpeg: ByteArray): ElvynResult<*> = ElvynResult.Err(ElvynError.Validation("No pictures here."))
 }
 
 /** What a reply may need beyond its first prompt. All prompts are for the same question. */
@@ -336,6 +344,77 @@ class GenerationSessionController(
                     readingAhead = null
                 }
             }
+        }
+        ElvynResult.Ok(Unit)
+    }
+
+    /**
+     * Like [startGeneration], for a reply that is a picture. [make] tells how far it is and stops as soon as the answer to
+     * that is false. [unfinished] stands in the chat if the app ends before the picture does.
+     */
+    fun startPicture(
+        slot: TurnSlot,
+        question: ChatMessage,
+        unfinished: String,
+        make: suspend (onProgress: (done: Int, all: Int) -> Boolean) -> MadePicture,
+    ): ElvynResult<Unit> = synchronized(turnLock) {
+        if (currentTurn.value !== slot || !slot.started.compareAndSet(false, true)) {
+            return@synchronized ElvynResult.Err(ElvynError.Conflict(say(R.string.this_reply_was_cancelled_before_it_started)))
+        }
+        val placeholder = ChatMessage(
+            id = ids.newId("msg"),
+            conversationId = question.conversationId,
+            projectId = question.projectId,
+            parentMessageId = question.id,
+            role = MessageRole.ASSISTANT,
+            content = unfinished,
+            modelId = ModelCatalog.PICTURES_ID,
+            status = MessageStatus.STREAMING,
+            createdAtMs = clock.nowMs(),
+        )
+        val stored = save(placeholder, updateActiveLeaf = true)
+        if (stored is ElvynResult.Err) {
+            currentTurn.compareAndSet(slot, null)
+            return@synchronized ElvynResult.Err(ElvynError.DatabaseError(say(R.string.the_reply_could_not_be_stored, stored.error.message)))
+        }
+        showText("", null)
+        dirty.set(false)
+        // What is read ahead or summed up now is only a head start, and a picture should not wait for it.
+        coordinator.cancelGeneration()
+        stopAsked = false
+        _state.value = ActiveGenerationSnapshot(
+            isGenerating = true,
+            conversationId = question.conversationId,
+            placeholderMessageId = placeholder.id,
+            modelId = ModelCatalog.PICTURES_ID,
+            revision = placeholder.createdAtMs,
+            picture = PictureProgress(0, 0),
+        )
+        activeJob = appScope.launch {
+            val made = try {
+                make { done, all ->
+                    _state.update { it.copy(picture = PictureProgress(done, all)) }
+                    !stopAsked
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                MadePicture("", stopped = true)
+            } catch (e: Exception) {
+                MadePicture(e.message ?: say(R.string.unexpected_generation_error))
+            }
+            val status = if (made.jpeg != null) MessageStatus.COMPLETE else if (made.stopped) MessageStatus.CANCELLED else MessageStatus.ERROR
+            val message = placeholder.copy(content = if (made.stopped) ChatTurnPlanner.CANCELLED_BEFORE_OUTPUT else made.text, status = status)
+            val saved = if (made.jpeg == null) save(message, updateActiveLeaf = false) else {
+                val id = ids.newId("picture")
+                val whole = message.copy(attachments = listOf(MessageAttachment(id, MessageAttachment.PHOTO, "Picture")))
+                try { store.savePicture(whole, id, made.jpeg) } catch (e: Exception) { ElvynResult.Err(ElvynError.DatabaseError(e.message.orEmpty(), e)) }
+            }
+            if (saved is ElvynResult.Err) save(placeholder.copy(status = MessageStatus.ERROR), updateActiveLeaf = false)
+            currentTurn.compareAndSet(slot, null)
+            _state.value = ActiveGenerationSnapshot(
+                errorMessage = if (saved is ElvynResult.Err) say(R.string.the_reply_could_not_be_saved, saved.error.message) else made.text.takeIf { status == MessageStatus.ERROR },
+                endedAs = if (saved is ElvynResult.Err) MessageStatus.ERROR else status,
+                revision = clock.nowMs(),
+            )
         }
         ElvynResult.Ok(Unit)
     }

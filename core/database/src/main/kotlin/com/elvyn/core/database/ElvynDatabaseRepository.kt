@@ -296,9 +296,9 @@ class ElvynDatabaseRepository(
         Unit
     }
 
-    /** A question with its photos, each as an id of [ChatMessage.attachments] and a JPEG. All of it is stored, or nothing. */
-    fun insertQuestion(msg: ChatMessage, photos: Map<String, ByteArray>): ElvynResult<PersistenceReceipt> = dbTx {
-        val receipt = putMessage(msg, updateActiveLeaf = true)
+    /** A message with its photos, each as an id of [ChatMessage.attachments] and a JPEG. All of it is stored, or nothing. */
+    fun insertWithPhotos(msg: ChatMessage, photos: Map<String, ByteArray>, updateActiveLeaf: Boolean = true): ElvynResult<PersistenceReceipt> = dbTx {
+        val receipt = putMessage(msg, updateActiveLeaf)
         for ((id, jpeg) in photos) {
             val cv = ContentValues().apply {
                 put("id", id)

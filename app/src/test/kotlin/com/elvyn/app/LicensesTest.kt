@@ -16,6 +16,7 @@ class LicensesTest {
             "KleidiAI" to "Arm Limited",
             "JSON for Modern C++" to "Niels Lohmann",
             "cpp-httplib" to "yhirose",
+            "MiniT2I" to "MiniT2I-JAX contributors",
             "SQLCipher" to "ZETETIC",
             "PdfBox" to "The Apache Software Foundation",
             "Unicode" to "Unicode, Inc.",

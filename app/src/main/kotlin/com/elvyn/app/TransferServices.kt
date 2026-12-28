@@ -299,6 +299,7 @@ class TransferNotifications(private val context: Context) {
         val text = when {
             progress == null || percent == null -> null
             progress.phase == "VERIFYING_HASH" -> say(R.string.checking_the_file, percent)
+            progress.phase == "PREPARING" -> say(R.string.preparing)
             else -> progressText(progress.bytesTransferred, progress.totalBytes)
         }
         fun base(title: String) = builder().setSmallIcon(android.R.drawable.stat_sys_download)
