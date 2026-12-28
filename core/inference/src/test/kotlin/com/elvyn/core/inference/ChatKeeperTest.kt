@@ -34,6 +34,7 @@ class ChatKeeperTest {
             events += "answer $userPrompt"
             emit(GenerationEvent.Completed("ok", null, TokenStats()))
         }
+        override fun readAhead(turns: List<PromptTurn>, settings: GenerationSettings): () -> Unit = { events += "read ahead" }
         override fun packChat(leastTokens: Int, mostBytes: Long) = native(8)
         override fun allocate(bytes: Long) = native(bytes.toInt())
         override fun unpackChat(bytes: NativeBytes) = true.also { events += "restored" }
@@ -81,6 +82,19 @@ class ChatKeeperTest {
         assertEquals("before the model goes", listOf("answer in a", "save a", "unload", "load n"), happened())
         ask("a")
         assertEquals("another model cannot use it", listOf("answer in a"), happened())
+    }
+
+    @Test
+    fun whatIsReadAheadWithTheAppLeftIsKeptToo() = runBlocking {
+        coordinator.loadOrSwitchModel("m", "/m.gguf", 2048, 4)
+        ask("a")
+        coordinator.readAhead(emptyList(), GenerationSettings())()
+        assertEquals("nothing is put away while the app is open", listOf("load m", "answer in a", "read ahead"), happened())
+        ask("a")
+        coordinator.onAppForegroundChanged(false)
+        coordinator.keepChat()
+        coordinator.readAhead(emptyList(), GenerationSettings())()
+        assertEquals(listOf("answer in a", "save a", "read ahead", "save a"), happened())
     }
 
     @Test
