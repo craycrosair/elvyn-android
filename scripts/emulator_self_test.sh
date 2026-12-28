@@ -97,7 +97,11 @@ leaves_while_replying() {
     local waited=0 failed=0
     adb shell input keyevent KEYCODE_HOME; sleep 3
     if service_runs && notified "Elvyn is writing your reply"; then echo "PASS a reply goes on after the app was left"
-    else echo "FAIL a reply goes on after the app was left"; failed=1; fi
+    else
+        echo "FAIL a reply goes on after the app was left"; failed=1
+        adb shell dumpsys activity services "$PKG" | grep -E "ServiceRecord|isForeground" | head -10 || true
+        adb logcat -d | grep -E "$PKG|ForegroundService|ReplyService" | tail -20 | cut -c1-200 || true
+    fi
     adb shell input keyevent KEYCODE_SLEEP
     until notified "Your reply is ready" || notified "A reply stopped early"; do
         sleep 5; waited=$((waited + 5))
