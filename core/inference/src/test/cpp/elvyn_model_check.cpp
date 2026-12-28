@@ -186,7 +186,7 @@ bool goes_on(llama_context *ctx, const common_chat_templates *templates, elvyn::
 
 // What the bigger sizes of ChatRoom cost: memory, and speed while a long text is read and answered.
 bool measure_sizes(llama_model *model, llama_context_params params) {
-    for (const uint32_t size : {4096u, 8192u, 16384u}) {
+    for (const uint32_t size : {4096u, 16384u}) {
         if (static_cast<int32_t>(size) > llama_model_n_ctx_train(model)) continue;
         const long before = anonymous_memory_mb();
         params.n_ctx = size;
@@ -194,7 +194,7 @@ bool measure_sizes(llama_model *model, llama_context_params params) {
         if (ctx == nullptr) return false;
         cores.attach(ctx, {static_cast<int32_t>(std::thread::hardware_concurrency()), {}}, 6);
         // The memory is only taken once something is written to it.
-        const size_t fill = size * 3 / 4;
+        const size_t fill = std::min<size_t>(size * 3 / 4, 8192); // more would take a server minutes for each model
         const llama_vocab *vocab = llama_model_get_vocab(model);
         std::string text;
         for (int i = 0; text.size() < fill * 6; ++i) text += "Shelf " + std::to_string(i) + " of the archive holds letters, maps and old receipts. ";

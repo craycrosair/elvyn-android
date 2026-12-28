@@ -331,7 +331,7 @@ class SelfTestActivity : ComponentActivity() {
             check(lastReply().id != old && state.messages.none { it.id == old }) { "the old answer is still in the chat" }
         }
         step("a message that is too long to read at once is read in parts") {
-            val shelves = (1..110).joinToString(" ") { "Shelf $it holds ${if (it == 77) "the golden key" else "old letters"}." }
+            val shelves = (1..200).joinToString(" ") { "Shelf $it holds ${if (it == 77) "the golden key" else "old letters"}." }
             send("$shelves What does shelf 77 hold?", starts = false)
             val parts = await(120) { it.reading != null }.reading!!.parts
             await(600) { it.reading == null && !it.isBusy && it.messages.last().role == MessageRole.ASSISTANT }
