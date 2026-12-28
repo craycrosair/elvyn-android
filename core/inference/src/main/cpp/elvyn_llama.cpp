@@ -420,7 +420,7 @@ bool emit_text(JNIEnv *env, jobject callback, jmethodID on_token, const std::str
 jint generate_internal(
         JNIEnv *env,
         jlong reply_number,
-        const std::vector<common_chat_msg> &messages,
+        std::vector<common_chat_msg> &messages,                 // an assistant's message at the end is a reply to go on with
         const std::vector<std::vector<std::string>> &photo_ids, // of each message, or empty
         jint max_new_tokens,
         jlong timeout_millis,
@@ -475,11 +475,12 @@ jint generate_internal(
     }
 
     try {
+        const std::string begun = read_ahead ? std::string() : elvyn::take_begun_reply(messages);
         std::vector<elvyn::PhotoMark> marks;
         std::vector<common_chat_msg> with_marks;
         if (!photo_ids.empty()) {
             with_marks = messages;
-            for (size_t m = 0; m < photo_ids.size(); ++m) {
+            for (size_t m = 0; m < std::min(photo_ids.size(), messages.size()); ++m) {
                 std::string before_text;
                 for (const auto &id : photo_ids[m]) {
                     auto photo = s.photos.find(id);
@@ -502,6 +503,8 @@ jint generate_internal(
 
         const llama_vocab *vocab = llama_model_get_vocab(s.model);
         elvyn::Prompt prompt = elvyn::tokenize_prompt(vocab, rendered, marks);
+        const bool opened = elvyn::opens_thinking(rendered);
+        if (!begun.empty()) prompt.add_text(vocab, opened ? elvyn::kCloseThinking + begun : begun);
         if (read_ahead) {
             if (prompt.question_start == 0 || enable_prefix_cache != JNI_TRUE) return STATUS_OK;
             prompt.cut(prompt.question_start);
@@ -618,7 +621,7 @@ jint generate_internal(
         bool context_broken = false;
         const auto generation_start = std::chrono::steady_clock::now();
         // Without this the thinking would be shown as the answer.
-        if (elvyn::opens_thinking(rendered) && !emit_text(env, callback, on_token, "<think>", s.utf16_scratch)) {
+        if (opened && begun.empty() && !emit_text(env, callback, on_token, "<think>", s.utf16_scratch)) {
             exit_code = STATUS_CANCELLED;
         }
         for (int32_t step = 0; step < budget && exit_code == STATUS_OK; ++step) {

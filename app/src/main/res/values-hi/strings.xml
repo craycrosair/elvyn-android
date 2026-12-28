@@ -480,10 +480,10 @@
     <string name="the_file_could_not_be_read_back">फ़ाइल वापस ठीक से नहीं पढ़ी जा सकी। उस पर भरोसा न करें; दूसरी जगह चुनें</string>
     <string name="this_reply_was_cancelled_before_it_started">यह जवाब शुरू होने से पहले रद्द हो गया।</string>
     <string name="the_reply_could_not_be_stored">जवाब सहेजा नहीं जा सका: %1$s</string>
-    <string name="the_reply_stopped_because_this_chat_is">जवाब रुक गया क्योंकि यह चैट भर गई है। आगे बढ़ने के लिए नई चैट शुरू करें।</string>
+    <string name="the_reply_stopped_because_this_chat_is">जवाब इतना लंबा है कि मॉडल एक बार में नहीं रख सकता। आगे के लिए “जारी रखें” पर टैप करें।</string>
     <string name="the_reply_stopped_because_it_took_too">जवाब रुक गया क्योंकि बहुत समय लग रहा था।</string>
     <string name="the_reply_stopped_because_the_phone_is">जवाब रुक गया क्योंकि फ़ोन बहुत गर्म है। उसे ठंडा होने दें, फिर बाक़ी माँगें।</string>
-    <string name="the_reply_reached_its_longest_length_ask">जवाब अपनी सबसे ज़्यादा लंबाई तक पहुँच गया। अगला हिस्सा माँगें।</string>
+    <string name="the_reply_reached_its_longest_length_ask">जवाब अपनी सबसे ज़्यादा लंबाई तक पहुँच गया। आगे के लिए “जारी रखें” पर टैप करें।</string>
     <string name="unexpected_generation_error">लिखते समय अनजान गड़बड़ी हुई।</string>
     <string name="the_model_returned_an_empty_reply_tap">मॉडल ने ख़ाली जवाब दिया। दोबारा लिखवाने वाला बटन दबाएँ।</string>
     <string name="the_reply_reached_its_limit_while_the">मॉडल सोच ही रहा था कि जवाब अपनी सीमा तक पहुँच गया। सेटिंग में सबसे लंबा जवाब बढ़ाएँ या दोबारा लिखवाएँ।</string>
@@ -529,7 +529,7 @@
     <string name="failed">नहीं हो सका</string>
     <string name="cancelled">रद्द</string>
     <string name="reached_its_longest_length">सबसे ज़्यादा लंबाई तक पहुँच गया</string>
-    <string name="stopped_because_the_chat_is_full">चैट भर जाने से रुक गया</string>
+    <string name="stopped_because_the_chat_is_full">बहुत लंबा होने से रुका</string>
     <string name="you_stopped_this_reply">आपने यह जवाब रोका</string>
     <string name="stopped_because_it_took_too_long">बहुत समय लगने से रुक गया</string>
     <string name="stopped_because_the_phone_was_too_hot">फ़ोन बहुत गर्म होने से रुक गया</string>
@@ -581,6 +581,14 @@
     <string name="note_bonsai2_2b_q20">0.6B जितनी जगह में 2B मॉडल, 2 या 3 GB वाले फ़ोन के लिए। लंबे संदेश धीरे पढ़ता है, और सिर्फ़ अंग्रेज़ी में अच्छा है।</string>
     <string name="lock_coco_pocket_ai">Coco Pocket AI को लॉक रखें</string>
     <string name="unlock_coco_pocket_ai">Coco Pocket AI खोलें</string>
+    <string name="go_on">जारी रखें</string>
+    <string name="automatic">अपने-आप</string>
+    <string name="leave_these_empty_and_coco_picks">“चैट की याददाश्त” और “सबसे लंबा जवाब” खाली छोड़ें, तो Coco इस फ़ोन और मॉडल के हिसाब से खुद चुनता है।</string>
+    <string name="reading_your_long_message_part">आपका संदेश लंबा है, इसलिए Coco इसे हिस्सों में पढ़ रहा है: %2$s में से %1$s।</string>
+    <string name="coco_read_this_in_parts">एक बार में पढ़ने के लिए बहुत लंबा था, इसलिए Coco ने इसे %1$s हिस्सों में पढ़ा और अपने नोट्स से जवाब देता है।</string>
+    <string name="coco_read_only_the_first_parts">बहुत लंबा: Coco ने %2$s में से सिर्फ़ पहले %1$s हिस्से पढ़े। बाकी के बारे में पूछने के लिए इसे दस्तावेज़ के रूप में जोड़ें।</string>
+    <string name="the_long_message_was_not_read_to_its_end">आपका लंबा संदेश अंत तक नहीं पढ़ा जा सका। फिर से कोशिश के लिए गोल तीर पर टैप करें।</string>
+    <string name="stopped_because_it_began_to_repeat_itself">खुद को दोहराने लगा, इसलिए रुका</string>
     <plurals name="project_removed_with_chats">
         <item quantity="one">“%2$s” और उसकी चैट हटा दी गई।</item>
         <item quantity="other">“%2$s” और उसकी %1$s चैट हटा दी गईं।</item>

@@ -42,6 +42,8 @@ data class EngineLoadConfig(
     val copyWeights: Boolean = true,
     /** The part of the file that is read from storage word by word; see `GgufMetadata.fromStorageBytes`. */
     val fromStorageBytes: Long = 0L,
+    /** When there is no memory for [contextLength], the engine tries half of it, and again, but not less than this. */
+    val leastContextLength: Int = contextLength,
 ) {
     companion object {
         fun fromSettings(settings: GenerationSettings): EngineLoadConfig {

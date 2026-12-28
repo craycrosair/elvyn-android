@@ -482,9 +482,9 @@ private fun ModelConfigSheet(
     onDismiss: () -> Unit,
     onLoadWithSettings: (GenerationSettings) -> Unit,
 ) {
-    var ctxStr by remember(model.id) { mutableStateOf(defaults.contextLength.toString()) }
+    var ctxStr by remember(model.id) { mutableStateOf(defaults.ownContextLength?.toString().orEmpty()) }
     var threadsStr by remember(model.id) { mutableStateOf(defaults.threads.toString()) }
-    var maxTokStr by remember(model.id) { mutableStateOf(defaults.maxNewTokens.toString()) }
+    var maxTokStr by remember(model.id) { mutableStateOf(defaults.ownReplyLength?.toString().orEmpty()) }
     var tempStr by remember(model.id) { mutableStateOf(defaults.temperature.toString()) }
     var enableThinking by remember(model.id) { mutableStateOf(defaults.enableThinking) }
     var enablePrefixCache by remember(model.id) { mutableStateOf(defaults.enablePrefixCache) }
@@ -509,13 +509,14 @@ private fun ModelConfigSheet(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = ctxStr, onValueChange = { ctxStr = it }, label = { Text(say(R.string.memory_of_the_chat_tokens)) }, modifier = Modifier.weight(1f), singleLine = true)
+                SizeField(ctxStr, { ctxStr = it }, say(R.string.memory_of_the_chat_tokens))
                 OutlinedTextField(value = threadsStr, onValueChange = { threadsStr = it }, label = { Text(say(R.string.most_processor_cores)) }, modifier = Modifier.weight(1f), singleLine = true)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = maxTokStr, onValueChange = { maxTokStr = it }, label = { Text(say(R.string.longest_reply_tokens)) }, modifier = Modifier.weight(1f), singleLine = true)
+                SizeField(maxTokStr, { maxTokStr = it }, say(R.string.longest_reply_tokens))
                 OutlinedTextField(value = tempStr, onValueChange = { tempStr = it }, label = { Text(say(R.string.creativity_0_to_2)) }, modifier = Modifier.weight(1f), singleLine = true)
             }
+            Text(say(R.string.leave_these_empty_and_coco_picks), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
             Text(say(R.string.speed_or_battery), style = MaterialTheme.typography.labelMedium, color = Elvyn.TertiaryReadable)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(PerformanceProfile.entries, key = { it.name }) { p ->
@@ -545,15 +546,13 @@ private fun ModelConfigSheet(
                 onClick = {
                     onLoadWithSettings(
                         defaults.copy(
-                            contextLength = (ctxStr.toIntOrNull() ?: defaults.contextLength).coerceIn(512, 32768),
                             threads = (threadsStr.toIntOrNull() ?: defaults.threads).coerceIn(1, 8),
-                            maxNewTokens = (maxTokStr.toIntOrNull() ?: defaults.maxNewTokens).coerceIn(32, 2048),
                             temperature = (tempStr.toFloatOrNull() ?: defaults.temperature).coerceIn(0f, 2f),
                             enableThinking = enableThinking,
                             enablePrefixCache = enablePrefixCache,
                             performanceProfile = profile,
                             systemPromptOverride = sysOverride.trim().takeIf { it.isNotBlank() },
-                        ),
+                        ).withLimits(context = ctxStr.toIntOrNull(), reply = maxTokStr.toIntOrNull()),
                     )
                 },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),

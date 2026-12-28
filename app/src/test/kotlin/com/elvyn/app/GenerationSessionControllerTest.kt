@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
 class GenerationSessionControllerTest {
     init { TestTexts.useEnglish() }
 
-    private class ScriptedEngine(private val events: Flow<GenerationEvent>) : InferenceEngine {
+    private class ScriptedEngine(private val events: (ask: List<PromptTurn>, settings: GenerationSettings) -> Flow<GenerationEvent>) : InferenceEngine {
         override fun isNativeAvailable() = true
         override fun isModelLoaded() = true
         override fun systemInfo() = "fake"
@@ -61,7 +61,13 @@ class GenerationSessionControllerTest {
         val finishReading = CountDownLatch(1)
         @Volatile var cancels = 0
 
-        override fun generate(systemPrompt: String, userPrompt: String, settings: GenerationSettings) = events
+        val asked: MutableList<Pair<List<PromptTurn>, GenerationSettings>> = Collections.synchronizedList(mutableListOf())
+
+        override fun generate(systemPrompt: String, userPrompt: String, settings: GenerationSettings) = error("not used")
+        override fun generateMessages(turns: List<PromptTurn>, settings: GenerationSettings): Flow<GenerationEvent> {
+            asked += turns to settings
+            return events(turns, settings)
+        }
     }
 
     private val saved: MutableList<Pair<ChatMessage, Boolean>> = Collections.synchronizedList(mutableListOf())
@@ -69,7 +75,12 @@ class GenerationSessionControllerTest {
 
     private lateinit var engine: ScriptedEngine
 
-    private fun controller(events: Flow<GenerationEvent>, saveFails: (ChatMessage) -> Boolean = { false }): GenerationSessionController {
+    private fun controller(events: Flow<GenerationEvent>, saveFails: (ChatMessage) -> Boolean = { false }) = controller(saveFails) { _, _ -> events }
+
+    private fun controller(
+        saveFails: (ChatMessage) -> Boolean = { false },
+        events: (List<PromptTurn>, GenerationSettings) -> Flow<GenerationEvent>,
+    ): GenerationSessionController {
         engine = ScriptedEngine(events)
         val coordinator = InferenceCoordinator(engine)
         runBlocking { coordinator.loadOrSwitchModel("m", "/m.gguf", 4096, 4) }
@@ -146,8 +157,142 @@ class GenerationSessionControllerTest {
     private fun next(reply: String) = listOf(PromptTurn("user", "hi"), PromptTurn("assistant", reply), PromptTurn("user", "?"))
 
     private fun GenerationSessionController.startAndReadAhead(turns: List<PromptTurn>) = startGeneration(
-        claimTurn()!!, "conv", null, "user-msg", "m", turns, GenerationSettings(), emptyList(), emptyList(), ::next,
+        claimTurn()!!, "conv", null, "user-msg", "m", turns, GenerationSettings(), emptyList(), emptyList(), Plan(),
     )
+
+    /** Says in words what each prompt would be. */
+    private open inner class Plan(val summaryOf: String? = null) : ReplyPlan {
+        var summary: String? = null
+        override fun goOn(written: String, full: Boolean) = listOf(PromptTurn("user", "hi"), PromptTurn("assistant", if (full) "...${written.takeLast(3)}" else written))
+        override fun smaller(tokens: Int) = listOf(PromptTurn("user", "smaller than $tokens"))
+        override fun next(reply: String): List<PromptTurn>? = this@GenerationSessionControllerTest.next(reply)
+        override fun summaryAsk(reply: String) = if (reply == summaryOf) listOf(PromptTurn("user", "sum up")) else null
+        override fun keepSummary(text: String) { summary = text }
+    }
+
+    private fun GenerationSessionController.startWith(plan: ReplyPlan, most: Int = 8192, thinking: Boolean = false, begun: ChatMessage? = null) = startGeneration(
+        claimTurn()!!, "conv", null, "user-msg", "m", listOf(PromptTurn("user", "hi")), GenerationSettings(maxNewTokens = most, enableThinking = thinking),
+        emptyList(), emptyList(), plan, begun,
+    )
+
+    private fun part(text: String, tokens: Int, reason: GenerationFinishReason, thinking: String? = null): Flow<GenerationEvent> = flowOf(
+        GenerationEvent.Token(text, isThinking = false), GenerationEvent.Completed(text.trim(), thinking, TokenStats(decodeTokens = tokens, decodeMs = 10), reason),
+    )
+
+    @Test
+    fun aReplyThatFillsTheModelGoesOnInTheSameMessage() {
+        val parts = ArrayDeque(listOf(part("one two", 1500, GenerationFinishReason.CONTEXT_LIMIT), part(" three", 1500, GenerationFinishReason.CONTEXT_LIMIT), part("\n\nfour", 5, GenerationFinishReason.MODEL_END_TOKEN)))
+        val controller = controller { _, _ -> parts.removeFirst() }
+        controller.startWith(Plan(), thinking = true)
+        assertNull("nothing for the user to do", controller.awaitEnd().errorMessage)
+        val message = saved.last().first
+        assertEquals("one two three\n\nfour", message.content)
+        assertEquals(MessageStatus.COMPLETE, message.status)
+        assertEquals("past the old limits of 1024 and 2048", 3005, message.tokenStats?.decodeTokens)
+        assertEquals("one message, whatever it took", 1, saved.map { it.first.id }.distinct().size)
+        assertEquals(listOf("hi", "...two", "...ree"), engine.asked.map { it.first.last().content })
+        assertEquals("what is left of the whole", listOf(8192, 6692, 5192), engine.asked.map { it.second.maxNewTokens })
+        assertEquals("the answer has begun, so it does not think again", listOf(true, false, false), engine.asked.map { it.second.enableThinking })
+    }
+
+    @Test
+    fun aReplyThatNeverEndsStopsAtItsLimitAndCanBeContinued() {
+        val controller = controller { _, settings -> part("more ", minOf(3000, settings.maxNewTokens), if (settings.maxNewTokens <= 3000) GenerationFinishReason.MAX_OUTPUT_TOKENS else GenerationFinishReason.CONTEXT_LIMIT) }
+        controller.startWith(Plan())
+        assertNotNull(controller.awaitEnd().errorMessage)
+        val message = saved.last().first
+        assertEquals(MessageStatus.INCOMPLETE, message.status)
+        assertEquals(8192, message.tokenStats?.decodeTokens)
+        assertTrue(ChatTurnPlanner.canGoOn(message))
+
+        engine.finishReading.countDown()
+        controller.startWith(Plan(), most = 3000, begun = message)
+        controller.awaitEnd()
+        val longer = saved.last().first
+        assertEquals(message.id, longer.id)
+        assertTrue(longer.content.startsWith(message.content) && longer.content.length > message.content.length)
+        assertEquals(11192, longer.tokenStats?.decodeTokens)
+        assertEquals("the old text stays in the database while more is written", message.content, saved.last { it.first.status == MessageStatus.STREAMING }.first.content)
+    }
+
+    @Test
+    fun aModelThatWritesAWordAtATimeIsNotAskedForEver() {
+        val controller = controller { _, _ -> part("a", 1, GenerationFinishReason.CONTEXT_LIMIT) }
+        controller.startWith(Plan())
+        controller.awaitEnd()
+        assertEquals(12, engine.asked.size)
+    }
+
+    @Test
+    fun aReplyThatOnlyThoughtStillGetsItsAnswer() {
+        val parts = ArrayDeque(listOf(
+            flowOf<GenerationEvent>(GenerationEvent.Completed("", "hmm", TokenStats(decodeTokens = 8192), GenerationFinishReason.MAX_OUTPUT_TOKENS)),
+            part("yes", 1, GenerationFinishReason.MODEL_END_TOKEN),
+        ))
+        controller { _, _ -> parts.removeFirst() }.apply { startWith(Plan(), thinking = true) }.awaitEnd()
+        val message = saved.last().first
+        assertEquals("yes" to "hmm", message.content to message.thinkingContent)
+        assertEquals(MessageStatus.COMPLETE, message.status)
+        assertEquals(1024 to false, engine.asked.last().second.let { it.maxNewTokens to it.enableThinking })
+    }
+
+    @Test
+    fun aPromptThatIsTooLongIsTriedOnceMoreInASmallerForm() {
+        val tooLong = flowOf<GenerationEvent>(GenerationEvent.Failed(ElvynError.ContextOverflow(9000, 4096)))
+        controller { ask, _ -> if (ask.last().content == "hi") tooLong else part("fits", 1, GenerationFinishReason.MODEL_END_TOKEN) }.apply { startWith(Plan()) }.awaitEnd()
+        assertEquals("fits", saved.last().first.content)
+        assertEquals("smaller than 9000", engine.asked.last().first.last().content)
+
+        val end = controller { _, _ -> tooLong }.apply { startWith(Plan()) }.awaitEnd()
+        assertTrue(end.errorMessage!!.contains("9000"))
+        assertEquals(2, engine.asked.size)
+    }
+
+    @Test
+    fun aFailureInALaterPartKeepsWhatWasWritten() {
+        val parts = ArrayDeque(listOf(part("one", 1, GenerationFinishReason.CONTEXT_LIMIT), flowOf(GenerationEvent.Failed(ElvynError.NativeError(6, "broken")))))
+        assertEquals("broken", controller { _, _ -> parts.removeFirst() }.apply { startWith(Plan()) }.awaitEnd().errorMessage)
+        assertEquals("one" to MessageStatus.INCOMPLETE, saved.last().first.let { it.content to it.status })
+    }
+
+    @Test
+    fun aStopBetweenTwoPartsAlsoStopsTheSecond() {
+        var stop: () -> Unit = {}
+        val plan = object : Plan() {
+            override fun goOn(written: String, full: Boolean) = super.goOn(written, full).also { stop() }
+        }
+        val controller = controller { _, _ -> part("one", 1, GenerationFinishReason.CONTEXT_LIMIT) }
+        stop = { stop = {}; controller.stopTurn(); engine.cancels = 0 }
+        controller.startWith(plan)
+        controller.awaitEnd()
+        assertTrue("the second part was asked for after the Stop", engine.cancels > 0)
+    }
+
+    @Test
+    fun aChatThatIsNearlyFullIsSummedUpAfterTheReply() {
+        val plan = Plan(summaryOf = "hello")
+        val controller = controller { ask, _ -> done(if (ask.last().content == "sum up") "they said hello" else "hello") }
+        controller.startWith(plan)
+        controller.awaitEnd()
+        assertTrue("then it reads ahead as always", engine.reading.await(5, TimeUnit.SECONDS))
+        assertEquals("they said hello", plan.summary)
+        assertEquals("the summary is no message", listOf("hello"), saved.map { it.first.content }.filter { it.isNotEmpty() })
+        engine.finishReading.countDown()
+    }
+
+    @Test
+    fun aNewMessageDoesNotWaitForTheSummary() {
+        val asked = CountDownLatch(1)
+        val never = CompletableDeferred<Unit>()
+        val controller = controller { ask, _ -> if (ask.last().content == "sum up") flow { asked.countDown(); never.await() } else done("hello") }
+        controller.startWith(Plan(summaryOf = "hello"))
+        controller.awaitEnd()
+        assertTrue(asked.await(5, TimeUnit.SECONDS))
+        controller.startWith(Plan())
+        assertEquals(1, engine.cancels)
+        never.complete(Unit)
+        controller.awaitEnd()
+    }
 
     @Test
     fun theNextPromptIsReadWhileNobodyWaits() {
@@ -183,7 +328,10 @@ class GenerationSessionControllerTest {
         controller.startGeneration(
             controller.claimTurn()!!, "conv", null, "user-msg", "m", listOf(PromptTurn("user", "hi")), GenerationSettings(),
             emptyList(), emptyList(),
-        ) { asked.countDown(); closing.await(); next(it) }
+            object : Plan() {
+                override fun next(reply: String): List<PromptTurn>? { asked.countDown(); closing.await(); return super.next(reply) }
+            },
+        )
         assertTrue(asked.await(5, TimeUnit.SECONDS))
         runBlocking {
             val end = async(Dispatchers.Default) { controller.cancelAndAwait() }

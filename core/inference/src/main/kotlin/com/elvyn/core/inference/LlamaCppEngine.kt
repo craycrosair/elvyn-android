@@ -591,7 +591,13 @@ class InferenceCoordinator(
                     engine.unloadModel()
                     _loadedModel.value = null
                 }
-                val result = engine.loadModelConfigured(modelId, filePath, cfg.copy(copyWeights = cfg.copyWeights && fit is ModelFit.Copy))
+                val wanted = cfg.copy(copyWeights = cfg.copyWeights && fit is ModelFit.Copy)
+                var result = engine.loadModelConfigured(modelId, filePath, wanted)
+                var room = wanted.contextLength / 2
+                while (result is ElvynResult.Err && result.error is ElvynError.OutOfMemory && room >= wanted.leastContextLength) {
+                    result = engine.loadModelConfigured(modelId, filePath, wanted.copy(contextLength = room))
+                    room /= 2
+                }
                 if (result is ElvynResult.Ok) {
                     if (runSmokeTest) {
                         var gotAnyEvent = false
@@ -756,7 +762,8 @@ class InferenceCoordinator(
         turns: List<PromptTurn>,
         settings: GenerationSettings,
         chat: String? = null,
-    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings), chat)
+        quiet: Boolean = false, // for the app's own use, so the screen does not say that a reply is written
+    ): Flow<GenerationEvent> = runSerializedStream(engine.generateMessages(turns, settings), chat, quiet)
 
     /**
      * Reads the chat up to the next message while nobody waits, so the reply to that message starts sooner. Nothing is
@@ -780,7 +787,7 @@ class InferenceCoordinator(
     }
 
     /** [source] is made by the caller, not here, because a reply can be stopped from the moment its stream exists. */
-    private fun runSerializedStream(source: Flow<GenerationEvent>, chat: String? = null): Flow<GenerationEvent> = flow {
+    private fun runSerializedStream(source: Flow<GenerationEvent>, chat: String? = null, quiet: Boolean = false): Flow<GenerationEvent> = flow {
         val activeId = _loadedModel.value?.modelId
         if (activeId == null) {
             emit(GenerationEvent.Failed(ElvynError.Validation("No model is loaded. Choose one in Library.")))
@@ -796,7 +803,7 @@ class InferenceCoordinator(
                 // Only the producer runs on the native thread. It blocks inside JNI for the whole reply, so
                 // collecting on the same single thread would deadlock once the channel buffer fills (AUD-001).
                 source.flowOn(dispatcher).collect { event ->
-                    when (event) {
+                    if (!quiet) when (event) {
                         GenerationEvent.PrefillStarted ->
                             transitionTo(InferenceState.PREFILLING, activeId, "Prefilling prompt.")
                         is GenerationEvent.Token ->

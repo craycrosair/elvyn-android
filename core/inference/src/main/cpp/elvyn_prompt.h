@@ -24,6 +24,13 @@ common_chat_prompt render_prompt(
 // the tag that says so.
 bool opens_thinking(const common_chat_prompt &prompt);
 
+// When the last message is the assistant's own, the reply goes on where that text ends. Takes the message out and returns
+// its text, or nothing. Add it to the prompt with add_text, behind kCloseThinking when the template opens the thinking.
+std::string take_begun_reply(std::vector<common_chat_msg> &messages);
+
+// What ends the thinking that the template opened, so that the text of an answer can follow.
+inline constexpr const char *kCloseThinking = "\n</think>\n\n";
+
 struct Photo;
 
 struct PhotoSpan {
@@ -42,6 +49,7 @@ struct Prompt {
     // How many tokens from `from` on, but not beyond `end`, can go into one batch: a photo and text never share one.
     size_t run_length(size_t from, size_t end) const;
     void cut(size_t size); // keeps the first `size` tokens; must not cut a photo
+    void add_text(const llama_vocab *vocab, const std::string &text); // at the end, never read as control tokens
 };
 
 // A photo and the text that stands for it in a message until the prompt is tokenised.

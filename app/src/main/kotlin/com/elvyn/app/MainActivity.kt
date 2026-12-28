@@ -184,7 +184,7 @@ class MainActivity : ComponentActivity() {
 
                 // A dark screen would slow the reply down, and nobody touches the phone while reading along.
                 val view = LocalView.current
-                val replying = state.isGenerating || state.loadingMode != null
+                val replying = state.isBusy
                 DisposableEffect(view, replying) {
                     view.keepScreenOn = replying
                     onDispose { view.keepScreenOn = false }
@@ -315,6 +315,7 @@ class MainActivity : ComponentActivity() {
                                         onSend = viewModel::sendMessage,
                                         onStop = viewModel::stopGeneration,
                                         onRegenerate = viewModel::regenerateLast,
+                                        onGoOn = viewModel::goOnWithLast,
                                         onNewConversation = viewModel::newConversation,
                                         onSelectConversation = viewModel::selectConversation,
                                         onRenameConversation = viewModel::renameConversation,

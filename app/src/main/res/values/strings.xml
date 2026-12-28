@@ -481,10 +481,10 @@
     <string name="the_file_could_not_be_read_back">the file could not be read back correctly. Do not rely on it; choose another place</string>
     <string name="this_reply_was_cancelled_before_it_started">This reply was cancelled before it started.</string>
     <string name="the_reply_could_not_be_stored">The reply could not be stored: %1$s</string>
-    <string name="the_reply_stopped_because_this_chat_is">The reply stopped because this chat is full. Start a new chat to go on.</string>
+    <string name="the_reply_stopped_because_this_chat_is">The reply is longer than the model can hold. Tap Continue for more.</string>
     <string name="the_reply_stopped_because_it_took_too">The reply stopped because it took too long.</string>
     <string name="the_reply_stopped_because_the_phone_is">The reply stopped because the phone is too hot. Let it cool down, then ask for the rest.</string>
-    <string name="the_reply_reached_its_longest_length_ask">The reply reached its longest length. Ask for the next part.</string>
+    <string name="the_reply_reached_its_longest_length_ask">The reply reached its longest length. Tap Continue for more.</string>
     <string name="unexpected_generation_error">Unexpected generation error.</string>
     <string name="the_model_returned_an_empty_reply_tap">The model returned an empty reply. Tap Regenerate to try again.</string>
     <string name="the_reply_reached_its_limit_while_the">The reply reached its limit while the model was still thinking. Raise the output limit in Settings or tap Regenerate.</string>
@@ -530,7 +530,7 @@
     <string name="failed">FAILED</string>
     <string name="cancelled">CANCELLED</string>
     <string name="reached_its_longest_length">Reached its longest length</string>
-    <string name="stopped_because_the_chat_is_full">Stopped because the chat is full</string>
+    <string name="stopped_because_the_chat_is_full">Stopped because it got too long</string>
     <string name="you_stopped_this_reply">You stopped this reply</string>
     <string name="stopped_because_it_took_too_long">Stopped because it took too long</string>
     <string name="stopped_because_the_phone_was_too_hot">Stopped because the phone was too hot</string>
@@ -582,6 +582,14 @@
     <string name="note_bonsai2_2b_q20">A 2B model in the space of a 0.6B one, for phones with 2 or 3 GB. Reads long messages slowly, and is good in English only.</string>
     <string name="lock_coco_pocket_ai">Lock Coco Pocket AI</string>
     <string name="unlock_coco_pocket_ai">Unlock Coco Pocket AI</string>
+    <string name="go_on">Continue</string>
+    <string name="automatic">Automatic</string>
+    <string name="leave_these_empty_and_coco_picks">Leave the memory of the chat and the longest reply empty, and Coco picks them for this phone and model.</string>
+    <string name="reading_your_long_message_part">Your message is long, so Coco reads it in parts: %1$s of %2$s.</string>
+    <string name="coco_read_this_in_parts">Too long to read at once, so Coco read it in %1$s parts and answers from its notes.</string>
+    <string name="coco_read_only_the_first_parts">Very long: Coco read only the first %1$s of %2$s parts. Add it as a document to ask about the rest.</string>
+    <string name="the_long_message_was_not_read_to_its_end">Your long message could not be read to its end. Tap the round arrow to try again.</string>
+    <string name="stopped_because_it_began_to_repeat_itself">Stopped because it began to repeat itself</string>
     <plurals name="project_removed_with_chats">
         <item quantity="one">Removed \'%2$s\' and its chat.</item>
         <item quantity="other">Removed \'%2$s\' and its %1$s chats.</item>

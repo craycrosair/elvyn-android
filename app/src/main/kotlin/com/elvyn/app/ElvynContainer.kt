@@ -41,6 +41,7 @@ import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.OfflinePolicy
+import com.elvyn.core.common.ChatRoom
 import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.ExtraFile
 import com.elvyn.core.common.RiskTier
@@ -382,7 +383,20 @@ class ElvynContainer(
 
     /** Loads [model] and remembers that it did. Used by the screen and by the work of the night. */
     suspend fun loadModel(model: InstalledModel, settings: GenerationSettings, runSmokeTest: Boolean, isRestore: Boolean): ElvynResult<LoadedModelRuntimeInfo> {
-        val config = EngineLoadConfig.fromSettings(settings).copy(copyWeights = mayCopyWeights(model.id), fromStorageBytes = model.metadata?.fromStorageBytes ?: 0L)
+        val fromStorage = model.metadata?.fromStorageBytes ?: 0L
+        val automatic = if (settings.ownContextLength != null) null else ChatRoom.automatic(
+            weights = File(model.filePath).length() - fromStorage,
+            trained = model.metadata?.contextLength,
+            profile = settings.performanceProfile,
+            memory = phoneMemory(),
+            freed = inferenceCoordinator.loadedModel.value?.memoryBytes ?: 0L,
+        )
+        val config = EngineLoadConfig.fromSettings(settings).copy(
+            contextLength = automatic ?: settings.contextLength,
+            leastContextLength = automatic?.coerceAtMost(ChatRoom.SMALLEST) ?: settings.contextLength,
+            copyWeights = mayCopyWeights(model.id),
+            fromStorageBytes = fromStorage,
+        )
         val res = inferenceCoordinator.loadOrSwitchModel(
             modelId = model.id,
             filePath = model.filePath,

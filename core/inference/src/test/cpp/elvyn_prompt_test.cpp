@@ -192,6 +192,26 @@ void test_thinking(const std::string &name, const common_chat_templates *templat
     check(!elvyn::opens_thinking(elvyn::render_prompt(templates, {question}, false)), name, "no thinking when it is off");
 }
 
+// A reply that stopped is continued where its text ends, whatever the model's template does.
+void test_going_on(const std::string &name, const Vocab &v, const common_chat_templates *templates) {
+    Messages messages{msg("system", "You are Coco."), msg("user", "Count.")};
+    const auto rendered = elvyn::render_prompt(templates, messages, false);
+    const elvyn::Prompt before = elvyn::tokenize_prompt(v.vocab, rendered);
+
+    const std::string begun = "One, two, " + hostile_text(v.vocab);
+    messages.push_back(msg("assistant", begun));
+    check(elvyn::take_begun_reply(messages) == begun && messages.size() == 2, name + ": the begun reply is taken out");
+    elvyn::Prompt prompt = elvyn::tokenize_prompt(v.vocab, elvyn::render_prompt(templates, messages, false));
+    prompt.add_text(v.vocab, begun);
+    check(std::equal(before.tokens.begin(), before.tokens.end(), prompt.tokens.begin()) && prompt.tokens.size() > before.tokens.size(),
+          name + ": the prompt is the same up to the reply");
+    check(control_tokens(v.vocab, prompt.tokens) == control_tokens(v.vocab, before.tokens), name + ": a begun reply cannot end its own turn");
+    check(prompt.pos.size() == prompt.tokens.size() + 1 && prompt.pos.back() == static_cast<llama_pos>(prompt.tokens.size()), name + ": positions go on");
+    check(prompt.question_start == before.question_start, name + ": the newest message begins where it did");
+
+    check(elvyn::take_begun_reply(messages).empty() && messages.size() == 2, name + ": a question is not a begun reply");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -231,6 +251,9 @@ int main(int argc, char **argv) {
             test_photos(std::string("Photo in ") + t, v, load(read_file(models + "/templates/" + t + ".jinja")).get());
         }
         test_photos("Photo without a template", qwen, nullptr);
+        test_going_on("Going on, Qwen3.5", qwen, load(read_file(models + "/templates/Qwen3.5-4B.jinja")).get());
+        test_going_on("Going on, Gemma-4", gemma, load(read_file(models + "/templates/google-gemma-4-31B-it.jinja")).get());
+        test_going_on("Going on, no template", qwen, nullptr);
         test_thinking("Qwen3.5", load(read_file(models + "/templates/Qwen3.5-4B.jinja")).get(), true);
         test_thinking("Gemma-4", load(read_file(models + "/templates/google-gemma-4-31B-it.jinja")).get(), false);
     } catch (const std::exception &e) {

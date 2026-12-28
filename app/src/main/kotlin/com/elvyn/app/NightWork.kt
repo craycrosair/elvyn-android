@@ -50,9 +50,9 @@ class NightWork(private val desk: NightDesk) {
                 if (texts.isEmpty()) break
                 val note = desk.note(question, texts) ?: break // then it answers from what it has
                 // Reading on is progress, not another try.
-                question = question.copy(notes = add(question.notes, note), chunksRead = question.chunksRead + texts.size, tries = first.tries)
+                question = question.copy(notes = Notes.add(question.notes, note), chunksRead = question.chunksRead + texts.size, tries = first.tries)
                 if (question.notes.length > MOST_NOTES) {
-                    val shorter = desk.note(question, listOf(OWN_NOTES to question.notes))
+                    val shorter = desk.note(question, listOf(Notes.OWN_NOTES to question.notes))
                     question = question.copy(notes = (shorter ?: question.notes).takeLast(MOST_NOTES))
                 }
                 desk.save(question)
@@ -69,15 +69,8 @@ class NightWork(private val desk: NightDesk) {
         return desk.questions().isNotEmpty()
     }
 
-    private fun add(notes: String, note: String): String =
-        if (note.isBlank() || note.trim().trimEnd('.').equals(NOTHING, ignoreCase = true)) notes else "$notes\n$note".trim()
-
     companion object {
         const val MOST_TRIES = 3
-
-        /** What the model writes when a text says nothing about the question. */
-        const val NOTHING = "NOTHING"
-        const val OWN_NOTES = "Your own notes so far"
 
         /** About 1,500 tokens, which also fits the smallest context beside a long answer. */
         const val PARTS_AT_ONCE = 5

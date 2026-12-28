@@ -1,10 +1,10 @@
 package com.elvyn.app.selftest
 
-import android.os.SystemClock
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -17,7 +17,9 @@ import com.elvyn.app.ModelSharing
 import com.elvyn.app.Photos
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.DocumentParseStatus
+import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.MemoryLayer
+import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.models.ModelCatalog
@@ -276,6 +278,17 @@ class SelfTestActivity : ComponentActivity() {
             check(reply.status == MessageStatus.CANCELLED && reply.content.length > 20) { "${reply.status}: ${reply.content}" }
             "$ms ms"
         }
+        step("Continue goes on with a stopped reply in the same message") {
+            val stopped = lastReply()
+            await(20) { !it.isBusy }
+            ui { vm.goOnWithLast() }
+            await(20) { it.isGenerating }
+            await(300) { !it.isGenerating }
+            val longer = lastReply()
+            check(longer.id == stopped.id && longer.content.startsWith(stopped.content.trim())) { "'${stopped.content.takeLast(40)}' became '${longer.content.take(stopped.content.length + 40).takeLast(80)}'" }
+            check(longer.content.length > stopped.content.length + 20) { longer.content }
+            "${stopped.content.length} characters became ${longer.content.length}"
+        }
         step("Stop works before the first word") {
             send("Write another long poem about mountains.")
             val ms = stopAndMeasure()
@@ -317,18 +330,80 @@ class SelfTestActivity : ComponentActivity() {
             check(questions() == before) { "$before questions became ${questions()}" }
             check(lastReply().id != old && state.messages.none { it.id == old }) { "the old answer is still in the chat" }
         }
-        step("a message that is too long says so") {
-            send((1..6000).joinToString(" ") { "word$it" }, starts = false)
-            await(120) { !it.isGenerating && it.errorBanner != null }
-            check(lastReply().status == MessageStatus.ERROR) { lastReply().status.name }
-            state.errorBanner.orEmpty()
+        step("a message that is too long to read at once is read in parts") {
+            val shelves = (1..110).joinToString(" ") { "Shelf $it holds ${if (it == 77) "the golden key" else "old letters"}." }
+            send("$shelves What does shelf 77 hold?", starts = false)
+            val parts = await(120) { it.reading != null }.reading!!.parts
+            await(600) { it.reading == null && !it.isBusy && it.messages.last().role == MessageRole.ASSISTANT }
+            val question = state.messages.last { it.role == MessageRole.USER }
+            val notes = question.attachments.single { it.kind == MessageAttachment.NOTES }
+            check(parts >= 2 && notes.displayName == "$parts/$parts") { notes.displayName }
+            check(lastReply().status == MessageStatus.COMPLETE || lastReply().status == MessageStatus.INCOMPLETE) { "${lastReply().status}: ${lastReply().content}" }
+            check(state.errorBanner?.contains("too long") != true) { state.errorBanner.orEmpty() }
+            "$parts parts, notes '${notes.preview.take(80).replace('\n', ' ')}', answer '${lastReply().content.take(80).replace('\n', ' ')}'"
         }
+        sizes()
         step("this chat may now give a reply that outlasts leaving the app") {
             // The script asks for it on the screen. 300 tokens were written before it had pressed Home.
             withContext(Dispatchers.IO) {
                 val chat = checkNotNull(container.repository.getConversation(checkNotNull(state.activeConversationId)))
                 check(container.repository.upsertConversation(chat.copy(generationSettings = chat.generationSettings.copy(maxNewTokens = 1200))).isOk)
             }
+            "ok"
+        }
+    }
+
+    /** Leaves the chat, the settings and the model as they were. */
+    private suspend fun sizes() {
+        val chat = checkNotNull(state.activeConversationId)
+        val before = state.defaultSettings
+        val model = state.installedModels.first { it.id == MODEL }
+        suspend fun load(settings: GenerationSettings): Int {
+            await(60) { !container.generationController.isBusyNow }
+            ui { vm.clearBanners(); vm.loadModel(model, settings) }
+            await(120) { it.defaultSettings == settings || it.errorBanner != null }.let { check(it.errorBanner == null) { it.errorBanner!! } }
+            return checkNotNull(state.loadedModel).contextLength
+        }
+        step("the app picks the size of the chat for this phone") {
+            val picked = load(before.withLimits(context = null, reply = null))
+            val memory = container.phoneMemory()
+            check(picked >= 2048) { "$picked" }
+            "$picked tokens with ${memory.total / 1_048_576} MiB of memory, ${memory.available / 1_048_576} free, the app takes ${container.inferenceCoordinator.currentRssMb()} MiB"
+        }
+        step("a reply that is longer than the model can hold goes on by itself") {
+            val size = load(before.withLimits(context = 512, reply = 1500))
+            var longest = 0
+            for (question in listOf("Write a long story about a lighthouse keeper. Use many paragraphs.", "Tell me a long tale about a keeper of a lighthouse. Use many paragraphs.", "Explain in ten paragraphs how a lighthouse and its keeper work.")) {
+                ui { vm.newConversation() }
+                await(10) { it.messages.isEmpty() }
+                send(question)
+                await(600) { !it.isGenerating }
+                longest = lastReply().tokenStats?.decodeTokens ?: 0
+                check(lastReply().status == MessageStatus.COMPLETE || lastReply().status == MessageStatus.INCOMPLETE) { "${lastReply().status}: ${lastReply().content}" }
+                if (longest > size) break
+            }
+            check(longest > size) { "$longest tokens with room for $size: ${state.errorBanner} ${lastReply().content}" }
+            check(state.messages.size == 2) { "${state.messages.size} messages" }
+            Log.i(TAG, "LONG REPLY ${lastReply().content.replace('\n', ' ').takeLast(1500)}")
+            "$longest tokens with room for $size, ${lastReply().status} ${lastReply().generationDiagnostics?.finishReason}"
+        }
+        step("the model sums up a chat that got too long for it") {
+            val id = checkNotNull(state.activeConversationId)
+            var summary: String? = null
+            for (second in 1..120) {
+                summary = withContext(Dispatchers.IO) { container.repository.getConversation(id)?.rollingSummary }
+                if (summary != null) break
+                delay(1000)
+            }
+            send("What was this about? Answer in one sentence.")
+            await(300) { !it.isGenerating }
+            check(lastReply().status == MessageStatus.COMPLETE) { "${lastReply().status}: ${lastReply().content}" }
+            "${checkNotNull(summary) { "no summary was written" }.take(300)} / ${lastReply().content.take(120)}"
+        }
+        step("the chat from before goes on") {
+            load(before)
+            ui { vm.selectConversation(chat) }
+            await(20) { it.activeConversationId == chat && it.messages.isNotEmpty() }
             "ok"
         }
     }

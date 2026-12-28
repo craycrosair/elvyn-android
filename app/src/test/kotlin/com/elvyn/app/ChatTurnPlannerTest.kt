@@ -44,6 +44,7 @@ class ChatTurnPlannerTest {
                 message("a3", MessageRole.ASSISTANT, "Native error", MessageStatus.ERROR),
                 message("a4", MessageRole.ASSISTANT, "", MessageStatus.STREAMING),
             ),
+            context = 4096,
         )
         assertEquals(listOf(PromptTurn("user", "first question"), PromptTurn("assistant", "half an ans"), PromptTurn("user", "second question")), history)
     }

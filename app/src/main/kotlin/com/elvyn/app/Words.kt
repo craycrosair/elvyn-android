@@ -85,6 +85,7 @@ internal fun endedEarly(reason: GenerationFinishReason?): String? = when (reason
     GenerationFinishReason.CANCELLED -> say(R.string.you_stopped_this_reply)
     GenerationFinishReason.TIMEOUT -> say(R.string.stopped_because_it_took_too_long)
     GenerationFinishReason.TOO_HOT -> say(R.string.stopped_because_the_phone_was_too_hot)
+    GenerationFinishReason.REPEATING -> say(R.string.stopped_because_it_began_to_repeat_itself)
     GenerationFinishReason.NATIVE_ERROR -> say(R.string.stopped_by_an_error)
 }
 

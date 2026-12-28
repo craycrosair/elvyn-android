@@ -70,7 +70,10 @@ sealed interface ModelFit {
          */
         fun needed(weights: Long, contextLength: Int): Long = weights + besidesWeights(contextLength)
 
-        private fun besidesWeights(contextLength: Int): Long = BASE + contextLength / 1024 * PER_1024_TOKENS
+        private fun besidesWeights(contextLength: Int): Long = BASE + chatMemory(contextLength)
+
+        /** What the engine sets aside for a chat of this size. */
+        internal fun chatMemory(contextLength: Int): Long = contextLength / 1024 * PER_1024_TOKENS
 
         /** Whether the model can be loaded right now. [freed] is what unloading the current model gives back. */
         fun check(weights: Long, contextLength: Int, memory: PhoneMemory, freed: Long = 0): ModelFit {
@@ -85,7 +88,7 @@ sealed interface ModelFit {
             if (needed <= most) return FileOnly
             return TooBig(
                 "This model needs about ${gib(needed)} GB of memory, and this phone can give it about ${gib(most)} GB. " +
-                    "Pick a smaller model or a shorter context.",
+                    if (contextLength > 4096) "Pick a smaller model, or a smaller memory of the chat in Settings." else "Pick a smaller model.",
             )
         }
 

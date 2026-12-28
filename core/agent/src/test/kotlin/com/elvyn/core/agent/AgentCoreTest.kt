@@ -232,22 +232,4 @@ class AgentCoreTest {
         ).turns.size
         assertTrue(length(photo = true) < length(photo = false))
     }
-
-    @Test
-    fun historyStartMovesInStepsAndStaysInsideTheBudget() {
-        val short = List(40) { 10 }
-        val starts = (1..40).map { HistoryWindow.firstKept(short.take(it), budget = 100_000) }
-        for ((i, first) in starts.withIndex()) {
-            val kept = i + 1 - first
-            assertTrue("kept $kept of ${i + 1}", kept >= minOf(12, i + 1) && kept <= HistoryWindow.MAX_MESSAGES)
-        }
-        assertEquals("the start moves only every ${HistoryWindow.STEP} messages", 0, starts.count { it % HistoryWindow.STEP != 0 })
-
-        val long = List(30) { 500 }
-        val first = HistoryWindow.firstKept(long, budget = 2900)
-        assertTrue(long.drop(first).sum() <= 2900)
-        assertTrue(first < long.size)
-        assertEquals(1, HistoryWindow.firstKept(listOf(5000), budget = 100))
-        assertEquals(0, HistoryWindow.firstKept(emptyList(), budget = 100))
-    }
 }

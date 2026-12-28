@@ -123,4 +123,12 @@ class NativeReplyStreamTest {
         async { nativeReplyStream(first, numbers, GenerationSettings(), FakeNative(pieces = listOf("a"))).toList() }.await()
         assertFalse(numbers.isStopped(second))
     }
+
+    @Test
+    fun aModelThatOnlyRepeatsItselfIsStopped() {
+        val native = FakeNative(pieces = listOf("Sure. ") + List(1_000) { "and so on, " })
+        val done = events(native).last() as GenerationEvent.Completed
+        assertEquals("Sure. and so on,", done.fullText)
+        assertEquals(GenerationFinishReason.REPEATING, done.finishReason)
+    }
 }

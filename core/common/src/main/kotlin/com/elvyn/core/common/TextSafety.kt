@@ -113,13 +113,52 @@ object TextSafety {
     fun estimateTokens(text: String): Int {
         if (text.isEmpty()) return 0
         var quarters = 0L
-        for (c in text) {
-            quarters += when (c) {
-                in 'a'..'z', in 'A'..'Z', ' ', '\n' -> 1
-                in '\u0900'..'\u109F', in '\u1780'..'\u17FF' -> 8
-                else -> 4
-            }
-        }
+        for (c in text) quarters += quartersOf(c)
         return ((quarters + 3) / 4).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
+
+    private fun quartersOf(c: Char): Int = when (c) {
+        in 'a'..'z', in 'A'..'Z', ' ', '\n' -> 1
+        in '\u0900'..'\u109F', in '\u1780'..'\u17FF' -> 8
+        else -> 4
+    }
+
+    /** The first [tokens] of [text] by [estimateTokens], cut between two words where one is near. */
+    fun firstTokens(text: String, tokens: Int): String {
+        val end = lengthOf(tokens, text.indices, text)
+        if (end == text.length) return text
+        val space = text.lastIndexOfAny(charArrayOf(' ', '\n'), end)
+        return text.substring(0, if (space > end - NEAR) space else end.minusSplitPair(text)).trimEnd()
+    }
+
+    /** The last [tokens] of [text], from the start of a line or word where one is near. */
+    fun lastTokens(text: String, tokens: Int): String {
+        val start = text.length - lengthOf(tokens, text.indices.reversed(), text)
+        if (start == 0) return text
+        val line = text.indexOf('\n', start).takeIf { it in 0 until start + NEAR }
+        val at = line ?: text.indexOf(' ', start).takeIf { it in 0 until start + NEAR } ?: start.minusSplitPair(text)
+        return text.substring(at).trimStart()
+    }
+
+    /** The beginning and the end of a text that is longer than [tokens]. */
+    fun shortened(text: String, tokens: Int): String =
+        if (estimateTokens(text) <= tokens) text
+        else firstTokens(text, tokens * 3 / 5) + "\n(The middle of this text was left out here.)\n" + lastTokens(text, tokens * 2 / 5)
+
+    private fun lengthOf(tokens: Int, order: IntProgression, text: String): Int {
+        val most = tokens.coerceAtLeast(0) * 4L
+        var quarters = 0L
+        var length = 0
+        for (i in order) {
+            quarters += quartersOf(text[i])
+            if (quarters > most) break
+            length++
+        }
+        return length
+    }
+
+    /** Never between the two halves of an emoji. */
+    private fun Int.minusSplitPair(text: String): Int = if (this in 1 until text.length && text[this].isLowSurrogate() && text[this - 1].isHighSurrogate()) this - 1 else this
+
+    private const val NEAR = 200
 }

@@ -212,6 +212,12 @@ class ElvynDatabaseRepository(
         PersistenceReceipt("CONVERSATION", conversationId, 1, "RENAMED", now)
     }
 
+    /** What the model wrote about the chat for later (`ChatSummaries`). Not a change that the user made, so the chat keeps its place in the list. */
+    fun setRollingSummary(conversationId: String, summary: String): ElvynResult<Unit> = dbCall {
+        db.update("conversations", ContentValues().apply { put("rolling_summary", summary) }, "id = ?", arrayOf(conversationId))
+        Unit
+    }
+
     fun setConversationArchived(conversationId: String, archived: Boolean): ElvynResult<PersistenceReceipt> = dbCall {
         val now = clock.nowMs()
         val cv = ContentValues().apply {
