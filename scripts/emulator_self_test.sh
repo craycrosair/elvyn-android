@@ -19,7 +19,8 @@ grep -q "^OK (" "$OUT/sqlcipher.txt" || result=1
 
 run_phase() { # name, seconds
     adb logcat -c
-    adb shell am start -W -n "$PKG/com.elvyn.app.selftest.SelfTestActivity" --es phase "$1" > /dev/null
+    # Without --activity-clear-task Android only shows the test of an earlier phase again while the app still runs.
+    adb shell am start -W --activity-clear-task -n "$PKG/com.elvyn.app.selftest.SelfTestActivity" --es phase "$1" > /dev/null
     local waited=0
     until adb logcat -d -s "$TAG:*" | grep -q "DONE phase=$1"; do
         sleep 5; waited=$((waited + 5))
