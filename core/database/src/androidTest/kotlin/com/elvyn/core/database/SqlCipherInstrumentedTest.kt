@@ -12,6 +12,7 @@ import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
+import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.RiskTier
@@ -279,6 +280,44 @@ class SqlCipherInstrumentedTest {
         assertTrue(repo.decideApproval("new", ApprovalStatus.APPROVED, 3))
         assertFalse("One answer only", repo.decideApproval("new", ApprovalStatus.REJECTED, 4))
         assertEquals("ok", repo.integrityCheck().getOrNull())
+    }
+
+    /** A phone on version 3 keeps its chats, and can then store photos that go with their message. */
+    @Test
+    fun migratesVersion3AndStoresPhotosWithTheirMessage() {
+        ctx = ApplicationProvider.getApplicationContext()
+        ElvynDatabaseHelper.ensureLoaded()
+        val key = ByteArray(32) { 29 }
+        val dbPath = ctx.getDatabasePath(testDbName).apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(dbPath, key.copyOf(), null, null, null).use { v3 ->
+            ElvynSchema.V1_STATEMENTS.forEach { v3.execSQL(it) }
+            ElvynSchema.V2_TO_V3_MIGRATION.forEach { v3.execSQL(it) }
+            v3.execSQL("INSERT INTO conversations(id,title,generation_settings_json,created_at_ms,updated_at_ms) VALUES ('c1','V3 chat','{}',1,1)")
+            v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m1','c1','USER','lighthouse one','COMPLETE',1)")
+            v3.execSQL("INSERT INTO messages(id,conversation_id,role,content,status,created_at_ms) VALUES ('m2','c1','ASSISTANT','lighthouse two','COMPLETE',2)")
+            v3.version = 3
+        }
+
+        helper = ElvynDatabaseHelper(ctx, key.copyOf(), testDbName)
+        val repo = ElvynDatabaseRepository(helper!!)
+        assertEquals(ElvynSchema.SCHEMA_VERSION, helper!!.writableDatabase.version)
+        assertEquals(listOf("m1", "m2"), repo.listMessages("c1").map { it.id })
+        assertEquals(setOf("m1", "m2"), repo.searchMessages("lighthouse", null).map { it.message.id }.toSet())
+
+        val photo = ByteArray(300_000) { (it * 31).toByte() }
+        val question = ChatMessage(
+            "m3", "c1", null, "m2", MessageRole.USER, "What is this?", createdAtMs = 3,
+            attachments = listOf(MessageAttachment("p1", MessageAttachment.PHOTO, "Photo")),
+        )
+        assertTrue(repo.insertQuestion(question, mapOf("p1" to photo)).isOk)
+        assertEquals(listOf("p1"), repo.listMessages("c1").last().photoIds)
+        assertTrue(photo.contentEquals(repo.getPhoto("p1")))
+        assertTrue("Storing the message again must not drop its photo", repo.insertMessage(question.copy(content = "What was this?")).isOk)
+        assertTrue(photo.contentEquals(repo.getPhoto("p1")))
+        assertEquals("ok", repo.integrityCheck().getOrNull())
+
+        assertTrue(repo.deleteConversation("c1").isOk)
+        assertEquals("A deleted chat leaves no photo behind", null, repo.getPhoto("p1"))
     }
 
     /** AUD-015: a late read used to create a new database with an all-zero key. */

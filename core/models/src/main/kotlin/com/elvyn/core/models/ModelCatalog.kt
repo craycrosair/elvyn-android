@@ -2,6 +2,7 @@ package com.elvyn.core.models
 
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelCategory
+import com.elvyn.core.common.PhotoReader
 
 /**
  * Curated candidate model catalog verified directly against Hugging Face API on 2026-12-26.
@@ -12,6 +13,23 @@ import com.elvyn.core.common.ModelCategory
  * models report as catalog SHA-256 verified until loaded and tested on this hardware.
  */
 object ModelCatalog {
+    /** Also fits the uncensored version, which has the same parts for seeing. */
+    private val QWEN35_4B_EYES = PhotoReader(
+        id = "qwen35-4b",
+        sourceRepo = "ggml-org/Qwen3.5-4B-GGUF",
+        downloadUrl = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/mmproj-Qwen3.5-4B-Q8_0.gguf",
+        expectedSizeBytes = 366_894_560L,
+        expectedSha256 = "5a5ba634d46f9888599963bfc52194eadf099e1efdbee46d71957d911cf62654",
+    )
+
+    private val GEMMA4_E2B_EYES = PhotoReader(
+        id = "gemma4-e2b",
+        sourceRepo = "ggml-org/gemma-4-E2B-it-GGUF",
+        downloadUrl = "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/mmproj-gemma-4-E2B-it-Q8_0.gguf",
+        expectedSizeBytes = 557_368_096L,
+        expectedSha256 = "042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429",
+    )
+
     val entries: List<ModelCatalogEntry> = listOf(
         ModelCatalogEntry(
             id = "qwen3-06b-q4km",
@@ -264,6 +282,7 @@ object ModelCatalog {
             supportsThinkingTags = true,
             category = ModelCategory.EVERYDAY,
             verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+            photoReader = QWEN35_4B_EYES,
         ),
         ModelCatalogEntry(
             id = "granite41-3b-q4km",
@@ -306,6 +325,7 @@ object ModelCatalog {
             supportsThinkingTags = true,
             category = ModelCategory.LESS_RESTRICTIVE,
             verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
+            photoReader = QWEN35_4B_EYES,
         ),
         ModelCatalogEntry(
             id = "ling3-tiny-q4km",
@@ -369,6 +389,7 @@ object ModelCatalog {
             category = ModelCategory.EVERYDAY,
             verificationNote = "HF LFS SHA-256 digest recorded at a pinned revision; load on device to complete native verification.",
             fromStorageBytes = 1_614_807_040L,
+            photoReader = GEMMA4_E2B_EYES,
         ),
         ModelCatalogEntry(
             id = "bonsai2-2b-q20",

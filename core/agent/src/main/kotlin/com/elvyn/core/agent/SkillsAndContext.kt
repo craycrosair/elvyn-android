@@ -3,6 +3,7 @@ package com.elvyn.core.agent
 import com.elvyn.core.common.DocumentCitation
 import com.elvyn.core.common.MemoryRetrievalHit
 import com.elvyn.core.common.PersonaMood
+import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.SkillDetail
 import com.elvyn.core.common.SkillManifest
 import com.elvyn.core.common.TextSafety
@@ -92,7 +93,7 @@ data class AssembledContext(
     val usedCitations: List<DocumentCitation>,
     val activeSkills: List<SkillManifest>,
     val estimatedPromptTokens: Int,
-    val turns: List<Pair<String, String>> = emptyList(),
+    val turns: List<PromptTurn> = emptyList(),
 )
 
 /**
@@ -138,13 +139,14 @@ object ContextAssembler {
         docCitations: List<DocumentCitation>,
         activeSkills: List<SkillDetail>,
         rollingSummary: String?,
-        recentMessages: List<Pair<String, String>>, // (role, content), the whole chat so far
+        recentMessages: List<PromptTurn>, // the whole chat so far
         contextLimitTokens: Int = 4096,
         reservedOutputTokens: Int = 512,
         systemOverride: String? = null,
         mood: PersonaMood = PersonaMood.IDLE,
         modeInstructions: String? = null,
         pinnedMemoryBlock: String = "",
+        photos: List<String> = emptyList(), // of this message
     ): AssembledContext {
         val promptBudget = (contextLimitTokens - reservedOutputTokens - 128).coerceAtLeast(512)
         // Nothing chosen for this one message may go in here: it would make the model read the whole chat again.
@@ -214,12 +216,13 @@ object ContextAssembler {
         val question = if (forThisMessage.isEmpty()) userMessage else "$forThisMessage\n\nMessage from the user:\n$userMessage"
 
         val sysTokens = TextSafety.estimateTokens(sys)
-        val questionTokens = TextSafety.estimateTokens(question)
+        val questionTokens = TextSafety.estimateTokens(question) + photos.size * PHOTO_TOKENS
+        val chat = withoutOldPhotos(recentMessages, MOST_PHOTOS - photos.size)
         val historyBudget = (promptBudget - sysTokens - questionTokens).coerceAtLeast(0)
-        val keptHistory = recentMessages.drop(
-            HistoryWindow.firstKept(recentMessages.map { TextSafety.estimateTokens("${it.first}: ${it.second}") }, historyBudget),
+        val keptHistory = chat.drop(
+            HistoryWindow.firstKept(chat.map { TextSafety.estimateTokens("${it.role}: ${it.content}") + it.photos.size * PHOTO_TOKENS }, historyBudget),
         )
-        val historyBlock = keptHistory.joinToString("\n\n") { (role, content) -> "${role.uppercase()}: $content" }
+        val historyBlock = keptHistory.joinToString("\n\n") { "${it.role.uppercase()}: ${it.content}" }
 
         val finalUser = if (historyBlock.isBlank()) {
             question
@@ -229,16 +232,16 @@ object ContextAssembler {
 
         val totalEst = sysTokens + TextSafety.estimateTokens(finalUser)
         val structuredTurns = buildList {
-            if (sys.isNotBlank()) add("system" to sys)
-            for ((role, content) in keptHistory) {
-                val cleanRole = when (role.lowercase()) {
+            if (sys.isNotBlank()) add(PromptTurn("system", sys))
+            for (turn in keptHistory) {
+                val cleanRole = when (turn.role.lowercase()) {
                     "assistant" -> "assistant"
                     "system" -> "system"
                     else -> "user"
                 }
-                add(cleanRole to content)
+                add(turn.copy(role = cleanRole))
             }
-            add("user" to question)
+            add(PromptTurn("user", question, photos))
         }
         return AssembledContext(
             systemPrompt = sys,
@@ -250,4 +253,21 @@ object ContextAssembler {
             turns = structuredTurns,
         )
     }
+
+    /** The model remembers what it said about an older photo, but the photo itself would crowd out the chat. */
+    private fun withoutOldPhotos(chat: List<PromptTurn>, room: Int): List<PromptTurn> {
+        var left = room.coerceAtLeast(0)
+        return chat.asReversed().map { turn ->
+            val kept = turn.photos.takeLast(left)
+            left -= kept.size
+            if (kept.size == turn.photos.size) turn else turn.copy(content = "$OLD_PHOTO\n${turn.content}", photos = kept)
+        }.asReversed()
+    }
+
+    /** In one prompt. The engine keeps twice as many. */
+    const val MOST_PHOTOS = 4
+
+    /** About what a photo takes with the models of the catalog, in tokens. */
+    const val PHOTO_TOKENS = 300
+    private const val OLD_PHOTO = "(An older photo was here. You can no longer see it.)"
 }

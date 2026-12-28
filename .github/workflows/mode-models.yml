@@ -8,6 +8,8 @@ on:
       - core/models/src/main/kotlin/com/elvyn/core/models/WorkModes.kt
       - core/inference/src/main/cpp/elvyn_prompt.cpp
       - core/inference/src/main/cpp/elvyn_prompt_cache.cpp
+      - core/inference/src/main/cpp/elvyn_photos.cpp
+      - core/inference/src/main/cpp/elvyn_photo_reader.cpp
       - core/inference/src/main/cpp/elvyn_cores.cpp
       - core/inference/src/main/cpp/elvyn_cpu.cpp
       - core/inference/src/main/cpp/elvyn_sampler.cpp

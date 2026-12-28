@@ -1,10 +1,14 @@
 package com.elvyn.app
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +114,12 @@ fun ChatScreen(
     onForkMessage: (String) -> Unit,
     onSearchMessages: (String) -> Unit,
     onImportDocument: (Uri) -> Unit,
+    mayAddPhoto: () -> Boolean,
+    onAddPhoto: (uri: Uri, fromCamera: Boolean) -> Unit,
+    onRemovePhoto: (String) -> Unit,
+    loadPhoto: suspend (String) -> ByteArray?,
+    onDownloadPhotoReader: (Sight.NeedsReader) -> Unit,
+    onDismissPhotoReader: () -> Unit,
     onLoadModel: (InstalledModel, GenerationSettings?) -> Unit,
     onUnloadModel: () -> Unit,
     onChooseMode: (WorkMode?) -> Unit,
@@ -129,6 +141,11 @@ fun ChatScreen(
     var liveStreamingThinking by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    var showAttachMenu by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let { onAddPhoto(it, false) } }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        if (taken) onAddPhoto(Photos.cameraUri(context), true) else Photos.deleteCameraPicture(context)
+    }
 
     val isStreamingHere = state.isGenerating &&
         (state.streamingConversationId == null || state.streamingConversationId == state.activeConversationId)
@@ -337,6 +354,7 @@ fun ChatScreen(
                         modelNameLookup = { id ->
                             id?.let { mId -> state.installedModels.find { it.id == mId }?.displayName ?: mId }
                         },
+                        loadPhoto = loadPhoto,
                         onCopy = { copyText(context, msg.content) },
                         onFork = { onForkMessage(msg.id) },
                     )
@@ -406,6 +424,8 @@ fun ChatScreen(
             }
         }
 
+        DraftPhotoRow(state.draftPhotos, onRemovePhoto)
+
         // Clean multi-line ChatGPT/Claude-inspired composer using readable natural typography
         Row(
             modifier = Modifier
@@ -424,11 +444,33 @@ fun ChatScreen(
                     .size(40.dp)
                     .clip(CircleShape)
                     .background(Elvyn.SurfaceHigh)
-                    .clickable(role = Role.Button) { docPicker.launch(arrayOf("*/*")) }
-                    .semantics { contentDescription = "Attach document" },
+                    .clickable(role = Role.Button) { showAttachMenu = true }
+                    .semantics { contentDescription = "Attach a photo or document" },
                 contentAlignment = Alignment.Center,
             ) {
-                GlyphIcon(Glyph.DOC, Elvyn.Accent, size = 18.dp)
+                GlyphIcon(Glyph.PLUS, Elvyn.Accent, size = 18.dp)
+                DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }, containerColor = Elvyn.SurfaceHigh) {
+                    AttachItem("Photo") {
+                        showAttachMenu = false
+                        if (mayAddPhoto()) photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                    if (remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }) {
+                        AttachItem("Take a photo") {
+                            showAttachMenu = false
+                            if (mayAddPhoto()) {
+                                try {
+                                    camera.launch(Photos.cameraUri(context))
+                                } catch (_: ActivityNotFoundException) {
+                                    Toast.makeText(context, "No camera app found.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                    AttachItem("Document") {
+                        showAttachMenu = false
+                        docPicker.launch(arrayOf("*/*"))
+                    }
+                }
             }
             Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(horizontal = 4.dp, vertical = 6.dp)) {
                 if (input.isEmpty()) {
@@ -449,7 +491,7 @@ fun ChatScreen(
                     cursorBrush = SolidColor(Elvyn.Accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
-                        if (input.isNotBlank()) onSend(input)
+                        if (input.isNotBlank() || state.draftPhotos.isNotEmpty()) onSend(input)
                     }),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message for Elvyn" },
                 )
@@ -467,7 +509,7 @@ fun ChatScreen(
                     GlyphIcon(Glyph.RETRY, Elvyn.Accent, size = 18.dp)
                 }
             }
-            val canSend = input.isNotBlank() && !state.isGenerating && state.loadingMode == null
+            val canSend = (input.isNotBlank() || state.draftPhotos.isNotEmpty()) && !state.isGenerating && state.loadingMode == null
             Box(
                 Modifier
                     .size(40.dp)
@@ -721,6 +763,10 @@ fun ChatScreen(
                 Spacer(Modifier.size(16.dp))
             }
         }
+    }
+
+    state.photoReaderRequest?.let { wanted ->
+        PhotoReaderDialog(wanted, onConfirm = { onDownloadPhotoReader(wanted) }, onDismiss = onDismissPhotoReader)
     }
 
     state.modeDownloadRequest?.let { entry ->
@@ -1002,9 +1048,15 @@ private fun HeaderIconButton(
 }
 
 @Composable
+private fun AttachItem(label: String, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(label, color = Elvyn.Text) }, onClick = onClick)
+}
+
+@Composable
 private fun ChatMessageItem(
     message: ChatMessage,
     modelNameLookup: (String?) -> String?,
+    loadPhoto: suspend (String) -> ByteArray?,
     onCopy: () -> Unit,
     onFork: () -> Unit,
 ) {
@@ -1023,6 +1075,7 @@ private fun ChatMessageItem(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                message.photoIds.forEachIndexed { index, id -> MessagePhoto(id, index + 1, loadPhoto) }
                 Text(message.content, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Elvyn.Text)
                 if (message.memoryReceipts.isNotEmpty()) {
                     Text(

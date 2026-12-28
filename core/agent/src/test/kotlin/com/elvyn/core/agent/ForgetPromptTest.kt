@@ -11,6 +11,7 @@ import com.elvyn.core.common.MemoryScope
 import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.PersistenceReceipt
+import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.memory.ForgetMatcher
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
@@ -30,24 +31,24 @@ class ForgetPromptTest {
         // One sentence is saved twice: as a fact, found by search, and as a pinned identity memory.
         engine.processTurnTier0("Remember that I live in Kochi", "CONVERSATION_MESSAGE", "m1", null)
         val before = prompt("Where do I live?")
-        assertTrue("pinned block", before.first().second.contains("Kochi"))
-        assertTrue("newest message", before.last().second.contains("Kochi"))
+        assertTrue("pinned block", before.first().content.contains("Kochi"))
+        assertTrue("newest message", before.last().content.contains("Kochi"))
 
         engine.processTurnTier0("Forget that I live in Kochi", "CONVERSATION_MESSAGE", "m2", null)
         val request = store.records.values.single { it.isForgetRequest }
         val stillThere = prompt("Where do I live?")
-        assertEquals("an open request changes nothing and is never read itself", 2, stillThere.sumOf { it.second.split("Kochi").size - 1 })
+        assertEquals("an open request changes nothing and is never read itself", 2, stillThere.sumOf { it.content.split("Kochi").size - 1 })
 
         val ticked = ForgetMatcher.find(request, store.listAll()).filter { it.identicalWording }.map { it.memory.id }.toSet()
         assertTrue(engine.confirmForget(request.id, ticked).isOk)
 
         val after = prompt("Where do I live?")
-        assertFalse(after.any { it.second.contains("Kochi") })
-        assertEquals("nothing extra is left around the question", "Where do I live?", after.last().second)
+        assertFalse(after.any { it.content.contains("Kochi") })
+        assertEquals("nothing extra is left around the question", "Where do I live?", after.last().content)
     }
 
     /** Splits the hits the way MainViewModel does. */
-    private fun prompt(question: String): List<Pair<String, String>> {
+    private fun prompt(question: String): List<PromptTurn> {
         val hits = engine.retrieveForContext(question, projectId = null).first
         val (pinned, relevant) = hits.partition { it.matchedBy == "PINNED_IDENTITY" }
         return ContextAssembler.assemble(

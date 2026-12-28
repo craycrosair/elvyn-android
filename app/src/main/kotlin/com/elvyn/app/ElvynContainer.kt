@@ -23,8 +23,10 @@ import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.LastExit
 import com.elvyn.core.common.NetworkPurpose
+import com.elvyn.core.models.GgufMetadataParser
 import com.elvyn.core.models.ModelCatalog
 import com.elvyn.core.models.TransferProgress
+import java.io.File
 import java.net.MalformedURLException
 import java.net.URL
 import com.elvyn.core.common.ElvynResult
@@ -35,6 +37,7 @@ import com.elvyn.core.common.MemorySource
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.OfflinePolicy
 import com.elvyn.core.common.PhoneMemory
+import com.elvyn.core.common.PhotoReader
 import com.elvyn.core.common.RiskTier
 import com.elvyn.core.common.RuntimeMemorySnapshot
 import com.elvyn.core.common.SystemClock
@@ -46,6 +49,8 @@ import com.elvyn.core.database.ElvynDatabaseRepository
 import com.elvyn.core.documents.LocalDocumentParser
 import com.elvyn.core.inference.InferenceCoordinator
 import com.elvyn.core.inference.LlamaCppEngine
+import com.elvyn.core.inference.PhotoPixels
+import com.elvyn.core.inference.PhotoSource
 import com.elvyn.core.memory.MemoryEngine
 import com.elvyn.core.memory.MemoryStore
 import com.elvyn.core.models.ModelStorageManager
@@ -82,9 +87,32 @@ class ElvynContainer(
     )
     private val networkGate = OfflineNetworkGate(offlinePolicy)
 
+    /** A photo reader is of no use without a model that reads with it. */
+    fun deleteUnusedPhotoReaders() {
+        val used = repository.listInstalledModels().mapNotNull { it.catalogId?.let(ModelCatalog::findById)?.photoReader?.id }
+        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { it.id !in used }.forEach { modelStorage.photoReaderFile(it).delete() }
+    }
+
+    private val photoSource = object : PhotoSource {
+        override fun pixels(photoId: String): PhotoPixels? = repository.getPhoto(photoId)?.let(Photos::pixels)
+
+        override fun readerFor(modelId: String): ElvynResult<File> {
+            val reader = repository.listInstalledModels().find { it.id == modelId }?.catalogId?.let(ModelCatalog::findById)?.photoReader
+                ?: return ElvynResult.Err(ElvynError.Validation("This model cannot see photos."))
+            val file = modelStorage.photoReaderFile(reader)
+            if (!file.exists()) return ElvynResult.Err(ElvynError.Validation("The file for seeing photos is missing. Add a photo to download it again."))
+            // The reader is copied into memory for a moment. Without room for it Android would close the app.
+            val memory = phoneMemory()
+            if (memory.available < file.length() + PHOTO_WORK_BYTES) {
+                return ElvynResult.Err(ElvynError.OutOfMemory("There is not enough free memory to look at the photo. Close other apps and tap Regenerate."))
+            }
+            return ElvynResult.Ok(file)
+        }
+    }
+
     val inferenceCoordinator = InferenceCoordinator(
         phoneMemory = ::phoneMemory,
-        engine = LlamaCppEngine(),
+        engine = LlamaCppEngine(photoSource),
         clock = clock,
         processInstanceId = processInstanceId,
         onResidencyChanged = { rec ->
@@ -255,7 +283,12 @@ class ElvynContainer(
         recordAudit("NETWORK", "USER_DOWNLOAD", "SECURITY", "Connecting to $host for the download of ${request.name}")
         return try {
             val entry = request.catalogId?.let(ModelCatalog::findById)
-            if (entry != null) {
+            val reader = entry?.photoReader?.takeIf { request.photoReader }
+            if (request.photoReader && reader == null) {
+                ElvynResult.Err(ElvynError.NotFound("Photo reader", request.name))
+            } else if (entry != null && reader != null) {
+                modelStorage.downloadPhotoReader(entry, reader, token, onProgress)
+            } else if (entry != null) {
                 modelStorage.downloadCatalogModel(entry, token, onProgress)
             } else {
                 modelStorage.downloadCustomUrlModel(request.url, request.name, request.sha256, token, onProgress)
@@ -265,13 +298,20 @@ class ElvynContainer(
         }
     }
 
-    private fun installModel(model: InstalledModel): ElvynResult<Unit> = when (val saved = repository.upsertInstalledModel(model)) {
-        is ElvynResult.Err -> saved
-        is ElvynResult.Ok -> {
-            recordAudit("MODEL", "ADDED", "INFO", "Added ${model.displayName} (${model.fileSizeBytes} bytes) from ${model.publisher}")
-            ElvynResult.Ok(Unit)
+    private fun installModel(model: InstalledModel): ElvynResult<Unit> {
+        if (model.metadata?.architecture == GgufMetadataParser.PHOTO_READER) {
+            recordAudit("MODEL", "PHOTO_READER_ADDED", "INFO", "${model.displayName} can see photos (${model.fileSizeBytes} bytes)")
+            return ElvynResult.Ok(Unit)
         }
+        val saved = repository.upsertInstalledModel(model)
+        if (saved is ElvynResult.Err) return saved
+        recordAudit("MODEL", "ADDED", "INFO", "Added ${model.displayName} (${model.fileSizeBytes} bytes) from ${model.publisher}")
+        return ElvynResult.Ok(Unit)
     }
+
+    /** The photo readers on this phone, by [PhotoReader.id]. */
+    fun installedPhotoReaders(): Set<String> =
+        ModelCatalog.entries.mapNotNull { it.photoReader }.filter { modelStorage.photoReaderFile(it).exists() }.map { it.id }.toSet()
 
     fun setStrictOfflineMode(enabled: Boolean) {
         offlinePolicy.setStrictOfflineMode(enabled)
@@ -469,6 +509,7 @@ class ElvynContainer(
     companion object {
         const val KEY_RESIDENCY_RECORD = "model_residency_record"
         private const val KEY_DOWNLOAD = "download_in_progress"
+        private const val PHOTO_WORK_BYTES = 200L * 1024 * 1024
         private const val WITHOUT_COPY_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

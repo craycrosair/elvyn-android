@@ -3,6 +3,7 @@ package com.elvyn.app
 import com.elvyn.core.common.ChatMessage
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
+import com.elvyn.core.common.PromptTurn
 
 /** The question to answer again, and the chat as it was before that question. */
 data class RegeneratePlan(val question: ChatMessage, val before: List<ChatMessage>)
@@ -22,11 +23,11 @@ object ChatTurnPlanner {
     }
 
     /** What the model is shown of the chat so far. A stopped reply counts as far as it got, so "go on" can work. */
-    fun history(branch: List<ChatMessage>): List<Pair<String, String>> = branch.filter {
-        it.content.isNotBlank() && when (it.status) {
+    fun history(branch: List<ChatMessage>): List<PromptTurn> = branch.filter {
+        (it.content.isNotBlank() || it.photoIds.isNotEmpty()) && when (it.status) {
             MessageStatus.COMPLETE, MessageStatus.INCOMPLETE -> true
             MessageStatus.CANCELLED -> it.content != CANCELLED_BEFORE_OUTPUT
             MessageStatus.STREAMING, MessageStatus.ERROR -> false
         }
-    }.map { it.role.name.lowercase() to it.content }
+    }.map { PromptTurn(it.role.name.lowercase(), it.content, it.photoIds) }
 }
