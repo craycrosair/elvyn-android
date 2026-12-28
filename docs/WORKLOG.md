@@ -410,5 +410,6 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Trial | Supertonic 3, Kokoro, Kitten and Piper on a cloud computer, rated by UTMOS and written down by Whisper | 0 | Supertonic: near Kokoro, no GPL part, English and Hindi. |
 | Change | `elvyn_voice`, `VoiceEngine`, `NaturalVoice`, download, ten voices in Settings | - | ADR-050. |
 | Tests | New unit tests outside the Android build; `elvyn_voice_check` with the makers' weights on x86; static checks | 0 | All pass. Six steps take about 0.36 s for a second of speech with 2 threads and 0.23 s with 4 on that computer. |
-| Real model | `check_mode_models.sh voice-supertonic-3` compares the file with the makers' and measures the speed | - | Runs in CI on an ARM server. |
+| Real model | `check_mode_models.sh voice-supertonic-3` on GitHub's ARM server | 0 | All 718 tables are the makers' own. Six steps take 0.08 s for a second of speech with 2 threads. |
+| Emulator | The optimised app downloads the voice, reads a text, stops a long one and removes the voice | 0 | 0.7 s for a second of speech, without fast maths. |
 | Device | `adb` not available | - | No phone run. |
