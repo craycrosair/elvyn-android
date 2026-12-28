@@ -146,7 +146,7 @@ class SchemaMigrationTest {
     @Test
     fun aSearchOutsideProjectsNamesTheProjectOfEachResult() {
         fillProjects()
-        fun find(project: String?) = ask(ElvynQueries.searchMessages(project != null), *listOfNotNull("lighthouse", project, 20).toTypedArray())
+        fun find(project: String?) = ElvynQueries.found("lighthouse", "messages")!!.let { ask(it.sql + " " + ElvynQueries.searchMessages(project != null), *(it.args + listOfNotNull(project, 20)).toTypedArray()) }
             .map { row -> row.split("/").let { it.first() to it.last() } }.toSet()
         assertEquals(setOf("m1_1" to "Atlas", "old" to "Atlas", "beacon" to "Beacon", "free" to "null"), find(null))
         assertEquals("A project finds only its own chats", setOf("beacon" to "Beacon"), find("p2"))
@@ -187,6 +187,41 @@ class SchemaMigrationTest {
         assertEquals(listOf("ta"), find("காபி"))
     }
 
+    /** Words of these scripts were stored as single letters, so words that only share those were found too. */
+    @Test
+    fun searchTellsWordsApartThatDifferInVowelSignsOnly() {
+        createVersion2()
+        fill(chats = 2)
+        migrate()
+        val texts = mapOf("day" to "दिन अच्छा था", "poor" to "दीन लोग", "rain" to "മഴ പെയ്യുന്നു, അവൻ്റെ വീട്", "zh" to "北京的天气很好", "ja" to "東京の天気はどうですか", "th" to "ราคาข้าวขึ้นทุกวัน", "en" to "Running shoes in Café Noir")
+        for ((id, text) in texts) {
+            run("INSERT INTO messages(id,conversation_id,project_id,role,content,status,created_at_ms) VALUES ('$id','c1','p1','USER','$text','COMPLETE',10)")
+        }
+        val old = rows("SELECT rowid || id || content FROM messages ORDER BY rowid")
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION).forEach(::run)
+        assertEquals("nothing that was written changes", old, rows("SELECT rowid || id || content FROM messages ORDER BY rowid"))
+        assertSearchMatchesTables()
+
+        fun find(words: String) = ElvynQueries.found(words, "messages")!!.let { f ->
+            ask(f.sql + " " + ElvynQueries.searchMessages(false), *(f.args + 20).toTypedArray()).map { it.substringBefore("/") }
+        }
+        assertEquals(listOf("day"), find("दिन"))
+        assertEquals(listOf("poor"), find("दीन"))
+        assertEquals(listOf("rain"), find("മഴ"))
+        assertEquals("the beginning of a word is enough", listOf("rain"), find("വീ"))
+        assertEquals(listOf("en"), find("run cafe"))
+        assertEquals("the best match comes first", "zh", find("北京天气").first())
+        assertEquals("ja", find("東京").single())
+        assertEquals("th", find("ข้าว").single())
+        assertTrue(ElvynQueries.found("?!", "messages") == null)
+
+        run("UPDATE messages SET content = 'रात' WHERE id = 'day'")
+        assertEquals("the triggers fill the new table", listOf("day"), find("रात"))
+        assertSearchMatchesTables()
+        run("DELETE FROM conversations WHERE id = 'c1'")
+        assertSearchMatchesTables()
+    }
+
     @Test
     fun photosGoWithTheirMessageAndTheUpgradeKeepsTheChats() {
         createVersion2()
@@ -210,7 +245,7 @@ class SchemaMigrationTest {
         val schema = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
         createVersion2()
         migrate()
-        ElvynSchema.V3_TO_V4_MIGRATION.forEach(::run)
+        (ElvynSchema.V3_TO_V4_MIGRATION + ElvynSchema.V4_TO_V5_MIGRATION).forEach(::run)
         val upgraded = rows(schema)
         DriverManager.getConnection("jdbc:sqlite::memory:").use { fresh ->
             fresh.createStatement().use { st -> (ElvynSchema.V1_STATEMENTS + ElvynSchema.AFTER_V2).forEach(st::execute) }

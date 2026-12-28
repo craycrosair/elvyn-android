@@ -367,10 +367,9 @@ class ElvynDatabaseRepository(
 
     /** Null as [projectId] searches every chat, also those of projects. */
     fun searchMessages(query: String, projectId: String?, limit: Int = 20): List<MessageHit> {
-        val safeFts = TextSafety.toSafeFtsQuery(query)
-        if (safeFts.isEmpty()) return emptyList()
-        val args = listOfNotNull(safeFts, projectId, limit.toString()).toTypedArray()
-        return db.rawQuery(ElvynQueries.searchMessages(inOneProject = projectId != null), args).use { c ->
+        val found = ElvynQueries.found(query, "messages") ?: return emptyList()
+        val args = (found.args + listOfNotNull(projectId, limit.toString())).toTypedArray()
+        return db.rawQuery(found.sql + "\n" + ElvynQueries.searchMessages(inOneProject = projectId != null), args).use { c ->
             buildList { while (c.moveToNext()) add(MessageHit(c.toMessage(), c.nullableString("project_name"))) }
         }
     }
@@ -491,8 +490,7 @@ class ElvynDatabaseRepository(
         includeGlobalIdentity: Boolean = true,
         limit: Int = 12,
     ): List<MemoryRetrievalHit> {
-        val safeFts = TextSafety.toSafeFtsQuery(query)
-        if (safeFts.isEmpty()) return emptyList()
+        val found = ElvynQueries.found(query, "memories") ?: return emptyList()
 
         val (scopeClause, scopeArgs) = if (projectId != null) {
             if (includeGlobalIdentity) {
@@ -505,18 +503,18 @@ class ElvynDatabaseRepository(
         }
 
         val sql = """
-            SELECT m.*, (-bm25(memories_fts)) AS fts_score
-            FROM memories_fts f
-            JOIN memories m ON m.rowid = f.rowid
-            WHERE memories_fts MATCH ?
-              AND m.status = 'COMMITTED'
+            ${found.sql}
+            SELECT m.*, f.score AS fts_score
+            FROM found f
+            JOIN memories m ON m.rowid = f.id
+            WHERE m.status = 'COMMITTED'
               AND (m.valid_until_ms IS NULL OR m.valid_until_ms > ?)
               AND $scopeClause
-            ORDER BY (m.pinned * 5.0 + m.importance * 2.0 + (-bm25(memories_fts))) DESC
+            ORDER BY (m.pinned * 5.0 + m.importance * 2.0 + f.score) DESC
             LIMIT ?
         """.trimIndent()
 
-        val args = arrayOf(safeFts, clock.nowMs().toString()) + scopeArgs + arrayOf(limit.toString())
+        val args = found.args.toTypedArray() + arrayOf(clock.nowMs().toString()) + scopeArgs + arrayOf(limit.toString())
         val scores = mutableListOf<Double>()
         val records = db.rawQuery(sql, args).use { c ->
             c.toMemories { scores += c.getDouble(c.getColumnIndexOrThrow("fts_score")) }
@@ -735,31 +733,18 @@ class ElvynDatabaseRepository(
     }
 
     fun searchDocumentChunksScoped(query: String, projectId: String?, limit: Int = 6): List<DocumentCitation> {
-        val safeFts = TextSafety.toSafeFtsQuery(query)
-        if (safeFts.isEmpty()) return emptyList()
-        val (sql, args) = if (projectId != null) {
-            """
-            SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content,
-                   d.display_name, (-bm25(document_chunks_fts)) AS score
-            FROM document_chunks_fts f
-            JOIN document_chunks c ON c.rowid = f.rowid
+        val found = ElvynQueries.found(query, "document_chunks") ?: return emptyList()
+        val sql = """
+            ${found.sql}
+            SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content, d.display_name, f.score
+            FROM found f
+            JOIN document_chunks c ON c.rowid = f.id
             JOIN documents d ON d.id = c.document_id
-            WHERE document_chunks_fts MATCH ? AND c.project_id = ?
-            ORDER BY bm25(document_chunks_fts)
+            WHERE c.project_id ${if (projectId != null) "= ?" else "IS NULL"}
+            ORDER BY f.score DESC
             LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, projectId, limit.toString())
-        } else {
-            """
-            SELECT c.id AS chunk_id, c.document_id, c.page_number, c.section_title, c.content,
-                   d.display_name, (-bm25(document_chunks_fts)) AS score
-            FROM document_chunks_fts f
-            JOIN document_chunks c ON c.rowid = f.rowid
-            JOIN documents d ON d.id = c.document_id
-            WHERE document_chunks_fts MATCH ? AND c.project_id IS NULL
-            ORDER BY bm25(document_chunks_fts)
-            LIMIT ?
-            """.trimIndent() to arrayOf(safeFts, limit.toString())
-        }
+        """.trimIndent()
+        val args = (found.args + listOfNotNull(projectId, limit.toString())).toTypedArray()
         return db.rawQuery(sql, args).use { c ->
             buildList {
                 while (c.moveToNext()) {

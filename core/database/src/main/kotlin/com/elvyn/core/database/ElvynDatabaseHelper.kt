@@ -73,6 +73,10 @@ class ElvynDatabaseHelper(
                 for (stmt in ElvynSchema.V3_TO_V4_MIGRATION) db.execSQL(stmt)
                 version = 4
             }
+            if (version == 4 && newVersion >= 5) {
+                for (stmt in ElvynSchema.V4_TO_V5_MIGRATION) db.execSQL(stmt)
+                version = 5
+            }
             if (version != newVersion) {
                 throw IllegalStateException("Unsupported schema upgrade from $oldVersion to $newVersion")
             }
