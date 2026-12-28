@@ -1,4 +1,4 @@
-# ELVYN Architecture Notes
+# Coco Pocket AI Architecture Notes
 
 ## As implemented (2026-12-27)
 

@@ -20,7 +20,7 @@ Only model downloads that the user starts. There is no analytics, telemetry, clo
 | Data | Protection |
 |---|---|
 | Chats, memories, documents, settings | SQLCipher with a random 256-bit key |
-| Photos in chats | In the same database, as small copies without place, time or camera name. ELVYN has no camera or gallery permission (ADR-035) |
+| Photos in chats | In the same database, as small copies without place, time or camera name. Coco Pocket AI has no camera or gallery permission (ADR-035) |
 | What texts mean, for search | Rows in the encrypted database, deleted with their text (ADR-039) |
 | What a model has read of a chat | Files encrypted with keys from the database, deleted with the chat (ADR-038) |
 | That key | Wrapped by a non-exportable Android Keystore AES-GCM key, stored in private preferences |
@@ -32,7 +32,7 @@ If the Keystore key or its envelope is lost, the database cannot be recovered ex
 
 ## Other apps and other people
 
-Other apps can put text, a photo or a document into the message field, never send it, and never point ELVYN at its own files. The optional app lock keeps out someone who holds the unlocked phone; it adds nothing to the encryption (ADR-037).
+Other apps can put text, a photo or a document into the message field, never send it, and never point Coco Pocket AI at its own files. The optional app lock keeps out someone who holds the unlocked phone; it adds nothing to the encryption (ADR-037).
 
 ## Untrusted input
 

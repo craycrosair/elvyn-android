@@ -13,6 +13,11 @@ class StorageLayoutTest {
     @get:Rule
     val temp = TemporaryFolder()
 
+    /** The app was called ELVYN until 2026-12-28. Models that were downloaded then must still be found. */
+    @Test
+    fun theFolderKeepsItsOldName() =
+        assertEquals("elvyn/models/installed", ElvynStorageLayout(File("files")).installedModelsDir.relativeTo(File("files")).invariantSeparatorsPath)
+
     @Test
     fun createsStructuredLayoutAndMigratesLegacyModelsWithoutLoss() {
         val filesRoot = temp.newFolder("files")

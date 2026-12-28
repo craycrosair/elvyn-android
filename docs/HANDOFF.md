@@ -1,4 +1,4 @@
-# ELVYN Handoff
+# Coco Pocket AI Handoff
 
 > **Superseded.** The current handoff is [CLAUDE_HANDOFF](CLAUDE_HANDOFF.md). The record below is from the release gate that preceded the audit and is kept for history.
 

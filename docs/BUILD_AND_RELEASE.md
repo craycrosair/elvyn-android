@@ -39,7 +39,7 @@ Debug builds use the id `com.elvyn.app.debug`, so they install beside a release 
 
 ## Test version for a phone
 
-`.github/workflows/test-version.yml` builds the optimised app for phones as "ELVYN Test" (`com.elvyn.app.test`), checks the APK with `scripts/check_test_version.sh`, installs and starts that same file on an emulator that translates ARM code, and keeps it for one day. It runs only when it is started by hand or when a branch named `test-version/…` is pushed, and only after the owner asked for one: the repository is public, so anyone signed in to GitHub can download the file.
+`.github/workflows/test-version.yml` builds the optimised app for phones as "Coco Pocket AI Test" (`com.elvyn.app.test`), checks the APK with `scripts/check_test_version.sh`, installs and starts that same file on an emulator that translates ARM code, and keeps it for one day. It runs only when it is started by hand or when a branch named `test-version/…` is pushed, and only after the owner asked for one: the repository is public, so anyone signed in to GitHub can download the file.
 
 It is signed with a key that the build machine makes for that run and then loses. A later test version therefore cannot replace it: it has to be uninstalled first, which deletes its chats and models. A real release needs the owner's own key.
 

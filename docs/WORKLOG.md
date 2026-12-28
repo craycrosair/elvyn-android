@@ -325,3 +325,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | `elvyn_meaning`, `MeaningEngine`, `Meanings`, schema version 6, download, search sheet, Settings | - | ADR-039. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 197, all pass, 8 of them new. |
 | Device | `adb` not available | - | No phone run. |
+
+## 2026-12-28 — The App Is Called Coco Pocket AI
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | Texts on every screen, notifications, prompts, scripts and live documents; new CI job `upgrade` | - | ADR-040. Records of the past keep the old name. |
+| Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android | 0 | 200, all pass, 3 of them new. |
+| Device | `adb` not available | - | No phone run. |

@@ -950,7 +950,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun finishListening() = voiceInput.finish()
 
-    fun microphoneRefused() = showProblem("ELVYN needs the microphone permission to hear you. Android's app settings can give it.")
+    fun microphoneRefused() = showProblem("Coco Pocket AI needs the microphone permission to hear you. Android's app settings can give it.")
 
     override fun onCleared() {
         voiceInput.cancel()
@@ -1345,7 +1345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val input = getApplication<Application>().contentResolver.openInputStream(uri)
                     ?: throw IOException("the backup file could not be opened")
                 val bytes = input.use { SafeFiles.readAtMost(it, SafeFiles.MAX_BACKUP_BYTES) }
-                    ?: throw IOException("the file is too large to be an ELVYN backup")
+                    ?: throw IOException("the file is too large to be a backup of this app")
                 val pass = passphrase.toCharArray()
                 val dec = ExportCrypto.decrypt(bytes, pass)
                 pass.fill('\u0000')
@@ -1580,8 +1580,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Everything on screen is gone, the open project and chat included. Keeping them would aim new chats at them.
             _state.value = ElvynUiState(
                 lastResetReport = report,
-                statusBanner = if (report.allClean) "All ELVYN-owned data wiped cleanly." else "Factory reset completed with warnings; review report.",
-                errorBanner = if (report.allClean) null else "Some ELVYN-owned items could not be deleted.",
+                statusBanner = if (report.allClean) "All data of the app was wiped." else "Factory reset completed with warnings; review report.",
+                errorBanner = if (report.allClean) null else "Some items of the app could not be deleted.",
             )
             // Also after a reset with warnings: the old container has no database and no key any more.
             app.reinitializeAfterFactoryReset()

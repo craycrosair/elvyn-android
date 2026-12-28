@@ -17,7 +17,7 @@ object Tier0DeterministicExtractor {
     // "Don't forget …" means the opposite and does not match, because "don't" is not a lead-in.
     // Repeats are bounded because an unbounded group can overflow the stack on a long message.
     private const val FORGET_LEAD_IN =
-        "(?:(?:hey|hi|hello|ok|okay|so|well|and|then|but|also|now|actually|elvyn|please|just|kindly)[\\s,]+" +
+        "(?:(?:hey|hi|hello|ok|okay|so|well|and|then|but|also|now|actually|coco|elvyn|please|just|kindly)[\\s,]+" +
             "|(?:can|could|will|would)\\s+you\\s+|you\\s+(?:can|could|should|may)\\s+" +
             "|i\\s+(?:want|need)\\s+you\\s+to\\s+|i(?:['\u2019]d|\\s+would)\\s+like\\s+you\\s+to\\s+){0,6}"
     private val forgetRegex = Regex(

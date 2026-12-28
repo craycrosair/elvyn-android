@@ -1,9 +1,11 @@
-# AGENTS.md — ELVYN Repository Operating Contract
+# AGENTS.md — Coco Pocket AI Repository Operating Contract
 
 This file is the canonical cross-agent instruction set. Read it before making changes. Claude Code should also read `CLAUDE.md`; other agents should read their native repository instructions plus this file.
 
 ## Mission
-Build and maintain ELVYN as a native, local-first Android personal AI assistant combining:
+The app was called ELVYN until 2026-12-28 (ADR-040). Packages, file names and stored names keep `elvyn`, because changing them would lose people's data.
+
+Build and maintain Coco Pocket AI as a native, local-first Android personal AI assistant combining:
 - ChatGPT-style conversational UX and everyday assistance.
 - Claude-style project workspaces, long-running context and document understanding.
 - Hermes-inspired persistent memory, skills, tools and resumable agent workflows.

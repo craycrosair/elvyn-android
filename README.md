@@ -1,4 +1,6 @@
-# ELVYN
+# Coco Pocket AI
+
+*Called ELVYN until 2026-12-28. The code and stored files keep that name.*
 
 A private AI assistant for Android that runs open-weight language models on the phone itself. Chats, memory, projects and documents stay on the device in an encrypted database.
 

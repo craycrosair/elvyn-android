@@ -99,7 +99,7 @@ class StopReplyReceiver : BroadcastReceiver() {
 
 /** What to say about a reply that ended while nobody looked, or null when the user stopped it. [reply] is null when none was written. */
 internal fun replyNotice(reply: ActiveGenerationSnapshot?): Pair<String, String>? = when {
-    reply == null -> "Your message got no reply" to "Open Elvyn to see why."
+    reply == null -> "Your message got no reply" to "Open Coco Pocket AI to see why."
     reply.endedAs == MessageStatus.CANCELLED -> null
     reply.endedAs == MessageStatus.COMPLETE && reply.errorMessage == null -> "Your reply is ready" to "Tap to read it."
     else -> "A reply stopped early" to "What was written is in the chat."
@@ -114,7 +114,7 @@ class ReplyNotifications(private val context: Context) {
 
     fun running(): Notification = Notification.Builder(context, WRITING)
         .setSmallIcon(R.drawable.ic_launcher_monochrome)
-        .setContentTitle("Elvyn is writing your reply")
+        .setContentTitle("Coco is writing your reply")
         .setProgress(0, 0, true)
         .setOngoing(true)
         .setContentIntent(context.openApp())

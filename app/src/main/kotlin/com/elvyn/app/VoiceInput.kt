@@ -98,7 +98,7 @@ class VoiceInput(context: Context, private val onText: (String) -> Unit, private
         /** Null when nothing went wrong, only nothing was said. */
         internal fun problem(error: Int): String? = when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT -> null
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ELVYN needs the microphone permission to hear you. Android's app settings can give it."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Coco Pocket AI needs the microphone permission to hear you. Android's app settings can give it."
             ERROR_LANGUAGE_NOT_SUPPORTED, ERROR_LANGUAGE_UNAVAILABLE ->
                 "Android has no offline speech recognition for the phone's language yet. Android's settings can add it under Voice input."
             SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The microphone is in use. Try again."

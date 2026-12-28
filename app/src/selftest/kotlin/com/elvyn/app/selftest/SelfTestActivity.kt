@@ -51,6 +51,7 @@ class SelfTestActivity : ComponentActivity() {
                 when (phase) {
                     "first" -> firstRun()
                     "second" -> afterProcessDeath()
+                    "upgraded" -> afterUpgrade()
                     "download" -> startDownload()
                     "downloaded" -> downloadIsThere()
                     "import" -> startImport()
@@ -350,6 +351,31 @@ class SelfTestActivity : ComponentActivity() {
             ui { vm.createProject("After reset", "", "") }
             await(20) { s -> s.projects.any { it.name == "After reset" } }
             "ok"
+        }
+    }
+
+    /** The version of the base branch ran the first phase. This one was then installed over it. */
+    private suspend fun afterUpgrade() {
+        step("the chats, documents and memories of the older version are still there") {
+            await(30) { it.messages.isNotEmpty() && it.documents.isNotEmpty() && it.memories.isNotEmpty() && it.onboardingCompleted == true }
+            check(state.messages.any { "lighthouse" in it.content })
+            check(state.memories.any { "lapsang" in it.content })
+            check(container.repository.integrityCheck().getOrNull() == "ok")
+            "${state.messages.size} messages, ${state.documents.size} documents"
+        }
+        step("a backup of the older version can be restored") {
+            for (memory in state.memories.filter { "lapsang" in it.content }) ui { vm.deleteMemory(memory.id) }
+            await(20) { s -> s.memories.none { "lapsang" in it.content } }
+            ui { vm.clearBanners(); vm.importEncryptedMemories(SelfTestFiles.uri(this, "backup.elvyn"), "correct horse battery") }
+            await(60) { s -> s.memories.any { "lapsang" in it.content } }
+            "ok"
+        }
+        step("the model of the older version loads and answers") {
+            val model = state.installedModels.first { it.id == MODEL }
+            ui { vm.clearBanners(); vm.loadModel(model) }
+            await(300) { it.loadedModel?.modelId == MODEL || it.errorBanner != null }.let { check(it.loadedModel != null) { it.errorBanner!! } }
+            send("Say hello.")
+            lastReply().content.take(40)
         }
     }
 

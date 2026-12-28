@@ -12,10 +12,10 @@ The emulator self-test in CI covers first start, documents, backups, chat, Stop,
 4. **Work modes (T-033, T-034):** download the three models and send a message in each mode.
 5. **Forget (ADR-018)** and a document that contains `<|im_end|>` (AUD-003).
 6. **Leaving during a reply (T-059):** ask for a long reply, lock the phone. Done when the notification says that the reply is ready and the whole text is in the chat.
-7. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe ELVYN away. Done when it finishes and the notification showed it.
+7. **Downloads (T-057):** start one, open other apps, lock the phone for ten minutes, swipe Coco Pocket AI away. Done when it finishes and the notification showed it.
 8. **Photos (T-061):** in Everyday mode add a photo, agree to the download, then ask about a printed page and about a photo of a thing. Note how long each takes and whether the phone gets hot. Lock and open the app: the photos are still in the chat.
 9. **Voice (T-062):** is there a microphone button beside an empty message field? Speak a message in flight mode, in English and in Malayalam or Hindi. Turn on Settings > Read replies aloud and ask something: the voice starts before the reply ends.
-10. **Share and lock (T-063):** select text in the browser and choose Ask ELVYN; share a photo and a PDF. Turn on Settings > Lock ELVYN, leave for two minutes and come back: nothing of the chat shows before the fingerprint. With TalkBack on, send a message: the reply is spoken.
+10. **Share and lock (T-063):** select text in the browser and choose Ask Coco; share a photo and a PDF. Turn on Settings > Lock Coco Pocket AI, leave for two minutes and come back: nothing of the chat shows before the fingerprint. With TalkBack on, send a message: the reply is spoken.
 11. **Old chats (T-064):** have a long chat, answer in another one, go back and ask again: the reply starts about as fast as in a chat that is open. Do the same after swiping the app away. Search for a Hindi or Malayalam word from a chat.
 12. **Look and feel:** keyboard, system bars, file picker, rotation, a long reply, Back on every screen.
 13. **Keys (AUD-005):** reboot and open the app again.

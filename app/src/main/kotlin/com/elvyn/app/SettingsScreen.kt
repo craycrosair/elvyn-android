@@ -101,7 +101,7 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    "Once loaded, your model stays resident for as long as Android preserves ELVYN's process—even across screens or app switches. Android may still reclaim background process memory under system pressure; ELVYN never uses keepalive hacks or idle-unload timers.",
+                    "Once loaded, your model stays resident for as long as Android preserves the app's process—even across screens or app switches. Android may still reclaim background process memory under system pressure; the app never uses keepalive hacks or idle-unload timers.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
@@ -153,7 +153,7 @@ fun SettingsScreen(
             SectionLabel("Speed Check")
             Panel {
                 Text(
-                    "Tries the loaded model on different processor cores and shows how fast each one reads and writes, next to how ELVYN worked before. Takes about a minute and warms the phone. The result holds nothing from your chats.",
+                    "Tries the loaded model on different processor cores and shows how fast each one reads and writes, next to how the app worked before. Takes about a minute and warms the phone. The result holds nothing from your chats.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
@@ -179,7 +179,7 @@ fun SettingsScreen(
             Panel {
                 SettingSwitch("Strict Offline Mode", state.strictOfflineMode, onToggleStrictOffline)
                 Text(
-                    "Blocks all outbound traffic except explicit single-host GGUF downloads approved in Library. Cloud Auto Backup and device-to-device transfers exclude all ELVYN private data.",
+                    "Blocks all outbound traffic except explicit single-host GGUF downloads approved in Library. Cloud Auto Backup and device-to-device transfers exclude all private data of the app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
@@ -190,7 +190,7 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.TertiaryReadable,
                 )
-                SettingSwitch("Lock ELVYN", state.appLock, onToggleAppLock)
+                SettingSwitch("Lock Coco Pocket AI", state.appLock, onToggleAppLock)
                 Text(
                     "Asks for your fingerprint or screen lock when you come back after a minute. The encryption does not depend on it.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -288,7 +288,7 @@ fun SettingsScreen(
                         Fact(dir, "%.2f MiB".format(bytes / (1024.0 * 1024.0)), mono = true)
                     }
                     Text(
-                        "Android automatically removes app-specific storage when ELVYN is uninstalled. No uninstall callback exists and ELVYN does not claim forensic NAND flash erasure.",
+                        "Android automatically removes app-specific storage when Coco Pocket AI is uninstalled. No uninstall callback exists and the app does not claim forensic NAND flash erasure.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.TertiaryReadable,
                     )
@@ -300,12 +300,12 @@ fun SettingsScreen(
             SectionLabel("Data Wipe & Factory Reset")
             Panel {
                 Text(
-                    "Irreversibly wipes all ELVYN-owned models, partial downloads, encrypted database, conversations, memory, projects, cached docs, preferences, persisted SAF grants, and Keystore DB key. Original user files outside ELVYN directories are untouched.",
+                    "Irreversibly wipes all of the app's models, partial downloads, encrypted database, conversations, memory, projects, cached docs, preferences, persisted SAF grants, and Keystore DB key. Original user files outside the app's folders are untouched.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Elvyn.Dim,
                 )
                 QuietAction(
-                    text = if (state.isResetting) "Wiping ELVYN data…" else "Factory Reset / Wipe All Data",
+                    text = if (state.isResetting) "Wiping all data…" else "Factory Reset / Wipe All Data",
                     onClick = { resetConfirmationInput = ""; showResetConfirm = true },
                     enabled = !state.isResetting,
                     danger = true,
@@ -348,7 +348,7 @@ fun SettingsScreen(
             title = { Text("Unload model & exit?", color = Elvyn.Text) },
             text = {
                 Text(
-                    "Stops active generation, flushes database state, releases native model allocations cleanly, and closes ELVYN normally.",
+                    "Stops active generation, flushes database state, releases native model allocations cleanly, and closes the app normally.",
                     color = Elvyn.Dim,
                 )
             },
@@ -367,11 +367,11 @@ fun SettingsScreen(
         AlertDialog(
             containerColor = Elvyn.Surface,
             onDismissRequest = { showResetConfirm = false },
-            title = { Text("Factory Reset ELVYN?", color = Elvyn.Danger) },
+            title = { Text("Factory reset Coco Pocket AI?", color = Elvyn.Danger) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "This permanently deletes all ELVYN-owned models, downloads, chats, memories, projects, indexed documents, preferences, and destroys the Keystore database key.\n\nExternal original files are NOT deleted. Type RESET to confirm.",
+                        "This permanently deletes all of the app's models, downloads, chats, memories, projects, indexed documents, preferences, and destroys the Keystore database key.\n\nExternal original files are NOT deleted. Type RESET to confirm.",
                         color = Elvyn.Dim,
                     )
                     OutlinedTextField(

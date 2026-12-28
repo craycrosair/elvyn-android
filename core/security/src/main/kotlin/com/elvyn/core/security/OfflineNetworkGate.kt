@@ -39,7 +39,7 @@ class OfflineNetworkGate(private val offlinePolicy: OfflinePolicy) {
                 instanceFollowRedirects = false // Validate redirect host against consent policy!
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
-                setRequestProperty("User-Agent", "ELVYN-Android/0.1 (local-model-download)")
+                setRequestProperty("User-Agent", "CocoPocketAI-Android/0.1 (local-model-download)")
                 if (rangeStartBytes > 0L) {
                     setRequestProperty("Range", "bytes=$rangeStartBytes-")
                 }
@@ -92,7 +92,7 @@ class OfflineNetworkGate(private val offlinePolicy: OfflinePolicy) {
                 instanceFollowRedirects = false
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
-                setRequestProperty("User-Agent", "ELVYN-Android/0.1 (local-model-download)")
+                setRequestProperty("User-Agent", "CocoPocketAI-Android/0.1 (local-model-download)")
                 if (rangeStartBytes > 0L) setRequestProperty("Range", "bytes=$rangeStartBytes-")
             }
         }

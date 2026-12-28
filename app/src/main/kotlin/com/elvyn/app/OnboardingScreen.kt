@@ -82,7 +82,7 @@ fun OnboardingScreen(
                     size = 76.dp,
                     animate = animateMascot,
                 )
-                Text("Meet Elvyn", style = MaterialTheme.typography.displaySmall, color = Elvyn.Text)
+                Text("Meet Coco", style = MaterialTheme.typography.displaySmall, color = Elvyn.Text)
                 Text(
                     "Private local AI assistant combining conversations, isolated project workspaces, and durable encrypted memory.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -123,7 +123,7 @@ fun OnboardingScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
-                    PrimaryAction("Continue to Elvyn", onClick = onComplete, modifier = Modifier.fillMaxWidth())
+                    PrimaryAction("Continue to Coco", onClick = onComplete, modifier = Modifier.fillMaxWidth())
                 }
             }
         } else {

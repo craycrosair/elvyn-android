@@ -63,7 +63,7 @@ object SealedFile {
     @Throws(IOException::class)
     fun read(file: File, key: ByteArray, label: String, allocate: (Long) -> ByteBuffer?): ByteBuffer? =
         DataInputStream(file.inputStream()).use { input ->
-            if (input.readInt() != MAGIC) throw IOException("Not a file of ELVYN.")
+            if (input.readInt() != MAGIC) throw IOException("Not a file of this app.")
             val salt = ByteArray(SALT_BYTES).also(input::readFully)
             val size = input.readLong()
             val pieces = (size + PIECE - 1) / PIECE

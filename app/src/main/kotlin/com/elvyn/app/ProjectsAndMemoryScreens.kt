@@ -346,7 +346,7 @@ fun MemoryScreen(
             Panel {
                 SettingSwitch("Automatic Tier 0 capture", state.autoMemoryCapture, onToggleAutoCapture, MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuietAction("Export encrypted", onClick = { exportLauncher.launch("elvyn-memories.elvx") }, modifier = Modifier.weight(1f))
+                    QuietAction("Export encrypted", onClick = { exportLauncher.launch("coco-memories.elvx") }, modifier = Modifier.weight(1f))
                     QuietAction("Import backup", onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(
@@ -383,7 +383,7 @@ fun MemoryScreen(
             item(key = "empty") {
                 Panel {
                     Text(
-                        "No memories match this filter. Tell Elvyn \"Remember …\" in chat or tap Add memory.",
+                        "No memories match this filter. Tell Coco \"Remember …\" in chat or tap Add memory.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )

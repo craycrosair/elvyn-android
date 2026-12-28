@@ -1,4 +1,4 @@
-# ELVYN MAP — Living Repository, Architecture and Data-Flow Map
+# Coco Pocket AI MAP — Living Repository, Architecture and Data-Flow Map
 
 > **Purpose:** Canonical repository/module/data-flow/runtime map. Updated to reflect actual files on disk and verified build artifacts as of 2026-12-26.
 

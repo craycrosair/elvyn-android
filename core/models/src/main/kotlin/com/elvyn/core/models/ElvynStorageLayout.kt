@@ -33,6 +33,7 @@ class ElvynStorageLayout(
     val appFilesRoot: File,
     val appCacheRoot: File? = null,
 ) {
+    /** From when the app was called ELVYN. Under another name it would not find its models. */
     val root: File = File(appFilesRoot, "elvyn")
     val modelsRoot: File = File(root, "models")
     val installedModelsDir: File = File(modelsRoot, "installed")

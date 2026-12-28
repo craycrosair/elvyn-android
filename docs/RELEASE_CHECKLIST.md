@@ -1,4 +1,4 @@
-# ELVYN Release Checklist
+# Coco Pocket AI Release Checklist
 
 ## Source and reproducibility
 - [ ] Git tree status reviewed; release commit identified.

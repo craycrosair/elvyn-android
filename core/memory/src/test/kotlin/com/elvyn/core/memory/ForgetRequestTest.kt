@@ -27,6 +27,7 @@ class ForgetRequestTest {
         say("Remember that I live in Kochi") // Saved twice: as a fact and as an identity preference.
         assertEquals(2, store.records.size)
         assertEquals(2, say("Can you forget that I live in Kochi?").forgetRequests.single().matchCount)
+        for (name in listOf("Coco", "Elvyn")) assertEquals(2, say("Hey $name, forget that I live in Kochi").forgetRequests.single().matchCount)
 
         val receipts = engine.confirmForget(request().id, ticked()).getOrNull()!!
 

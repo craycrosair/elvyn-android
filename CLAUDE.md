@@ -1,10 +1,12 @@
-# ELVYN: guide for Claude Code
+# Coco Pocket AI: guide for Claude Code
 
 **`AGENTS.md` is the operating contract and wins over this file.** Read it first, then [docs/CLAUDE_HANDOFF.md](docs/CLAUDE_HANDOFF.md) for the current state and [docs/NEXT_WORK.md](docs/NEXT_WORK.md) for what to do next. Use [MAP.md](MAP.md) to find files and [docs/DECISIONS.md](docs/DECISIONS.md) before changing a design. `MASTER_PROMPT.md` is the original product brief.
 
 ## What this is
 
-ELVYN is a native Android AI assistant that runs open-weight models on the phone. Chats, memory, projects and documents stay on the device, encrypted. The target is a Nothing Phone (2a) Plus. It is an alpha and **has not been verified on that phone**.
+Coco Pocket AI is a native Android AI assistant that runs open-weight models on the phone. Chats, memory, projects and documents stay on the device, encrypted. The target is a Nothing Phone (2a) Plus. It is an alpha and **has not been verified on that phone**.
+
+The app was called ELVYN until 2026-12-28 (ADR-040). Packages, file names and stored names keep `elvyn`, because changing them would lose people's data.
 
 App id `com.elvyn.app`, version `0.1.0-alpha1`. The repository is **public** (owner decision, 2026-12-27) and has no project licence. Everything pushed is visible to anyone.
 
