@@ -128,6 +128,9 @@ fun ChatScreen(
     onOfferedOpened: (OfferedAction) -> Unit,
     onNoAppForOffered: () -> Unit,
     onDismissOffered: () -> Unit,
+    nightModels: () -> List<InstalledModel>,
+    onLeaveForTonight: (String, InstalledModel, Boolean) -> Unit,
+    onCancelNightQuestion: (String) -> Unit,
     onRemovePhoto: (String) -> Unit,
     loadPhoto: suspend (String) -> ByteArray?,
     onDownloadPhotoReader: (Sight.NeedsReader) -> Unit,
@@ -142,6 +145,7 @@ fun ChatScreen(
 ) {
     val input = state.composerDraft
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showNightDialog by remember { mutableStateOf(false) }
     var showMeaningDialog by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
     var showProjectSheet by remember { mutableStateOf(false) }
@@ -390,6 +394,7 @@ fun ChatScreen(
                         onCopy = { copyText(context, msg.content) },
                         onFork = { onForkMessage(msg.id) },
                     )
+                    if (msg.id in state.nightQuestions) NightNote(onCancel = { onCancelNightQuestion(msg.id) })
                 }
             }
 
@@ -499,6 +504,12 @@ fun ChatScreen(
                                     Toast.makeText(context, "No camera app found.", Toast.LENGTH_SHORT).show()
                                 }
                             }
+                        }
+                    }
+                    if (input.isNotBlank() && state.installedModels.isNotEmpty()) {
+                        AttachItem("Answer tonight") {
+                            showAttachMenu = false
+                            showNightDialog = true
                         }
                     }
                     AttachItem("Document") {
@@ -840,6 +851,15 @@ fun ChatScreen(
                 Spacer(Modifier.size(16.dp))
             }
         }
+    }
+
+    if (showNightDialog) {
+        NightDialog(
+            models = remember { nightModels() },
+            documents = state.documents.size,
+            onConfirm = { model, readAll -> onLeaveForTonight(input, model, readAll) },
+            onDismiss = { showNightDialog = false },
+        )
     }
 
     if (showMeaningDialog) SearchByMeaningDialog(onConfirm = onGetSearchByMeaning, onDismiss = { showMeaningDialog = false })

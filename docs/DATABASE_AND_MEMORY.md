@@ -4,7 +4,7 @@ Specification: [MEMORY_SPEC](MEMORY_SPEC.md). Background notes: [DATABASE_NOTES]
 
 ## Database
 
-- `elvyn_encrypted.db`, schema version 6 (ADR-022; version 4 adds `message_photos`, ADR-035; version 5 fills the search tables again, BUG-058; version 6 adds `meanings`, ADR-039), SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
+- `elvyn_encrypted.db`, schema version 7 (ADR-022; version 4 adds `message_photos`, ADR-035; version 5 fills the search tables again, BUG-058; version 6 adds `meanings`, ADR-039; version 7 adds `night_questions`, ADR-042), SQLCipher 4.22.0 through direct SQL with no Room (ADR-005). WAL, foreign keys and `secure_delete` are on.
 - `ElvynSchema.kt` holds the DDL, `ElvynDatabaseHelper.kt` opens and migrates, and `ElvynDatabaseRepository.kt` is the only query layer.
 - Groups of tables: settings; projects and instructions; conversations and messages; memories with sources, revisions, relations and extraction queue; decisions; documents and chunks; skills; agent tasks, steps, receipts, approvals and tool calls; model registry and installations; audit events.
 - FTS5 tables index messages, memories and document chunks with the `porter unicode61` tokenizer, kept in sync by triggers.

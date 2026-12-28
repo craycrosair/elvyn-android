@@ -174,6 +174,16 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-042 — Questions For The Night
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
+- **Decision:** "Answer tonight" in the + menu stores a question instead of answering it. While the phone is on its charger and nobody uses it, the model that the user picked answers, the biggest one that fits being offered first. On request it first reads every document of the project, part by part, and answers from its notes. A notification says that the answer is there, without a word of it.
+- **How:** One Android job that needs charging and an idle phone. Android may stop it after ten minutes or so and as soon as the phone is used, so after every step the database (schema version 7, table `night_questions`) holds how far it got, and the next run goes on there. No service, no new permission, and nothing that keeps the phone awake.
+- **The user comes first:** Opening the app stops the work at once. It also does not start on a hot phone. What was half written stays in the chat as stopped, and the question is asked again the next night, three times at most.
+- **Safety:** Notes are made from documents, so the model gets them as data and never as instructions. Deleting any document empties the notes. A question goes with its chat.
+- **If the chat went on meanwhile,** the answer comes at its end and names the question, so nothing that was written since disappears.
+- **Limits:** When exactly Android calls a phone idle is its own decision, often half an hour or more after the screen went off. After a restart of the phone the work waits until the app was opened once. An answer that takes longer than Android allows in one run is started again the next night.
+- **Rejected:** A foreground service (Android 12 and later refuse to start one from the background), a job that survives restarts (a permission more, for a rare case), and starting on any charger (it would make a phone slow and warm while it is used).
+
 ### ADR-041 — Actions That Wait For A Tap
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; emulator in CI; phone pending).
 - **Decision:** "Remind me at 6 to call mom", "Set a timer for 10 minutes", "Wake me at 6", "Add dentist on 14 January at 4:30 pm to my calendar" and sums such as "17% of 2340" bring up a card above the message field. It says in full what would be set. A tap opens the phone's own clock or calendar with everything filled in. A sum is worked out at once, shown, and given to the model, which often gets sums wrong.

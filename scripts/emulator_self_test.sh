@@ -175,6 +175,26 @@ adb exec-out screencap -p > "$OUT/chat.png"
 echo "== Screens"
 ui_checks || result=1
 
+echo "== A question for the night"
+night() {
+    local waited=0
+    run_phase evening 90 || return 1
+    # The question alone must start nothing while the app is in use or the phone is not idle.
+    if adb shell dumpsys jobscheduler | grep -F "$PKG/com.elvyn.app.NightJobService" > /dev/null; then echo "PASS the work is waiting for the charger"
+    else echo "FAIL no work is scheduled for the night"; return 1; fi
+    adb shell input keyevent KEYCODE_HOME; sleep 3
+    adb logcat -c
+    adb shell cmd jobscheduler run -f "$PKG" 4 # as if the phone were charging and idle
+    until notified "The answer to your question is ready" || notified "A question for the night got no answer"; do
+        sleep 5; waited=$((waited + 5))
+        if [ "$waited" -ge 400 ]; then break; fi
+    done
+    if notified "The answer to your question is ready"; then echo "PASS the question was answered after $waited s while nobody used the app"
+    else echo "FAIL the question was not answered in $waited s"; adb logcat -d | grep -E "ElvynLlama|NightJob|JobScheduler|AndroidRuntime" | tail -30 | cut -c1-220 || true; return 1; fi
+    run_phase morning 60
+}
+night || result=1
+
 echo "== App, after Android closed it"
 adb shell am force-stop "$PKG"
 adb shell cmd thermalservice override-status 1 > /dev/null # the app must notice

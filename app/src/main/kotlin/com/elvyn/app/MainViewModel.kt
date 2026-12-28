@@ -29,6 +29,7 @@ import com.elvyn.core.common.MemoryRecord
 import com.elvyn.core.common.MemoryRevision
 import com.elvyn.core.common.MemoryStatus
 import com.elvyn.core.common.MessageHit
+import com.elvyn.core.common.NightQuestion
 import com.elvyn.core.common.MessageAttachment
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
@@ -106,6 +107,8 @@ data class ElvynUiState(
     val similarResults: List<MessageHit> = emptyList(),
     /** What the phone can do about the last message. It waits for a tap. */
     val offered: OfferedAction? = null,
+    /** Messages that are answered while the phone charges. */
+    val nightQuestions: Set<String> = emptySet(),
     /** Set when a photo was wanted and the model needs one more file to see it. */
     val photoReaderRequest: Sight.NeedsReader? = null,
     val messages: List<ChatMessage> = emptyList(),
@@ -446,6 +449,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val audit = repo.listAuditEvents()
         val storage = c.modelStorage.availableStorageBytes()
 
+        val night = repo.listNightQuestions().map { it.messageId }.toSet()
+
         var outdated = false
         _state.update {
             // The user may have opened another chat or project while this was read. Never switch them back.
@@ -467,6 +472,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 installedModels = models,
                 photoReaders = c.installedPhotoReaders(),
                 findsMeaning = c.meanings.isReady,
+                nightQuestions = night,
                 skills = skills,
                 tools = c.toolExecutor.listDefinitions(),
                 approvals = approvals,
@@ -866,6 +872,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Installed models that this phone can load, the biggest first: at night nobody waits for them. */
+    fun nightModels(): List<InstalledModel> = _state.value.let { s ->
+        s.installedModels.sortedByDescending { it.fileSizeBytes }
+            .filter { s.fitOf(it.fileSizeBytes - (it.metadata?.fromStorageBytes ?: 0L), s.defaultSettings.contextLength) !is ModelFit.TooBig }
+    }
+
+    /** Stores the question without answering it now. */
+    fun leaveForTonight(text: String, model: InstalledModel, readAll: Boolean) {
+        val c = containerRef ?: return
+        if (text.isBlank()) return
+        updateComposerDraft("")
+        launchIo {
+            val stored = storeQuestion(c, _state.value, text, regenerate = false, modelId = model.id, photos = emptyList())
+            if (stored == null) {
+                updateComposerDraft(text)
+                return@launchIo
+            }
+            if (!done(c.repository.putNightQuestion(NightQuestion(stored.question.id, model.id, readAll)))) return@launchIo
+            NightJobService.schedule(app)
+            _state.update { it.copy(activeConversationId = stored.question.conversationId, statusBanner = "Left for the night. Keep the phone on its charger, and you get a notification.") }
+            refreshAll()
+        }
+    }
+
+    fun cancelNightQuestion(messageId: String) {
+        val c = containerRef ?: return
+        launchIo {
+            if (done(c.repository.deleteNightQuestion(messageId))) refreshAll()
+        }
+    }
+
     fun dismissOffered() = _state.update { it.copy(offered = null) }
 
     /** The clock or calendar app was opened with [done]. What the user does there is not known. */
@@ -1152,46 +1189,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Assemble bounded, project-isolated multi-turn context with untrusted-data fencing.
-        val (memHits, _) = c.memoryEngine.retrieveForContext(
-            query = text,
-            projectId = projId,
-            tokenBudget = 550,
-        )
-        val docCitations = c.findDocumentChunks(text, projId, limit = 4)
-        val activeSkills = BuiltInSkills.selectRelevant(text)
-        val convSettings = WorkModes.withReplyTime(
-            repo.getConversation(convId)?.generationSettings ?: _state.value.defaultSettings,
-        )
-        val (pinnedHits, relevantHits) = memHits.partition { it.matchedBy == "PINNED_IDENTITY" }
-        // The whole chat goes in; ContextAssembler decides how much of it fits.
-        val recentTurns = ChatTurnPlanner.history(turn.before)
-        val answeringId = activeModel.modelId
-        val sees = Sight.of(repo.listInstalledModels().find { it.id == answeringId }?.catalogId?.let(ModelCatalog::findById), c.installedPhotoReaders()) is Sight.Ready
-
-        val summary = repo.getConversation(convId)?.rollingSummary
-        val contextLength = activeModel.contextLength
-        fun assemble(message: String, photosHere: List<String>, history: List<PromptTurn>, withFinds: Boolean) = ContextAssembler.assemble(
-            userMessage = message,
-            projectName = proj?.name,
-            projectInstructions = proj?.instructions,
-            memoryHits = if (withFinds) memHits else emptyList(),
-            memoryBlockFenced = if (withFinds) relevantHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt) else "",
-            docCitations = if (withFinds) docCitations else emptyList(),
-            activeSkills = if (withFinds) activeSkills else emptyList(),
-            rollingSummary = summary,
-            recentMessages = history,
-            contextLimitTokens = contextLength,
-            reservedOutputTokens = convSettings.maxNewTokens,
-            systemOverride = convSettings.systemPromptOverride,
-            mood = PersonaMood.FOCUSED,
-            modeInstructions = convSettings.workMode?.let(WorkModes::instructions),
-            pinnedMemoryBlock = pinnedHits.joinToString("\n", transform = c.memoryEngine::renderForPrompt),
-            photos = photosHere,
-            appNote = if (withFinds) action?.let { ActionWords.forModel(it, LocalDate.now()) }.orEmpty() else "",
-        ).let { if (sees) it else it.copy(turns = it.turns.withoutPhotos()) }
-
-        val assembled = assemble(text, userMsg.photoIds, recentTurns, withFinds = true)
+        val prompt = TurnPrompt.of(c, turn, activeModel, appNote = action?.let { ActionWords.forModel(it, LocalDate.now()) }.orEmpty())
         // The old answer gives way to the new one, also after loading a model has refreshed the list.
         _state.update { if (it.activeConversationId == convId) it.copy(messages = shown) else it }
         val started = c.generationController.startGeneration(
@@ -1200,14 +1198,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             projectId = projId,
             parentUserMessageId = userMsg.id,
             modelId = activeModel.modelId,
-            turns = assembled.turns,
-            settings = convSettings,
-            citations = assembled.usedCitations,
+            turns = prompt.turns,
+            settings = prompt.settings,
+            citations = prompt.citations,
             memoryReceipts = memOutcome.receipts,
-            // The Efficiency profile saves battery, so it only works when there is something to answer.
-            nextTurns = if (convSettings.performanceProfile == PerformanceProfile.EFFICIENCY) null else { reply ->
-                assemble("?", emptyList(), recentTurns + PromptTurn("user", text, userMsg.photoIds) + PromptTurn("assistant", reply), withFinds = false).turns
-            },
+            nextTurns = prompt.nextTurns,
         )
         if (!done(started)) refreshAll()
     }
@@ -1459,46 +1454,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runSmokeTest: Boolean,
         isRestore: Boolean,
     ): Boolean {
-        val loadConfig = EngineLoadConfig.fromSettings(settings).copy(
-            copyWeights = c.mayCopyWeights(model.id),
-            fromStorageBytes = model.metadata?.fromStorageBytes ?: 0L,
-        )
-        val res = c.inferenceCoordinator.loadOrSwitchModel(
-            modelId = model.id,
-            filePath = model.filePath,
-            contextLength = loadConfig.contextLength,
-            threads = loadConfig.threads,
-            runSmokeTest = runSmokeTest,
-            configOverride = loadConfig,
-            displayName = model.displayName,
-            isRestore = isRestore,
-        )
-        when (res) {
+        when (val res = c.loadModel(model, settings, runSmokeTest, isRestore)) {
             is ElvynResult.Ok -> {
-                val hasTrustedHash = !model.sha256.isNullOrBlank() &&
-                    model.sha256.equals(model.expectedSha256, ignoreCase = true)
-                val newState = if (hasTrustedHash) ModelVerificationState.VERIFIED_HASH_AND_LOAD else ModelVerificationState.VERIFIED_LOAD_ONLY
-                c.repository.upsertInstalledModel(
-                    model.copy(
-                        verificationState = newState,
-                        verificationNote = "Loaded via ${res.value.backendDescription} in ${res.value.loadTimeMs} ms (ctx=${res.value.contextLength}, kv=${res.value.kvCacheType}, RSS=${res.value.rssMbAfterLoad} MiB).",
-                        isActive = true,
-                        lastUsedAtMs = c.clock.nowMs(),
-                    ),
-                )
-                c.repository.setActiveModel(model.id)
                 _state.update {
                     it.copy(statusBanner = "Loaded '${model.displayName}' in ${res.value.loadTimeMs} ms (${res.value.performanceProfile.label}, KV ${res.value.kvCacheType}).")
                 }
             }
             is ElvynResult.Err -> {
-                // The model that was loaded before had to make room first, so none is active now.
-                if (c.inferenceCoordinator.loadedModel.value == null) c.repository.setActiveModel(null)
                 _state.update { it.copy(errorBanner = res.error.message) }
+                refreshAll()
+                return false
             }
         }
         refreshAll()
-        return res.isOk
+        return true
     }
 
     /** Only a real load on this device sets these two states, so a model in one of them can skip the smoke test. */
