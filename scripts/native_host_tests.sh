@@ -5,6 +5,14 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# A model of a kind that the engine does not know would be refused only after its download.
+known="$(sed -n 's/^ *{ LLM_ARCH_[A-Z0-9_]*, *"\([^"]*\)" *},.*/\1/p' third_party/llama.cpp/src/llama-arch.cpp)"
+[[ "$(wc -l <<< "$known")" -gt 100 ]] || { echo "Cannot read the list of architectures from llama.cpp" >&2; exit 1; }
+sed -n '/SUPPORTED_ARCHITECTURES = setOf(/,/^    )/p' core/models/src/main/kotlin/com/elvyn/core/models/GgufMetadataParser.kt |
+    grep -o '"[^"]*"' | tr -d '"' | while read -r arch; do
+        grep -qxF -- "$arch" <<< "$known" || { echo "llama.cpp has no architecture '$arch'" >&2; exit 1; }
+    done
+
 BUILD="build/native-host-tests"
 cmake -S core/inference/src/test/cpp -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS_DEBUG=-O0 -DCMAKE_CXX_FLAGS_DEBUG=-O0 -DBUILD_SHARED_LIBS=OFF \

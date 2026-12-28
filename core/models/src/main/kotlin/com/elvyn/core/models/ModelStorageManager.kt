@@ -299,6 +299,7 @@ class ModelStorageManager(
             freeBytes = ::availableStorageBytes,
             headroomBytes = safetyHeadroomBytes,
             maxBytes = maxDownloadBytes,
+            refuse = GgufMetadataParser::refuse,
         )
         try {
             val fetched = download.fetch(downloadUrl, expectedSizeBytes, !expectedSha256.isNullOrBlank()) { written, total ->

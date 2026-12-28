@@ -230,6 +230,7 @@ class LlamaCppEngine : InferenceEngine {
                 prefixCacheEnabled = config.enablePrefixCache,
                 nativeVerifiedLoaded = nativeConfirmed,
                 copiedWeights = config.copyWeights,
+                memoryBytes = File(filePath).length() - config.fromStorageBytes,
             ),
         )
     }
@@ -527,7 +528,7 @@ class InferenceCoordinator(
 
                 // Before the current model has to go, so a model that is too big changes nothing.
                 val fit = phoneMemory()?.let {
-                    ModelFit.check(File(filePath).length(), cfg.contextLength, it, freed = _loadedModel.value?.let { m -> File(m.modelPath).length() } ?: 0L)
+                    ModelFit.check(File(filePath).length() - cfg.fromStorageBytes, cfg.contextLength, it, freed = _loadedModel.value?.memoryBytes ?: 0L)
                 } ?: ModelFit.Copy
                 if (fit is ModelFit.TooBig) {
                     val err = ElvynError.OutOfMemory(fit.reason)

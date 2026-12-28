@@ -61,7 +61,7 @@ fun OnboardingScreen(
     val starterModels = remember(state.catalog, recommended, state.phoneMemory) {
         state.catalog.filter { entry ->
             entry.id in STARTERS && entry.id != recommended.id &&
-                state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength) !is ModelFit.TooBig
+                state.fitOf(entry.memoryBytes, entry.recommendedContextLength) !is ModelFit.TooBig
         }
     }
 
@@ -134,7 +134,7 @@ fun OnboardingScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Elvyn.Dim,
                     )
-                    downloadWarning(recommended, state.fitOf(recommended.expectedSizeBytes, recommended.recommendedContextLength))?.let {
+                    downloadWarning(recommended, state.fitOf(recommended.memoryBytes, recommended.recommendedContextLength))?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Warning)
                     }
                     PrimaryAction("Download ${recommended.displayName}", onClick = { consentEntry = recommended }, modifier = Modifier.fillMaxWidth())
@@ -188,7 +188,7 @@ fun OnboardingScreen(
     consentEntry?.let { entry ->
         ModelDownloadDialog(
             entry = entry,
-            fit = state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength),
+            fit = state.fitOf(entry.memoryBytes, entry.recommendedContextLength),
             onConfirm = {
                 onDownloadCatalog(entry)
                 consentEntry = null

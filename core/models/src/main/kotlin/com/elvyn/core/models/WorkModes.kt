@@ -54,7 +54,7 @@ object WorkModes {
     }
 
     fun fit(entry: ModelCatalogEntry, memory: PhoneMemory): ModelFit =
-        ModelFit.onThisPhone(entry.expectedSizeBytes, entry.recommendedContextLength, memory)
+        ModelFit.onThisPhone(entry.memoryBytes, entry.recommendedContextLength, memory)
 
     private fun entry(id: String): ModelCatalogEntry =
         checkNotNull(ModelCatalog.findById(id)) { "Catalog entry $id for a work mode is missing" }

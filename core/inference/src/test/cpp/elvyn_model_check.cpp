@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -56,6 +57,14 @@ int read_prompt(llama_context *ctx, elvyn::PromptCache &cache, const std::vector
     return static_cast<int>(reused);
 }
 
+// What Android can take back from the app (file) and what it cannot (anonymous).
+void print_memory() {
+    std::ifstream status("/proc/self/status");
+    for (std::string line; std::getline(status, line);) {
+        if (line.starts_with("RssAnon") || line.starts_with("RssFile")) std::printf("memory: %s\n", line.c_str());
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -64,7 +73,9 @@ int main(int argc, char **argv) {
     if (elvyn::can_use_fast_cpu() && !fast) return fail("the fast maths library does not load");
     std::printf("fast maths library: %s, KleidiAI: %s\n", fast ? "yes" : "no", elvyn::kleidiai_in_use() ? "yes" : "no");
     llama_backend_init();
-    llama_model *model = llama_model_load_from_file(argv[1], llama_model_default_params());
+    llama_model_params model_params = llama_model_default_params();
+    model_params.lazy_mode = LLAMA_LAZY_MODE_ON; // as in the app
+    llama_model *model = llama_model_load_from_file(argv[1], model_params);
     if (model == nullptr) return fail("the model does not load");
 
     // The app's Balanced profile: 4096 tokens of context and a Q8_0 cache.
@@ -155,6 +166,7 @@ int main(int argc, char **argv) {
     for (const auto &m : cores.measure(128, 24)) {
         std::printf("speed check, %s: read %.1f, write %.1f tokens a second\n", m.name.c_str(), m.read_per_second, m.write_per_second);
     }
+    print_memory();
     std::printf("PASS\n");
     return 0;
 }

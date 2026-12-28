@@ -40,6 +40,8 @@ data class EngineLoadConfig(
     val enablePrefixCache: Boolean = true,
     /** Copies the weights into a faster layout. The copy cannot leave memory again; see `ModelFit`. */
     val copyWeights: Boolean = true,
+    /** The part of the file that is read from storage word by word; see `GgufMetadata.fromStorageBytes`. */
+    val fromStorageBytes: Long = 0L,
 ) {
     companion object {
         fun fromSettings(settings: GenerationSettings): EngineLoadConfig {
@@ -76,6 +78,8 @@ data class LoadedModelRuntimeInfo(
     val prefixCacheEnabled: Boolean = true,
     val nativeVerifiedLoaded: Boolean = false,
     val copiedWeights: Boolean = false,
+    /** What the model's weights hold in memory. */
+    val memoryBytes: Long = 0L,
 )
 
 data class LifecycleTransitionEvent(

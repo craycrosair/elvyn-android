@@ -208,7 +208,7 @@ fun LibraryScreen(
                         Fact("Arch / Quant", "${mdl.metadata?.architecture ?: "?"} • ${mdl.metadata?.quantization ?: "?"}", mono = true)
                         Fact("Size / License", "${mdl.fileSizeBytes / (1024 * 1024)} MiB • ${mdl.license}")
                         Fact("Verification", badgeLabel)
-                        MemoryFact(state, mdl.fileSizeBytes, state.defaultSettings.contextLength)
+                        MemoryFact(state, mdl.memoryBytes, state.defaultSettings.contextLength)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (isLoaded) {
                                 QuietAction("Unload", onClick = onUnloadModel, modifier = Modifier.weight(1f))
@@ -253,7 +253,7 @@ fun LibraryScreen(
                     Fact("Arch / Params", "${entry.architecture} • ${entry.parameterCount} • ${entry.quantization}", mono = true)
                     Fact("Size / License", "${entry.expectedSizeBytes / (1024 * 1024)} MiB • ${entry.license}")
                     Fact("SHA-256 (LFS)", "${entry.expectedSha256?.take(16)}…", mono = true)
-                    MemoryFact(state, entry.expectedSizeBytes, entry.recommendedContextLength)
+                    MemoryFact(state, entry.memoryBytes, entry.recommendedContextLength)
                     Text(entry.licenseNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
                     if (isInstalled) {
                         QuietAction("Installed above (redownload?)", onClick = { consentEntry = entry }, modifier = Modifier.fillMaxWidth())
@@ -298,7 +298,7 @@ fun LibraryScreen(
     consentEntry?.let { e ->
         ModelDownloadDialog(
             entry = e,
-            fit = state.fitOf(e.expectedSizeBytes, e.recommendedContextLength),
+            fit = state.fitOf(e.memoryBytes, e.recommendedContextLength),
             onConfirm = { onDownloadCatalog(e); consentEntry = null },
             onDismiss = { consentEntry = null },
         )
@@ -375,9 +375,9 @@ fun LibraryScreen(
 
 /** What a model needs and whether this phone can give it, by the same rule that the loader uses. */
 @Composable
-private fun MemoryFact(state: ElvynUiState, fileBytes: Long, contextLength: Int) {
-    val needed = "~${ModelFit.needed(fileBytes, contextLength) / (1024 * 1024)} MiB"
-    Fact("Memory (estimate)", state.fitOf(fileBytes, contextLength)?.let { "$needed, ${fitLabel(it)}" } ?: needed)
+private fun MemoryFact(state: ElvynUiState, weights: Long, contextLength: Int) {
+    val needed = "~${ModelFit.needed(weights, contextLength) / (1024 * 1024)} MiB"
+    Fact("Memory (estimate)", state.fitOf(weights, contextLength)?.let { "$needed, ${fitLabel(it)}" } ?: needed)
 }
 
 internal fun fitLabel(fit: ModelFit): String = when (fit) {
