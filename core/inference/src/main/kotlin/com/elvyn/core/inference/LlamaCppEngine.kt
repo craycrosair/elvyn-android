@@ -6,7 +6,9 @@ import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.HardwareTopologySnapshot
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.ModelResidencyRecord
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.SystemClock
 import com.elvyn.core.common.TokenStats
@@ -227,6 +229,7 @@ class LlamaCppEngine : InferenceEngine {
                 useMmap = metrics.useMmap,
                 prefixCacheEnabled = config.enablePrefixCache,
                 nativeVerifiedLoaded = nativeConfirmed,
+                copiedWeights = config.copyWeights,
             ),
         )
     }
@@ -588,6 +591,7 @@ class InferenceCoordinator(
                             threads = result.value.threads,
                             performanceProfile = result.value.performanceProfile,
                             cleanUnload = false,
+                            copiedWeights = result.value.copiedWeights,
                             lastTransitionMs = clock.nowMs(),
                             lastReason = "Loaded resident in process memory.",
                         ),

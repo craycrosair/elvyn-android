@@ -3,7 +3,6 @@ package com.elvyn.core.models
 import com.elvyn.core.common.ElvynError
 import com.elvyn.core.common.ElvynResult
 import com.elvyn.core.common.GgufMetadata
-import com.elvyn.core.common.RamFitEstimate
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.EOFException
@@ -115,42 +114,6 @@ object GgufMetadataParser {
 
     fun isArchitectureSupported(arch: String): Boolean =
         arch.lowercase() in SUPPORTED_ARCHITECTURES
-
-    /**
-     * Conservative memory-fit estimate for a mobile device (default 12 GB physical RAM shared with Android).
-     * Clearly labeled as an ESTIMATE — never presented as measured device RSS.
-     */
-    fun estimateRamFit(
-        fileSizeBytes: Long,
-        contextLength: Int,
-        metadata: GgufMetadata?,
-        deviceTotalRamMb: Long = 12_288L,
-    ): RamFitEstimate {
-        val weightsMb = (fileSizeBytes / (1024L * 1024L)).coerceAtLeast(1L)
-        val layers = (metadata?.blockCount ?: 28).toLong()
-        val emb = (metadata?.embeddingLength ?: 2048).toLong()
-        // Conservative FP16 KV-cache upper-bound approximation: 2 (K+V) * layers * ctx * emb * 2B
-        // (GQA reduces this significantly, so this stays intentionally conservative.)
-        val kvBytes = 2L * layers * contextLength.toLong() * emb * 2L / 4L // assume typical GQA ~4x savings floor
-        val kvMb = (kvBytes / (1024L * 1024L)).coerceAtLeast(64L)
-        val runtimeOverheadMb = 550L
-        val totalMb = weightsMb + kvMb + runtimeOverheadMb
-        val usableBudgetMb = (deviceTotalRamMb * 45L) / 100L // leave headroom for Android OS + other apps
-
-        val fitLabel = when {
-            totalMb <= usableBudgetMb * 65L / 100L -> "COMFORTABLE"
-            totalMb <= usableBudgetMb -> "TIGHT"
-            else -> "HIGH_RISK"
-        }
-        return RamFitEstimate(
-            estimatedWeightsMb = weightsMb,
-            estimatedKvCacheMb = kvMb,
-            estimatedRuntimeOverheadMb = runtimeOverheadMb,
-            estimatedTotalMb = totalMb,
-            fitLabel = fitLabel,
-            note = "ESTIMATE only (device RAM budget assumed ${usableBudgetMb} MiB of ${deviceTotalRamMb} MiB). Verify on target phone.",
-        )
-    }
 
     private fun shouldCaptureKey(key: String): Boolean =
         key.startsWith("general.") ||

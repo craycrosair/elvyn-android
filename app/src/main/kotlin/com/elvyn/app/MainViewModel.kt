@@ -31,11 +31,13 @@ import com.elvyn.core.common.MessageHit
 import com.elvyn.core.common.MessageRole
 import com.elvyn.core.common.MessageStatus
 import com.elvyn.core.common.ModelCatalogEntry
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.ModelVerificationState
 import com.elvyn.core.common.NetworkAuditEntry
 import com.elvyn.core.common.PerformanceProfile
 import com.elvyn.core.common.PersonaMood
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.Project
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.RuntimeMemorySnapshot
@@ -140,13 +142,18 @@ data class ElvynUiState(
     val activeMode: WorkMode? = null,
     /** The user's own model per mode, by installed model id. A missing entry means the mode's default model. */
     val chosenModeModels: Map<WorkMode, String> = emptyMap(),
+    /** Null until it is known. Nothing is called too big before that. */
+    val phoneMemory: PhoneMemory? = null,
     /** The mode whose model is being loaded for a message that was just sent. */
     val loadingMode: WorkMode? = null,
     /** Set when a message could not be sent because its mode's model is not on this device. */
     val modeDownloadRequest: ModelCatalogEntry? = null,
 ) {
     fun modelFor(mode: WorkMode): ModeModel =
-        WorkModes.resolve(mode, chosenModeModels[mode], installedModels, loadedModel?.modelId)
+        WorkModes.resolve(mode, chosenModeModels[mode], installedModels, loadedModel?.modelId, phoneMemory)
+
+    /** Whether this phone can load a model file of this size, or null while that is not known. */
+    fun fitOf(fileBytes: Long, contextLength: Int): ModelFit? = phoneMemory?.let { ModelFit.onThisPhone(fileBytes, contextLength, it) }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -210,6 +217,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (containerRef === c) return
         detachContainerObservers()
         containerRef = c
+        _state.update { it.copy(phoneMemory = c.phoneMemory()) }
 
         containerObserverJobs += viewModelScope.launch {
             c.inferenceCoordinator.state.collect { infState ->
@@ -1212,7 +1220,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runSmokeTest: Boolean,
         isRestore: Boolean,
     ): Boolean {
-        val loadConfig = EngineLoadConfig.fromSettings(settings)
+        val loadConfig = EngineLoadConfig.fromSettings(settings).copy(copyWeights = c.mayCopyWeights(model.id))
         val res = c.inferenceCoordinator.loadOrSwitchModel(
             modelId = model.id,
             filePath = model.filePath,

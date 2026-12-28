@@ -42,6 +42,7 @@ import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.InstalledModel
 import com.elvyn.core.common.ModelCatalogEntry
 import com.elvyn.core.common.ModelCategory
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.ModelVerificationState
 import com.elvyn.core.common.PerformanceProfile
 import com.elvyn.core.common.WorkMode
@@ -54,7 +55,6 @@ import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.ScreenTitle
 import com.elvyn.core.designsystem.SectionLabel
-import com.elvyn.core.models.GgufMetadataParser
 import com.elvyn.core.models.ModeModel
 import com.elvyn.core.models.WorkModes
 
@@ -182,7 +182,6 @@ fun LibraryScreen(
                 item(key = "sec_installed") { SectionLabel("Installed on this device (${state.installedModels.size})") }
                 items(state.installedModels, key = { "installed_${it.id}" }) { mdl ->
                     val isLoaded = state.loadedModel?.modelId == mdl.id
-                    val fit = GgufMetadataParser.estimateRamFit(mdl.fileSizeBytes, state.defaultSettings.contextLength, mdl.metadata)
                     val (badgeLabel, badgeColor) = verificationLabelAndColor(mdl.verificationState)
                     Panel {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +208,7 @@ fun LibraryScreen(
                         Fact("Arch / Quant", "${mdl.metadata?.architecture ?: "?"} • ${mdl.metadata?.quantization ?: "?"}", mono = true)
                         Fact("Size / License", "${mdl.fileSizeBytes / (1024 * 1024)} MiB • ${mdl.license}")
                         Fact("Verification", badgeLabel)
-                        Fact("RAM (estimate)", "~${fit.estimatedTotalMb} MiB (${fit.fitLabel})")
+                        MemoryFact(state, mdl.fileSizeBytes, state.defaultSettings.contextLength)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (isLoaded) {
                                 QuietAction("Unload", onClick = onUnloadModel, modifier = Modifier.weight(1f))
@@ -245,7 +244,6 @@ fun LibraryScreen(
             }
             items(filteredCatalog, key = { "catalog_${it.id}" }) { entry ->
                 val isInstalled = entry.id in installedCatalogIds
-                val fit = GgufMetadataParser.estimateRamFit(entry.expectedSizeBytes, entry.recommendedContextLength, null)
                 Panel {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.displayName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -255,7 +253,7 @@ fun LibraryScreen(
                     Fact("Arch / Params", "${entry.architecture} • ${entry.parameterCount} • ${entry.quantization}", mono = true)
                     Fact("Size / License", "${entry.expectedSizeBytes / (1024 * 1024)} MiB • ${entry.license}")
                     Fact("SHA-256 (LFS)", "${entry.expectedSha256?.take(16)}…", mono = true)
-                    Fact("RAM (estimate)", "~${fit.estimatedTotalMb} MiB (${fit.fitLabel})")
+                    MemoryFact(state, entry.expectedSizeBytes, entry.recommendedContextLength)
                     Text(entry.licenseNote, style = MaterialTheme.typography.bodyMedium, color = Elvyn.TertiaryReadable)
                     if (isInstalled) {
                         QuietAction("Installed above (redownload?)", onClick = { consentEntry = entry }, modifier = Modifier.fillMaxWidth())
@@ -300,6 +298,7 @@ fun LibraryScreen(
     consentEntry?.let { e ->
         ModelDownloadDialog(
             entry = e,
+            fit = state.fitOf(e.expectedSizeBytes, e.recommendedContextLength),
             onConfirm = { onDownloadCatalog(e); consentEntry = null },
             onDismiss = { consentEntry = null },
         )
@@ -308,6 +307,7 @@ fun LibraryScreen(
     changingMode?.let { mode ->
         ModeModelDialog(
             mode = mode,
+            default = WorkModes.modelFor(mode, state.phoneMemory),
             installed = state.installedModels,
             chosenModelId = state.chosenModeModels[mode],
             onChoose = { modelId -> onSetModeModel(mode, modelId); changingMode = null },
@@ -373,28 +373,51 @@ fun LibraryScreen(
     }
 }
 
+/** What a model needs and whether this phone can give it, by the same rule that the loader uses. */
+@Composable
+private fun MemoryFact(state: ElvynUiState, fileBytes: Long, contextLength: Int) {
+    val needed = "~${ModelFit.needed(fileBytes, contextLength) / (1024 * 1024)} MiB"
+    Fact("Memory (estimate)", state.fitOf(fileBytes, contextLength)?.let { "$needed, ${fitLabel(it)}" } ?: needed)
+}
+
+internal fun fitLabel(fit: ModelFit): String = when (fit) {
+    ModelFit.Copy -> "fits this phone"
+    ModelFit.FileOnly -> "fits, but slower"
+    is ModelFit.TooBig -> "too big for this phone"
+}
+
+/** Said before a download starts, because the loader would say it only after gigabytes had been fetched. */
+internal fun downloadWarning(entry: ModelCatalogEntry, fit: ModelFit?): String? = when (fit) {
+    null, ModelFit.Copy -> null
+    ModelFit.FileOnly -> "${entry.displayName} fills much of this phone's memory, so it will write more slowly than it could."
+    is ModelFit.TooBig -> "${fit.reason} ELVYN will not load it here."
+}
+
 /** The one consent dialog for a catalog download, used wherever a model can be fetched. */
 @Composable
 internal fun ModelDownloadDialog(
     entry: ModelCatalogEntry,
+    fit: ModelFit?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     reason: String? = null,
 ) {
+    val tooBig = fit as? ModelFit.TooBig
     AlertDialog(
         containerColor = Elvyn.Surface,
         onDismissRequest = onDismiss,
-        title = { Text("Download ${entry.displayName}?", color = Elvyn.Text) },
+        title = { Text(if (tooBig != null) "Too big for this phone" else "Download ${entry.displayName}?", color = Elvyn.Text) },
         text = {
             Text(
                 reason?.let { "$it\n\n" }.orEmpty() +
+                    downloadWarning(entry, fit)?.let { "$it\n\n" }.orEmpty() +
                     "Continuing issues a temporary single-host consent token for huggingface.co only.\n\n" +
                     "File: ${entry.filename} (${entry.expectedSizeBytes / (1024 * 1024)} MiB)\nLicense: ${entry.license}\nSHA-256: ${entry.expectedSha256}\n\n" +
                     "No conversations, memories, or documents leave this phone.",
                 color = Elvyn.Dim,
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Download now", color = Elvyn.Accent) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(if (tooBig != null) "Download anyway" else "Download now", color = Elvyn.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Elvyn.Dim) } },
     )
 }
@@ -402,12 +425,12 @@ internal fun ModelDownloadDialog(
 @Composable
 private fun ModeModelDialog(
     mode: WorkMode,
+    default: ModelCatalogEntry,
     installed: List<InstalledModel>,
     chosenModelId: String?,
     onChoose: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val default = WorkModes.defaultModel(mode)
     val chosen = installed.find { it.id == chosenModelId }
     AlertDialog(
         containerColor = Elvyn.Surface,

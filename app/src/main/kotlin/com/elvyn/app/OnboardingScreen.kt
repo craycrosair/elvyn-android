@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.elvyn.core.common.ModelCatalogEntry
+import com.elvyn.core.common.ModelFit
 import com.elvyn.core.common.PersonaMood
+import com.elvyn.core.common.WorkMode
 import com.elvyn.core.designsystem.Elvyn
 import com.elvyn.core.designsystem.Glyph
 import com.elvyn.core.designsystem.GlyphIcon
@@ -37,6 +37,7 @@ import com.elvyn.core.designsystem.Pill
 import com.elvyn.core.designsystem.PrimaryAction
 import com.elvyn.core.designsystem.QuietAction
 import com.elvyn.core.designsystem.mascot.ElvynMascot
+import com.elvyn.core.models.WorkModes
 
 @Composable
 fun OnboardingScreen(
@@ -55,9 +56,12 @@ fun OnboardingScreen(
         }
     }
 
-    val starterModels = remember(state.catalog) {
-        state.catalog.filter {
-            it.id in setOf("qwen3-06b-q4km", "llama32-1b-q4km", "dolphin3-llama32-1b-q4km", "qwen35-2b-q4km")
+    // The Everyday mode answers with this model, so nobody has to download a second one for their first chat.
+    val recommended = remember(state.phoneMemory) { WorkModes.modelFor(WorkMode.EVERYDAY, state.phoneMemory) }
+    val starterModels = remember(state.catalog, recommended, state.phoneMemory) {
+        state.catalog.filter { entry ->
+            entry.id in STARTERS && entry.id != recommended.id &&
+                state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength) !is ModelFit.TooBig
         }
     }
 
@@ -122,9 +126,23 @@ fun OnboardingScreen(
                 }
             }
         } else {
+            item(key = "recommended") {
+                Panel(fill = Elvyn.SurfaceHigh) {
+                    Text("Recommended for this phone", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${recommended.displayName}, a ${recommended.expectedSizeBytes / (1024 * 1024)} MiB download. It answers in Everyday mode.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Elvyn.Dim,
+                    )
+                    downloadWarning(recommended, state.fitOf(recommended.expectedSizeBytes, recommended.recommendedContextLength))?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = Elvyn.Warning)
+                    }
+                    PrimaryAction("Download ${recommended.displayName}", onClick = { consentEntry = recommended }, modifier = Modifier.fillMaxWidth())
+                }
+            }
             item(key = "starter_label") {
                 Text(
-                    "OPTIONAL STARTER MODELS (HUGGING FACE)",
+                    "OTHER STARTER MODELS (HUGGING FACE)",
                     style = MaterialTheme.typography.labelMedium,
                     color = Elvyn.TertiaryReadable,
                 )
@@ -148,7 +166,7 @@ fun OnboardingScreen(
         item(key = "actions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (state.installedModels.isEmpty()) {
-                    PrimaryAction("Import local .gguf", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
+                    QuietAction("Import local .gguf", onClick = { ggufPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth())
                     QuietAction("Browse full catalog in Library", onClick = { onComplete(); onOpenLibrary() }, modifier = Modifier.fillMaxWidth())
                     Text(
                         "Skip for now and explore offline",
@@ -167,32 +185,22 @@ fun OnboardingScreen(
         }
     }
 
-    if (consentEntry != null) {
-        val entry = consentEntry!!
-        AlertDialog(
-            containerColor = Elvyn.Surface,
-            onDismissRequest = { consentEntry = null },
-            title = { Text("Download ${entry.displayName}?", color = Elvyn.Text) },
-            text = {
-                Text(
-                    "Grant one-time HTTPS consent for huggingface.co to fetch ${entry.filename} (${entry.expectedSizeBytes / (1024 * 1024)} MiB).\n\nSHA-256 will be verified before installation.",
-                    color = Elvyn.Dim,
-                )
+    consentEntry?.let { entry ->
+        ModelDownloadDialog(
+            entry = entry,
+            fit = state.fitOf(entry.expectedSizeBytes, entry.recommendedContextLength),
+            onConfirm = {
+                onDownloadCatalog(entry)
+                consentEntry = null
+                onComplete()
+                onOpenLibrary()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    onDownloadCatalog(entry)
-                    consentEntry = null
-                    onComplete()
-                    onOpenLibrary()
-                }) { Text("Download & open Library", color = Elvyn.Accent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { consentEntry = null }) { Text("Cancel", color = Elvyn.Dim) }
-            },
+            onDismiss = { consentEntry = null },
         )
     }
 }
+
+private val STARTERS = setOf("qwen3-06b-q4km", "llama32-1b-q4km", "dolphin3-llama32-1b-q4km", "qwen35-2b-q4km")
 
 @Composable
 private fun OnboardingPromiseRow(glyph: Glyph, title: String, detail: String) {

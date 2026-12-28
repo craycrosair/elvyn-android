@@ -6,6 +6,7 @@ import com.elvyn.core.common.GenerationFinishReason
 import com.elvyn.core.common.GenerationSettings
 import com.elvyn.core.common.ModelResidencyRecord
 import com.elvyn.core.common.PerformanceProfile
+import com.elvyn.core.common.PhoneMemory
 import com.elvyn.core.common.PromptTurn
 import com.elvyn.core.common.TokenStats
 import kotlinx.coroutines.flow.Flow

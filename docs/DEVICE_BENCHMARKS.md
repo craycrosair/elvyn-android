@@ -56,14 +56,8 @@
 | Debug APK (`app-debug.apk`) | `55,825,214 B` (`53.24 MiB` / `55.75 MB` zip-compressed vs `91.77 MB` baseline) | 13 DEX (`40.58 MB`), 4 `.so` (`12.81 MB`), 0 BouncyCastle PQC entries |
 | Release APK (`app-release-unsigned.apk`) | `19,041,023 B` (`18.16 MiB` / `18.97 MB` zip-compressed) | R8 minified 1 DEX (`4.39 MB`), 4 stripped `.so` (`12.81 MB`), resources `0.10 MB` |
 
-### 5.2 Analytical RAM-Fit Estimates (`GgufMetadataParser.estimateRamFit`, ESTIMATE ONLY)
-Assumes 12,288 MiB total RAM (`5,529 MiB` usable budget at 45% headroom), `ctx = 4096`, `550 MiB` runtime overhead, and conservative GQA floor (`kv / 4`):
-
-| Candidate Model | File Size (MiB) | Est. Weights (MiB) | Est. KV Cache (MiB) | Est. Runtime (MiB) | Est. Total (MiB) | Fit Label |
-|---|---:|---:|---:|---:|---:|---|
-| `Qwen3-1.7B Q4_K_M` | `1056` | `1056` | `224` | `550` | `1830` | `COMFORTABLE` (**ESTIMATE ONLY**) |
-| `Qwen3.5-2B Q4_K_M` | `1221` | `1221` | `192` | `550` | `1963` | `COMFORTABLE` (**ESTIMATE ONLY**) |
-| `Qwen3.5-2B Q8_0` | `1918` | `1918` | `192` | `550` | `2660` | `COMFORTABLE` (**ESTIMATE ONLY**) |
+### 5.2 Memory Estimates
+The app works these out for the phone it runs on: `ModelFit` in `:core:common` (ADR-032). The table that stood here assumed 12 GB.
 
 ### 5.3 LDPlayer Emulator Measurements (`x86_64`, NOT Physical Hardware)
 - **Emulator environment:** LDPlayer (`V2329A`), Android `14` (API `34`), primary ABI `x86_64`, CPU flags `sse4_1/sse4_2/popcnt` (no AVX/AVX2/FMA), `MemTotal=8150700 kB`, `ctx=4096`, `threads=4`, native backend `x86_64 SSE4.2` (`KleidiAI=0`).
@@ -106,7 +100,7 @@ Expected: Zero `FATAL EXCEPTION`, zero `SQLiteException` (`PRAGMA secure_delete`
 ### C. Peak RSS and KV Cache Usage
 1. Before loading model, capture baseline: `adb shell dumpsys meminfo com.elvyn.app.debug | grep -E "TOTAL|Native Heap|Private Dirty"`.
 2. Load model at `ctx=4096` and run a 2,000-token prompt; capture `dumpsys meminfo com.elvyn.app.debug` and compare `VmRSS` / `VmHWM` in Settings Diagnostics.
-3. Repeat at `ctx=8192` to measure real KV-cache delta vs. `GgufMetadataParser.estimateRamFit`.
+3. Repeat at `ctx=8192` to measure real KV-cache delta vs. `ModelFit.needed`.
 
 ### D. Thermal Throttling
 ```bash
