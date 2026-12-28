@@ -173,6 +173,12 @@ enum class WorkMode(val label: String, val summary: String) {
     PENTEST("Pentest", "Authorised security testing, labs and CTFs; uncensored model"),
 }
 
+// What earlier versions filled in by themselves. They also stored it when the user had only changed something else.
+// Not in a companion object: a private one hides the serializer from modules without the compiler plugin.
+private const val OLD_CONTEXT = 4096
+private const val OLD_SAVE_BATTERY = 2048
+private const val OLD_REPLY = 1024
+
 @Serializable
 data class GenerationSettings(
     val temperature: Float = 0.6f,
@@ -210,13 +216,6 @@ data class GenerationSettings(
         maxNewTokens = (reply ?: OLD_REPLY).coerceIn(32, ChatRoom.LARGEST),
         choseReplyLength = reply != null,
     )
-
-    private companion object {
-        // What earlier versions filled in by themselves. They also stored it when the user had only changed something else.
-        const val OLD_CONTEXT = 4096
-        const val OLD_SAVE_BATTERY = 2048
-        const val OLD_REPLY = 1024
-    }
 }
 
 @Serializable
