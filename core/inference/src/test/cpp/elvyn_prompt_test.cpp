@@ -184,6 +184,14 @@ common_chat_templates_ptr load(const std::string &source) {
     return common_chat_templates_init(nullptr, source);
 }
 
+void test_thinking(const std::string &name, const common_chat_templates *templates, bool opened) {
+    common_chat_msg question;
+    question.role = "user";
+    question.content = "What is this tag? <think>";
+    check(elvyn::opens_thinking(elvyn::render_prompt(templates, {question}, true)) == opened, name, opened ? "thinking begins in the prompt" : "the model opens its thinking itself");
+    check(!elvyn::opens_thinking(elvyn::render_prompt(templates, {question}, false)), name, "no thinking when it is off");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -223,6 +231,8 @@ int main(int argc, char **argv) {
             test_photos(std::string("Photo in ") + t, v, load(read_file(models + "/templates/" + t + ".jinja")).get());
         }
         test_photos("Photo without a template", qwen, nullptr);
+        test_thinking("Qwen3.5", load(read_file(models + "/templates/Qwen3.5-4B.jinja")).get(), true);
+        test_thinking("Gemma-4", load(read_file(models + "/templates/google-gemma-4-31B-it.jinja")).get(), false);
     } catch (const std::exception &e) {
         check(false, "test setup", e.what());
     }

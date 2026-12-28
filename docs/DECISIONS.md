@@ -189,6 +189,13 @@
 - **Kept:** Labels that go to a model or into the database are as before, so prompts, saved chats and backups do not change.
 - **Check:** `scripts/plain_words.py` fails when a technical word comes back on a screen.
 
+### ADR-046 — Gemma 4 E2B For Everyday
+- **Date:** 2026-12-28 | **Status:** Accepted (the owner chose it; checked on an ARM server and in tests; phone pending). Changes the Everyday model of ADR-019 and answers the open question of ADR-034.
+- **Decision:** Everyday uses Gemma 4 E2B on every phone that loads it, which is about 4 GB and up. Smaller phones get Qwen3.5 2B, Ternary Bonsai 2 2B or Qwen3 0.6B as before. Qwen3.5 4B stays in the Library, and whoever prefers it can choose it for the mode.
+- **Why:** On the ARM server it writes 23.9 tokens a second instead of 15.9, keeps less memory, answers in Hindi and Malayalam and sees photos with a smaller second file. How well the two reason was not compared.
+- **Consequences:** A download of 3.1 GB. Everyday chats that were made before go on with the new model once it is there; until then the mode asks for the download, or for another choice, as ADR-019 says.
+- **Thinking:** Gemma marks its thinking in its own way, which the app now knows. Qwen3.5's thinking begins in the prompt, so it was shown as the answer whenever "think before it answers" was on (BUG-061).
+
 ### ADR-045 — Texts In Resources, Hindi And Malayalam First
 - **Date:** 2026-12-28 | **Status:** Accepted for the way it works; the two translations are drafts until a reader has checked them.
 - **Decision:** Every text of the screens is an Android string resource. Code asks for it with `say`, on a screen, in a notification or in the view model alike. Hindi and Malayalam come first, because the model for Everyday mode on small phones writes both well (ADR-034).
@@ -265,7 +272,7 @@
 - **Rejected:** The larger F16 readers (twice the download and memory), keeping the reader loaded (about 0.4 to 0.6 GB), and text recognition without a model (another library, and it reads text only).
 
 ### ADR-034 — Models For Phones With Little Memory
-- **Date:** 2026-12-28 | **Status:** Accepted for the catalog and as stand-ins (ADR-032). Using one of them on a phone that can load today's mode model is the owner's choice and still open.
+- **Date:** 2026-12-28 | **Status:** Accepted for the catalog and as stand-ins (ADR-032). The owner chose Gemma 4 E2B for Everyday on every phone (ADR-046).
 - **Decision:** Add Gemma 4 E2B and Ternary Bonsai 2 2B. Where Qwen3.5 4B does not load, Everyday uses Gemma 4 E2B, then Qwen3.5 2B, then Ternary Bonsai 2 2B, then Qwen3 0.6B, whichever is the first that fits. llama.cpp reads Gemma's per-word table from storage as it goes (`LLAMA_LAZY_MODE_ON`), and `ModelFit` counts only the rest of the file (`fromStorageBytes`).
 - **Why:** Measured on the 4-core ARM server of ADR-029 with the app's maths and settings, 4 threads, 15 prompts. "Kept" is memory that Android cannot take back.
 

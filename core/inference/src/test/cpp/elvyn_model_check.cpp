@@ -251,6 +251,25 @@ int main(int argc, char **argv) {
     for (const auto &m : cores.measure(128, 24)) {
         std::printf("speed check, %s: read %.1f, write %.1f tokens a second\n", m.name.c_str(), m.read_per_second, m.write_per_second);
     }
+    // With thinking switched on, the app must be able to tell the thinking from the answer (ThinkingTagParser).
+    question.content = "Is 17 a prime number? Answer yes or no.";
+    const auto thinking_prompt = elvyn::render_prompt(templates.get(), {rules, question}, true, &warnings);
+    const elvyn::Prompt thinking = elvyn::tokenize_prompt(vocab, thinking_prompt);
+    std::vector<llama_token> thought = thinking.tokens;
+    if (read_prompt(ctx, cache, thought, thinking.question_start) < 0) return fail("the prompt with thinking does not decode");
+    std::string raw = elvyn::opens_thinking(thinking_prompt) ? "<think>" : "";
+    for (int i = 0; i < 200; ++i) {
+        const llama_token token = sampler.next(ctx);
+        if (llama_vocab_is_eog(vocab, token)) break;
+        raw += common_token_to_piece(ctx, token);
+        thought.push_back(token);
+        if (!decode(ctx, thought, thought.size() - 1, thought.size())) return fail("a thinking token does not decode");
+    }
+    std::printf("with thinking: %s\n", raw.c_str());
+    for (const char *tag : {"<|channel>thought", "<channel|>"}) {
+        if (const size_t at = raw.find(tag); at != std::string::npos) raw.erase(at, std::string(tag).size());
+    }
+    if (raw.find("<|") != std::string::npos || raw.find("|>") != std::string::npos) return fail("a control token would be shown as text");
     print_memory();
     if (argc == 3) {
         const std::string circle = look(model, ctx, templates.get(), argv[2], true);

@@ -573,12 +573,12 @@
     <string name="note_qwen3_17b_abliterated_q4km">Changed by a community author so that it refuses less.</string>
     <string name="note_smollm3_3b_q4km">Can think before it answers, and reads long texts.</string>
     <string name="note_qwen35_2b_q80">The same model in finer detail: larger, slower and a little more exact.</string>
-    <string name="note_qwen35_4b_q4km">Everyday mode\'s model. More capable than the 2B, but slower and larger.</string>
+    <string name="note_qwen35_4b_q4km">For questions and writing. More capable than the 2B, but slower and larger.</string>
     <string name="note_granite41_3b_q4km">Coding mode\'s model. It answers directly, without thinking first.</string>
     <string name="note_qwen35_4b_uncensored_q4km">Pentest mode\'s model. A community author removed its refusals. It can still invent commands, so check them.</string>
     <string name="note_ling3_tiny_q4km">Uses a sixth of itself for each word, so it writes faster than a 4B model but needs about 5.5 GB of memory. For phones with 12 GB.</string>
     <string name="note_ling3_tiny_uncensored_q4km">A community author removed its refusals. As fast and as large as Ling-3.0-tiny. It can still invent commands, so check them.</string>
-    <string name="note_gemma4_e2b_q4km">Half of the file stays in storage while it runs, so it needs about as much memory as a 2B model. Writes many languages well, Hindi and Malayalam among them.</string>
+    <string name="note_gemma4_e2b_q4km">Everyday mode\'s model. Half of the file stays in storage while it runs, so it needs about as much memory as a 2B model. Writes many languages well, Hindi and Malayalam among them.</string>
     <string name="note_bonsai2_2b_q20">A 2B model in the space of a 0.6B one, for phones with 2 or 3 GB. Reads long messages slowly, and is good in English only.</string>
     <string name="lock_coco_pocket_ai">Lock Coco Pocket AI</string>
     <string name="unlock_coco_pocket_ai">Unlock Coco Pocket AI</string>

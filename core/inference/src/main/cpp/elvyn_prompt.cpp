@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <random>
+#include <string_view>
 #include <utility>
 
 #include "common.h"
@@ -80,6 +81,13 @@ common_chat_prompt render_prompt(
         warn(warnings, std::string("Non-Jinja chat template failed (") + e.what() + "); using ChatML fallback");
     }
     return format_messages_fallback(messages);
+}
+
+bool opens_thinking(const common_chat_prompt &prompt) {
+    if (prompt.parts.empty() || prompt.parts.back().is_input()) return false;
+    const std::string &end = prompt.parts.back().text;
+    const size_t last = end.find_last_not_of(" \n");
+    return last != std::string::npos && std::string_view(end).substr(0, last + 1).ends_with("<think>");
 }
 
 const PhotoSpan *Prompt::photo_at(size_t index) const {

@@ -373,3 +373,11 @@ No Android SDK was available in this environment, so app builds and unit tests r
 | Change | About 590 texts moved from the code to `strings.xml`; `say` and `sayMany`; Hindi and Malayalam as drafts; Android's language choice for one app | - | ADR-045. |
 | Tests | Unit tests outside the Android build; the whole app compiled against Compose outside Android; static checks | 0 | All pass, 3 of them new; the texts of the tests come from the same file as those of the app. |
 | Device | `adb` not available | - | No phone run. The self-test in CI opens two screens in each language. |
+
+## 2026-12-28 — Gemma For Everyday
+
+| Step | Command / Action | Exit | Summary |
+|---|---|---:|---|
+| Change | Everyday's default model is Gemma 4 E2B; thinking of Qwen3.5 and Gemma 4 told apart from the answer | - | ADR-046, BUG-061. |
+| Tests | Unit tests outside the Android build; `elvyn_prompt_test`; the whole app compiled against Compose outside Android; static checks | 0 | All pass, 4 of them new. |
+| Device | `adb` not available | - | No phone run. |

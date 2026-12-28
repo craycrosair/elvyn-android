@@ -572,12 +572,12 @@
     <string name="note_qwen3_17b_abliterated_q4km">समुदाय के एक लेखक ने इसे ऐसे बदला है कि यह कम मना करे।</string>
     <string name="note_smollm3_3b_q4km">जवाब से पहले सोच सकता है, और लंबे टेक्स्ट पढ़ता है।</string>
     <string name="note_qwen35_2b_q80">वही मॉडल ज़्यादा बारीकी से: बड़ा, धीमा और थोड़ा ज़्यादा सटीक।</string>
-    <string name="note_qwen35_4b_q4km">रोज़मर्रा मोड का मॉडल। 2B से ज़्यादा क़ाबिल, पर धीमा और बड़ा।</string>
+    <string name="note_qwen35_4b_q4km">सवालों और लिखने के लिए। 2B से ज़्यादा क़ाबिल, पर धीमा और बड़ा।</string>
     <string name="note_granite41_3b_q4km">कोडिंग मोड का मॉडल। बिना पहले सोचे सीधे जवाब देता है।</string>
     <string name="note_qwen35_4b_uncensored_q4km">पेंटेस्ट मोड का मॉडल। समुदाय के एक लेखक ने इसका मना करना हटाया है। यह फिर भी मनगढ़ंत कमांड दे सकता है, इसलिए उन्हें जाँच लें।</string>
     <string name="note_ling3_tiny_q4km">हर शब्द के लिए अपना छठा हिस्सा ही इस्तेमाल करता है, इसलिए 4B मॉडल से तेज़ लिखता है, पर लगभग 5.5 GB मेमोरी चाहिए। 12 GB वाले फ़ोन के लिए।</string>
     <string name="note_ling3_tiny_uncensored_q4km">समुदाय के एक लेखक ने इसका मना करना हटाया है। Ling-3.0-tiny जितना ही तेज़ और बड़ा। यह फिर भी मनगढ़ंत कमांड दे सकता है, इसलिए उन्हें जाँच लें।</string>
-    <string name="note_gemma4_e2b_q4km">चलते समय आधी फ़ाइल स्टोरेज में रहती है, इसलिए 2B मॉडल जितनी ही मेमोरी चाहिए। कई भाषाएँ अच्छी लिखता है, हिंदी और मलयालम भी।</string>
+    <string name="note_gemma4_e2b_q4km">रोज़मर्रा मोड का मॉडल। चलते समय आधी फ़ाइल स्टोरेज में रहती है, इसलिए 2B मॉडल जितनी ही मेमोरी चाहिए। कई भाषाएँ अच्छी लिखता है, हिंदी और मलयालम भी।</string>
     <string name="note_bonsai2_2b_q20">0.6B जितनी जगह में 2B मॉडल, 2 या 3 GB वाले फ़ोन के लिए। लंबे संदेश धीरे पढ़ता है, और सिर्फ़ अंग्रेज़ी में अच्छा है।</string>
     <string name="lock_coco_pocket_ai">Coco Pocket AI को लॉक रखें</string>
     <string name="unlock_coco_pocket_ai">Coco Pocket AI खोलें</string>

@@ -41,4 +41,15 @@ class ThinkingParserEdgeTest {
         assertEquals("Done!", ansOut)
         assertTrue(ansOut.isNotEmpty())
     }
+
+    @Test
+    fun understandsHowGemmaMarksItsThinking() {
+        val raw = "<|channel>thought\nThe user asks for 2 < 3.<channel|>Yes, 2 < 3."
+        assertEquals("Yes, 2 < 3." to "The user asks for 2 < 3.", ThinkingTagParser.split(raw))
+        assertEquals("nothing thought", "Yes." to null, ThinkingTagParser.split("<|channel>thought\n<channel|>Yes."))
+
+        val splitter = ThinkingStreamSplitter()
+        val shown = raw.flatMap { splitter.push(it.toString()) } + splitter.flush()
+        assertEquals("Yes, 2 < 3.", shown.filterNot { it.isThinking }.joinToString("") { it.text })
+    }
 }

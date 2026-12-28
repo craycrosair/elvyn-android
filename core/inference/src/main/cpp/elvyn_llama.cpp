@@ -617,7 +617,11 @@ jint generate_internal(
         bool context_end = false;
         bool context_broken = false;
         const auto generation_start = std::chrono::steady_clock::now();
-        for (int32_t step = 0; step < budget; ++step) {
+        // Without this the thinking would be shown as the answer.
+        if (elvyn::opens_thinking(rendered) && !emit_text(env, callback, on_token, "<think>", s.utf16_scratch)) {
+            exit_code = STATUS_CANCELLED;
+        }
+        for (int32_t step = 0; step < budget && exit_code == STATUS_OK; ++step) {
             if (timeout_millis > 0 && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_start).count() >= timeout_millis) {
                 exit_code = STATUS_TIMEOUT;
                 s.set_last_error("Generation time limit reached");

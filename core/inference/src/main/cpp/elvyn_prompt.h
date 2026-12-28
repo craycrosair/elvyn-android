@@ -20,6 +20,10 @@ common_chat_prompt render_prompt(
         bool enable_thinking,
         std::vector<std::string> *warnings = nullptr);
 
+// Whether the template itself opened the model's thinking, as Qwen3.5's does. The reply then begins inside it, without
+// the tag that says so.
+bool opens_thinking(const common_chat_prompt &prompt);
+
 struct Photo;
 
 struct PhotoSpan {
