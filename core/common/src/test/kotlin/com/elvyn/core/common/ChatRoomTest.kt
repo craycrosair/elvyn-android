@@ -39,6 +39,7 @@ class ChatRoomTest {
         assertEquals(1_024, room(everyday, 11.0, 6.0, trained = 1_024))
         assertEquals("nothing is known about the model", 4_096, room(everyday, 11.0, 6.0, trained = null))
         assertEquals(4_096, room(everyday, 11.0, 6.0, profile = PerformanceProfile.EFFICIENCY))
+        assertEquals("Fastest takes twice the memory for each word", 8_192, room(everyday, 11.0, 6.0, profile = PerformanceProfile.PERFORMANCE))
         assertEquals("the size of the phone is unknown", 4_096, room(everyday, 0.0, 0.0))
         assertEquals("too big at any size: the check says so", 4_096, room(9 * gib, 11.0, 6.0))
     }

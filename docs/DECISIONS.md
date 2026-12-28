@@ -320,5 +320,13 @@
 - **Questions:** A message that does not fit is read in parts (`LongText`, up to 24), and the notes are stored with the message, so later questions about it need no second reading. The screen says so, also when a text was too long even for that. What the app looked up for a question gives way to the user's own words. If the engine still counts more than it can hold, the prompt is made smaller once.
 - **Chats:** `ChatWindow` lets a chat grow to 4096 tokens (five eighths of a smaller room) and then keeps the newest 2048 (three eighths). So the model reads old text again far less often than when a chat ended after 15 messages. It does not fill a big room, because every word in it slows down the reply: on an ARM server Ling wrote 22 tokens a second after 3,000 tokens, 15 after 6,000 and 9 after 12,000. Only a long text that the user pasted stays whole while there is room. Shortly before a cut the model writes a summary while it still has the whole chat in memory (`ChatSummaries`), and the next prompts carry it. It is written after a reply, and a new message ends it.
 - **The user's own limits:** Settings and Library show the two fields empty, as Automatic. A number typed there always counts. Stored settings of earlier versions held the defaults without saying that nobody had chosen them, so 4096 and 1024 (and 2048 with Save battery) mean automatic, and every other number is the user's. Nothing stored is rewritten, and the database keeps schema version 7: `rolling_summary` was there, and no version had written it.
-- **Cost:** A bigger chat takes memory (measured by `check_mode_models.sh`), and a long text takes a phone minutes to read. Writing gets slower as the chat fills. The numbers are from a server; none is from a phone.
+- **Cost, measured on an ARM server by `check_mode_models.sh`, none of it on a phone:**
+
+  | Model | Memory for 4096 / 8192 / 16384 tokens | Reads at first | Writes after 3,072 / 6,144 / 12,288 tokens |
+  |---|---|---|---|
+  | Gemma 4 E2B | 45 / 73 / 180 MiB | 97 tokens a second at every size | 36 / 30 / 21 tokens a second |
+  | Ling 3.0 Tiny | 66 / 81 / 111 MiB | 86 at every size | 22 / 15 / 9 |
+  | Granite 4.1 3B | 186 / 357 / 698 MiB | 38 at every size | 7 / 5 / 3 |
+
+  So a bigger room does not slow down the first answer. Only what is written into it does.
 - **Rejected:** Leaving the limits and only explaining them; searching a pasted text like a document (it answers questions about one place, and "sum this up" needs all of it); moving the chat's memory along inside the engine (Qwen3.5 cannot do that).

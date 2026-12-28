@@ -53,6 +53,8 @@ sealed interface ModelFit {
 
         /** The app, the engine's work space, and the start of the chat's own memory. Measured at 250 to 400 MiB. */
         private const val BASE = 450 * MIB
+
+        /** Granite 4.1 3B takes 43 MiB, Gemma 4 E2B 11 and Ling 3.0 Tiny 7, measured on an ARM server. [BASE] has room for the difference. */
         private const val PER_1024_TOKENS = 40 * MIB
 
         /** A model that fills more of the phone's memory than this would be read from storage all the time. */
