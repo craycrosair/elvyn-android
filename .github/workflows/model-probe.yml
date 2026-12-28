@@ -27,11 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         cfg:
-          - { n: q08, r: unsloth/Qwen3.5-0.8B-GGUF, f: 'Q4_K_M' }
-          - { n: q2, r: unsloth/Qwen3.5-2B-GGUF, f: 'Q4_K_M' }
-          - { n: q06old, r: unsloth/Qwen3-0.6B-GGUF, f: 'Q4_K_M' }
-          - { n: gemma-e2b, r: unsloth/gemma-4-E2B-it-GGUF, f: 'Q4_K_M', lazy: 1 }
-          - { n: bonsai-2b, r: prism-ml/Ternary-Bonsai-2-2B-gguf, f: 'Q2_0' }
+          - { n: bonsai-2b, r: prism-ml/Ternary-Bonsai-2-2B-gguf, f: '2B-Q2_0' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
