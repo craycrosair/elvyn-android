@@ -78,6 +78,11 @@ enum class ElvynRoute(val label: String, val glyph: Glyph) {
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
+    override fun onStop() {
+        viewModel.finishListening() // Android would take the microphone away anyway
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -238,6 +243,10 @@ class MainActivity : ComponentActivity() {
                                         onForkMessage = viewModel::forkFromMessage,
                                         onSearchMessages = viewModel::searchMessages,
                                         onImportDocument = viewModel::importDocumentFromUri,
+                                        onStartListening = viewModel::startListening,
+                                        onFinishListening = viewModel::finishListening,
+                                        onMicrophoneRefused = viewModel::microphoneRefused,
+                                        onToggleReadAloud = viewModel::toggleReadAloud,
                                         mayAddPhoto = viewModel::mayAddPhoto,
                                         onAddPhoto = viewModel::addPhoto,
                                         onRemovePhoto = viewModel::removeDraftPhoto,
@@ -308,6 +317,7 @@ class MainActivity : ComponentActivity() {
                                         onBack = { route = ElvynRoute.CHAT },
                                         onToggleStrictOffline = viewModel::setStrictOfflineMode,
                                         onToggleAutoMemory = viewModel::setAutoMemoryCapture,
+                                        onToggleReadReplies = viewModel::setReadReplies,
                                         onSelectPerformanceProfile = viewModel::applyPerformanceProfile,
                                         onUpdateDefaults = viewModel::updateDefaultSettings,
                                         onRunIntegrityCheck = viewModel::runIntegrityCheck,

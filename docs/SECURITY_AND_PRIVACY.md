@@ -12,6 +12,7 @@ Only model downloads that the user starts. There is no analytics, telemetry, clo
 - The job and the service that keep a transfer going do not open connections. Nothing else runs in them.
 - The notification shows the name of the model, and only a general text on a locked screen.
 - The service that lets a reply finish opens no connection, and its notifications hold neither the question nor the reply (ADR-033).
+- The microphone is used only while the user speaks a message, by Android's on-phone recogniser. Replies are read only by voices that need no network (ADR-036).
 - `INTERNET` stays in the manifest because Android cannot revoke it at runtime (LIM-005).
 
 ## Data at rest

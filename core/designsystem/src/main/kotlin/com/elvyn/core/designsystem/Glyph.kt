@@ -26,7 +26,7 @@ enum class Glyph {
     REMOTE, FILES, SETTINGS, WIFI, EXIT, LINK, PLUS, LOCK, CHECK, PULSE, BACKUP, CHIP, SHIELD, QR,
 
     // AI-domain additions matching exact 24-unit / 1.9 stroke geometry
-    CHAT, SEND, STOP, MEMORY, SEARCH, COPY, BRANCH, RETRY, TRASH, DOC,
+    CHAT, SEND, STOP, MEMORY, SEARCH, COPY, BRANCH, RETRY, TRASH, DOC, MIC, SPEAKER,
 }
 
 @Composable
@@ -199,6 +199,19 @@ fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
                 corner(4.5f * u, 4f * u, 6f * u, 4f * u); close()
             }
             seg(8f, 12f, 15f, 12f); seg(8f, 15.8f, 13f, 15.8f)
+        }
+        Glyph.MIC -> {
+            box(9f, 3.5f, 6f, 10.5f, 3f)
+            drawArc(color, 0f, 180f, false, p(5.5f, 4.5f), Size(13f * u, 13f * u), style = line)
+            seg(12f, 17.5f, 12f, 20.5f); seg(8.5f, 20.5f, 15.5f, 20.5f)
+        }
+        Glyph.SPEAKER -> {
+            path {
+                moveTo(4f * u, 9.5f * u); lineTo(7.5f * u, 9.5f * u); lineTo(12f * u, 5.5f * u); lineTo(12f * u, 18.5f * u)
+                lineTo(7.5f * u, 14.5f * u); lineTo(4f * u, 14.5f * u); close()
+            }
+            drawArc(color, -50f, 100f, false, p(11f, 8.5f), Size(7f * u, 7f * u), style = line)
+            drawArc(color, -50f, 100f, false, p(9f, 5f), Size(14f * u, 14f * u), style = line)
         }
     }
 }

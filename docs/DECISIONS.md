@@ -174,6 +174,13 @@
 - **Consequences:** On a 12 GB phone nothing changes. A 4 GB phone uses a smaller model in each mode (ADR-034). The limits in `PhoneMemory.appLimit` are the platform's defaults: a maker can set others or none, and no call tells which.
 - **Rejected:** Asking Android's `largeMemoryClass` (it covers the Java heap only), and hiding models that are too big (the user may know better).
 
+### ADR-036 — Voice
+- **Date:** 2026-12-28 | **Status:** Accepted (host-tested in part; phone pending).
+- **Decision:** A microphone button stands where Send is while the message is empty. Android's own on-phone recogniser writes what is said into the message field, where it can be corrected before it is sent. Every reply has a button that reads it out, and a setting reads each reply while it is written, sentence by sentence. The letters of a sentence choose the voice, so a Hindi or Malayalam reply is not read by an English voice.
+- **Privacy:** Nothing is recorded or stored. Android's ordinary recogniser and many of its voices may use a server, so ELVYN takes only the recogniser that Android calls on-device and only voices that say they need no network. The text that is read out goes to the voice app of the phone. ELVYN cannot check what those two parts of Android do; it can only choose the ones that promise to stay offline.
+- **Consequences:** One more permission, the microphone, asked for at the first use and used only while listening. No new library, so the size hardly changes. Android has the on-phone recogniser from version 12, and only when the maker includes it; other phones show no microphone button, and their keyboard's own microphone still works. Without an offline voice for a language the app says so.
+- **Rejected for now:** A speech model inside ELVYN, such as Whisper. It would work on every phone, but needs another engine and a download of 60 MB or more. Worth it if many phones turn out to have no on-phone recogniser.
+
 ### ADR-035 — Photos
 - **Date:** 2026-12-28 | **Status:** Accepted (host-tested; models in CI on ARM; phone pending).
 - **Decision:** Up to four photos go with a message, picked with Android's photo picker or taken with the camera app. A model sees them through a second file, its photo reader ("mmproj"), which is downloaded on request the first time someone wants to add a photo. The reader is loaded for one photo and freed again; what it made of the photo stays while the model is loaded. Qwen3.5 4B (Everyday), its uncensored version (Pentest) and Gemma 4 E2B can see. Granite 4.1 (Coding) and the smallest models cannot, and the app says so.
